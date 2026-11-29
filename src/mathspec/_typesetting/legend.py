@@ -98,7 +98,7 @@ def notice(program: Program) -> Noticed:
                     positions.add('from_end')
             elif isinstance(atom, ExpressionComparison):
                 expressions(atom.left, atom.right)
-            elif isinstance(atom, CountComparison):
+            elif isinstance(atom, CountComparison) and atom.condition is not None:
                 masks(atom.condition)
             elif isinstance(atom, TranslatedCondition | JoinedCondition):
                 masks(atom.operand)

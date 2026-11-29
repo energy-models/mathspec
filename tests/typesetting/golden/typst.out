@@ -173,6 +173,7 @@ $ upright("bounds_do_not_cross") & upright("p")^(upright("min"))_(g) & <= uprigh
   upright("flexible_units_have_headroom") & upright("p")^(upright("min"))_(g) & < upright("p")^(upright("max"))_(g) & forall g in cal(G) colon upright("is_flexible")_(g) \
   upright("lead_times_are_short") & upright("lead")_(g) & <= 3 & forall g in cal(G) \
   upright("northern_demand_is_real") & upright("load")_(u,t) & >= 0 & forall u in cal(U), t in cal(T) colon upright("zone_of")(u) = upright("'north'") \
+  upright("one_season_at_most") & abs(cal(S)) & <= 1 \
   upright("ramps_are_gentle") & upright("load")_(u,t) - upright("load")_(u,t minus.square_(0) 1) & <= upright("budget") & forall u in cal(U), t in cal(T) colon upright("pos")(t) > 0 \
   upright("zones_agree") & upright("zone_of")(u) & = upright("area_of")(u) & forall u in cal(U) \
   upright("bus_curve_p_complete") & upright("bp_x")_(b,g) upright(" is defined") &  & forall b in cal(B), g in cal(G), t in cal(T) colon upright("load")_(upright("gen_bus")(g),t) upright(" is defined") \

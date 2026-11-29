@@ -148,6 +148,7 @@ FAMILIES: dict[str, dict[str, str]] = {
         'ramps_are_gentle': 'Shift in an assumption',
         'flexible_units_have_headroom': 'Assumption with a boolean condition',
         'northern_demand_is_real': 'Assumption with a relation condition',
+        'one_season_at_most': 'Assumption counting labels',
     },
     'Where conditions': {
         'scalar': 'Parameter as a condition',

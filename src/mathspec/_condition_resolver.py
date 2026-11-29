@@ -278,16 +278,17 @@ class ConditionResolver:
 
         The reduction leaves every dim but ``over``, so the count is one
         number per remaining coordinate and a claim about each group needs no
-        word for the group.
+        word for the group. ``count(over=<dim>)`` counts every label of the
+        dimension, so it is one number.
         """
         context, found = self.context, len(self.errors)
-        operand = self._child(node.call.operand)
+        operand = None if node.operand is None else self._child(node.operand)
         if len(self.errors) > found:
             return node
-        if (refusal := _kwargs_error(context, 'count', node.call.kwargs, required=('over',))) is not None:
+        if (refusal := _kwargs_error(context, 'count', node.kwargs, required=('over',))) is not None:
             self.errors.append(refusal)
             return node
-        over = node.call.kwargs['over']
+        over = node.kwargs['over']
         if not isinstance(over, NameNode) or self.ns.kind(over.name) != 'dimension':
             self.errors.append(
                 f'{context}: count(<condition>, over=) is not a declared dimension. Name a declared dimension.'
@@ -306,11 +307,14 @@ class ConditionResolver:
                 f'a count is never negative. Delete the comparison, or write the bound it means.'
             )
             return node
+        if operand is None:
+            return CountComparison(None, over.name, node.op, value.value, ())
         mask = Mask(operand)
         if over.name not in mask.dims:
+            along = f'Count along one of {_listed(list(mask.dims))}, or write' if mask.dims else 'Write'
             self.errors.append(
                 f"{context}: count(<condition>, over='{over.name}') counts along a dimension the condition does "
-                f'not read. Count along one of {_listed(list(mask.dims))}.'
+                f"not read. {along} count(over={over.name}) to count the labels of '{over.name}'."
             )
             return node
         dims = tuple(d for d in mask.dims if d != over.name)

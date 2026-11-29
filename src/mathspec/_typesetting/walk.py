@@ -598,10 +598,13 @@ class Walk:
             left = self._value_read(node.name, node.column, ctx)
             right = self._value_read(node.other, node.other_column, ctx)
         elif isinstance(node, CountComparison):
-            index, inner = ctx.reducing(node.over)
-            counted = self.format.set_of(
-                self._membership(node.over, index), self._condition(node.condition.root, inner)
-            )
+            if node.condition is None:
+                counted = self.symbols.set[node.over]
+            else:
+                index, inner = ctx.reducing(node.over)
+                counted = self.format.set_of(
+                    self._membership(node.over, index), self._condition(node.condition.root, inner)
+                )
             left, right = self.format.cardinality(counted), self._number(node.value)
         else:
             assert_never(node)

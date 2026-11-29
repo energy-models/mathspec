@@ -623,6 +623,12 @@ p_{g,t} \le \mathit{spill}_{t} \cdot \mathrm{zone\_cap}_{\mathrm{gen\_zone}(g,\ 
 \mathrm{load}_{u,t} \ge 0 \qquad \forall\, u \in \mathcal{U},\ t \in \mathcal{T} \,:\, \mathrm{zone\_of}(u) = \text{'}\mathrm{north}\text{'}
 ```
 
+**`one_season_at_most`**
+
+```math
+\lvert \mathcal{S} \rvert \le 1
+```
+
 **`ramps_are_gentle`**
 
 ```math
