@@ -1456,9 +1456,12 @@ class CountComparison:
     without saying "each curve". A condition a leaf reads arrives as a
     [`Mask`][], where a connective's operand is a bare [`Condition`][]:
     a walk recurses through the second and stops at the first.
+
+    ``condition`` is ``None`` for ``count(over=bp) == 0``, which counts every
+    label of *over*, so ``dims`` is empty and the count is one number.
     """
 
-    condition: Mask
+    condition: Mask | None
     over: str
     op: ComparisonOperator
     value: float
@@ -1641,7 +1644,7 @@ def _atom_names(atom: TypedCondition) -> frozenset[str]:
         case ExpressionComparison():
             return _names_under(atom.left, atom.right)
         case CountComparison():
-            return atom.condition.names_read
+            return frozenset() if atom.condition is None else atom.condition.names_read
         case TranslatedCondition():
             return atom.operand.names_read
         case JoinedCondition():

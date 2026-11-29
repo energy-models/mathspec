@@ -31,7 +31,7 @@ from mathspec._yaml import dump_yaml
 from mathspec.program import And, BooleanLiteral, Not, Or
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterator, Mapping
 
     from mathspec._condition_parser import UnresolvedConditionNode
     from mathspec._expression_parser import ArithmeticNode, ParsedNode
@@ -237,12 +237,20 @@ def printed_condition(node: Condition | UnresolvedConditionNode) -> str:
     if isinstance(node, UnresolvedComparisonNode):
         return f'{_side(node.left)} {node.op} {_side(node.right)}'
     if isinstance(node, UnresolvedConditionCallNode):
-        passed = [printed_condition(node.operand), *(f'{k}={_side(v)}' for k, v in sorted(node.kwargs.items()))]
-        return f'{node.name}({", ".join(passed)})'
+        return _printed_call(node.name, node.operand, node.kwargs)
     if isinstance(node, UnresolvedCountNode):
-        return f'{printed_condition(node.call)} {node.op} {_side(node.value)}'
+        return f'{_printed_call("count", node.operand, node.kwargs)} {node.op} {_side(node.value)}'
     msg = f'{node!r} is not a node the condition grammar builds.'
     raise TypeError(msg)
+
+
+def _printed_call(
+    name: str, operand: Condition | UnresolvedConditionNode | None, kwargs: Mapping[str, ArithmeticNode]
+) -> str:
+    """A call on a condition, its keywords sorted, and no operand where ``count(over=)`` counts every label."""
+    counted = [] if operand is None else [printed_condition(operand)]
+    passed = [*counted, *(f'{k}={_side(v)}' for k, v in sorted(kwargs.items()))]
+    return f'{name}({", ".join(passed)})'
 
 
 def _chain(node: And | Or) -> Iterator[Condition | UnresolvedConditionNode]:

@@ -332,6 +332,7 @@ def test_two_spellings_of_one_spec_write_one_canonical_text(source, key, written
         pytest.param('lk[h] == h', 'lk[h] == h', id='a-column-of-a-relation'),
         pytest.param('count(b or a, over=t) >= 2', 'count(a OR b, over=t) >= 2', id='a-count'),
         pytest.param('count(a, over=t, by=g) >= 1', 'count(a, by=g, over=t) >= 1', id='a-calls-kwargs-are-sorted'),
+        pytest.param('COUNT( over = t ) >= 1', 'count(over=t) >= 1', id='a-count-of-labels'),
     ],
 )
 def test_a_condition_is_printed_one_way(written, canonical):

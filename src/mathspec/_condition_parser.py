@@ -91,12 +91,17 @@ class UnresolvedCountNode:
     Its own node rather than an [`UnresolvedComparisonNode`][] with a call
     on the left: every other comparison has arithmetic on both sides, and
     widening that one to carry a condition would widen every reader of a side
-    with it.
+    with it. ``operand`` is ``None`` for ``count(over=<dim>)``, which counts
+    every label.
     """
 
-    call: UnresolvedConditionCallNode
+    operand: Condition | UnresolvedConditionNode | None
+    kwargs: Mapping[str, ArithmeticNode] = field(hash=False)
     op: ComparisonOperator
     value: ArithmeticNode
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, 'kwargs', Frozen(self.kwargs))
 
 
 @dataclass(frozen=True)
@@ -128,6 +133,18 @@ def _condition_call(tokens: pp.ParseResults) -> UnresolvedConditionCallNode:
     """The call node, with a keyword given twice refused as the arithmetic grammar refuses it."""
     name, operand, *pairs = tokens
     return UnresolvedConditionCallNode(name, operand, keywords(name, pairs))
+
+
+def _labels_count(tokens: pp.ParseResults) -> UnresolvedCountNode:
+    """``count(over=<dim>) <op> <number>``, with a keyword given twice refused as a call refuses it."""
+    name, *pairs, op, value = tokens
+    return UnresolvedCountNode(None, keywords(name, pairs), op, value)
+
+
+def _uncompared_labels(tokens: pp.ParseResults) -> UnresolvedConditionCallNode:
+    """``count(over=<dim>)`` standing as a condition, as a call so that resolution refuses it as it refuses ``count(<condition>, over=<dim>)``."""
+    name, *pairs = tokens
+    return UnresolvedConditionCallNode(name, BooleanLiteral(True), keywords(name, pairs))
 
 
 def _build_condition_grammar() -> pp.ParserElement:
@@ -166,13 +183,16 @@ def _build_condition_grammar() -> pp.ParserElement:
             head + pp.Suppress('(') + condition + pp.ZeroOrMore(pp.Suppress(',') + kwarg) + pp.Suppress(')')
         ).set_parse_action(_condition_call)
 
-    count_call = _call(pp.CaselessKeyword('count'))
+    count = pp.CaselessKeyword('count')
+    count_call = _call(count)
     condition_call = _call(name.copy())
+    labels_call = count + pp.Suppress('(') + kwarg + pp.ZeroOrMore(pp.Suppress(',') + kwarg) + pp.Suppress(')')
 
     count_comparison = (count_call + comparator + ARITHMETIC).set_parse_action(
         # pyrefly: ignore[implicit-any-lambda]
-        lambda t: UnresolvedCountNode(t[0], t[1], t[2])
-    )
+        lambda t: UnresolvedCountNode(t[0].operand, t[0].kwargs, t[1], t[2])
+    ) | (labels_call + comparator + ARITHMETIC).set_parse_action(_labels_count)
+    uncompared_labels = labels_call.copy().set_parse_action(_uncompared_labels)
     comparison = (
         (column | ARITHMETIC) + comparator + (quoted | column | ARITHMETIC)
         # pyrefly: ignore[implicit-any-lambda]
@@ -186,6 +206,7 @@ def _build_condition_grammar() -> pp.ParserElement:
         | count_comparison
         | comparison
         | condition_call
+        | uncompared_labels
         | existence
         | (pp.Suppress('(') + condition + pp.Suppress(')'))
     )
@@ -256,7 +277,8 @@ _DEEP_REWRITE = (
 def nested(node: ParsedCondition) -> tuple[ParsedCondition, ...]:
     """What a condition nests through: a connective's operands, a comparison's sides, and a call's condition."""
     if isinstance(node, UnresolvedCountNode):
-        return (node.call, node.value)
+        counted = () if node.operand is None else (node.operand,)
+        return (*counted, *node.kwargs.values(), node.value)
     if isinstance(node, UnresolvedConditionCallNode):
         return (node.operand, *node.kwargs.values())
     if isinstance(node, UnresolvedComparisonNode):

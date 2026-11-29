@@ -444,7 +444,7 @@ def test_a_condition_a_leaf_carries_is_lowered_like_any_other_mask():
         )
     ).program
     mask = program.constraints['w'].where
-    assert mask is not None and isinstance(mask.root, CountComparison)
+    assert mask is not None and isinstance(mask.root, CountComparison) and mask.root.condition is not None
     assert mask.root.condition.root == ExpressionComparison(
         ParameterReference('c', dims=('g',)),
         '<=',
@@ -452,6 +452,14 @@ def test_a_condition_a_leaf_carries_is_lowered_like_any_other_mask():
         ('g',),
     ), 'the counted condition is rebuilt, not handed through with the resolved comparison still in it'
     assert mask.names_read == frozenset({'c', 'k'}), 'what the counted condition reads is data the consumer attaches'
+
+
+def test_a_count_with_no_condition_counts_the_labels_of_its_dimension():
+    program = to_spec(varied(SHAPES_MODEL, **{'assumptions.none': {'holds': 'count(over=g) == 0'}})).program
+    assert program.assumptions['none'].holds.root == CountComparison(None, 'g', '==', 0.0, ()), (
+        'no condition to count, and one number rather than one per coordinate'
+    )
+    assert program.assumptions['none'].holds.names_read == frozenset(), 'a label count reads no data'
 
 
 def test_a_translated_condition_keeps_what_it_reads_in_reach():

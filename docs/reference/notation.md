@@ -1490,6 +1490,19 @@ assumptions:
 \mathrm{load}_{u,t} \ge 0 \qquad \forall\, u \in \mathcal{U},\ t \in \mathcal{T} \,:\, \mathrm{zone\_of}(u) = \text{'}\mathrm{north}\text{'}
 ```
 
+#### Assumption counting labels
+
+a count with no condition: the size of the set itself
+
+```yaml
+assumptions:
+  one_season_at_most: "count(over=season) <= 1"
+```
+
+```math
+\lvert \mathcal{S} \rvert \le 1
+```
+
 ### Where conditions
 
 #### Parameter as a condition

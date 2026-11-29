@@ -1141,6 +1141,26 @@ class TestAConditionIsAnOperand:
                 id='a-count-below-zero',
             ),
             pytest.param(
+                'count(over=g)',
+                ('count() answers a number',),
+                id='a-label-count-standing-as-a-condition',
+            ),
+            pytest.param(
+                'count(True, over=g) >= 1',
+                ("Write count(over=g) to count the labels of 'g'.",),
+                id='a-count-of-true',
+            ),
+            pytest.param(
+                'count(over=c) >= 1',
+                ('count(<condition>, over=) is not a declared dimension',),
+                id='a-label-count-over-a-parameter',
+            ),
+            pytest.param(
+                'count(over=g) >= 0',
+                ('holds at every coordinate', 'a count is never negative'),
+                id='a-label-count-at-least-zero',
+            ),
+            pytest.param(
                 'shift(flag, along=g, offset=1, edge=0)',
                 ("does not take 'edge='", "It takes only 'along=' and 'offset='"),
                 id='a-translated-condition-with-an-edge',

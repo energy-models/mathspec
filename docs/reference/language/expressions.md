@@ -337,6 +337,7 @@ its entry.
 | `position(name) OP i`                    | dimension                  | It tests where the row sits along the dimension's own order. `0` is first, and a negative number counts from the end                                                                                                                                                           |
 | `position(name, within=relation[c])`     | dimension                  | It tests the same, counted within each group the relation makes                                                                                                                                                                                                                |
 | `count(condition, over=name) OP i`       | condition                  | It compares how many coordinates along the dimension the condition admits ([`count`](#count))                                                                                                                                                                                  |
+| `count(over=name) OP i`                  | dimension                  | It compares how many labels the dimension has ([`count`](#count))                                                                                                                                                                                                              |
 | `shift(condition, along=name, offset=i)` | condition                  | It is the condition `i` coordinates back, and false at the first `i` coordinates                                                                                                                                                                                               |
 | `at(condition, by=relation[c])`          | condition                  | It is the condition through the relation ([`at` in a condition](#at-in-a-condition)), and false where the relation has no row                                                                                                                                                  |
 | `AND` `OR` `NOT`                         |                            | They are case-insensitive. `NOT` applies before `AND`, and `AND` before `OR`                                                                                                                                                                                                   |
@@ -411,15 +412,30 @@ A count removes the dimension it counts over, as `sum(over=)` does. So the
 condition above has one count per generator, and the condition is over
 `generator` alone.
 
+`count(over=<dimension>)`, with no condition, counts the labels of the
+dimension. It is one number, so it is over no dimension. The assumption below
+holds only for data with no breakpoint:
+
+```yaml
+assumptions:
+  no_curves:
+    holds: "count(over=bp) == 0"
+```
+
+```math
+\lvert \mathcal{B} \rvert = 0
+```
+
 mathspec refuses a count along a dimension that the condition is not over.
 With `p`
 over `generator` and `site`, mathspec prints for `count(points, over=site)`:
 
 ```text
-Variable 'p': count(<condition>, over='site') counts along a dimension the condition does not read. Count along one of 'bp' and 'generator'.
+Variable 'p': count(<condition>, over='site') counts along a dimension the condition does not read. Count along one of 'bp' and 'generator', or write count(over=site) to count the labels of 'site'.
 ```
 
-mathspec lists the dimensions that the condition is over.
+mathspec suggests two rewrites: a dimension that the condition is over, or a
+count of the labels.
 
 A fraction or a parameter on the right-hand side is refused, because it must
 be a literal whole number. mathspec prints this message for

@@ -877,6 +877,14 @@ def test_a_count_prints_as_the_size_of_the_set_the_condition_admits(name: Format
 
 
 @EVERY_FORMAT
+def test_a_count_of_labels_prints_as_the_size_of_the_set(name: FormatName, fmt: Format):
+    model = varied(DISPATCH_MODEL, **{'constraints.balance.where': 'count(over=generator) >= 2'})
+    text = typeset(model, name, legend=False)
+    generators = '\\mathcal{G}' if name in ('latex', 'markdown') else 'cal(G)'
+    assert f'{fmt.cardinality(generators)} {fmt.operators["ge"]} 2' in text
+
+
+@EVERY_FORMAT
 def test_a_translated_condition_prints_at_the_index_it_reads(name: FormatName, fmt: Format):
     """The translation shows at the leaf, as it does for arithmetic — it emits no operator of its own."""
     model = varied(
