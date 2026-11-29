@@ -1209,6 +1209,26 @@ class TestAConditionIsAnOperand:
             assert fragment in str(caught.value)
 
     @pytest.mark.parametrize(
+        ('where', 'fragment'),
+        [
+            pytest.param('COUNT(flag, over=g)', 'count() answers a number', id='standing-as-a-condition'),
+            pytest.param('2 <= COUNT(flag, over=g)', 'count() is not alone on the left', id='on-the-right'),
+            pytest.param('COUNT(flag, over=g) + 1 >= 2', 'count() is not alone on the left', id='inside-arithmetic'),
+        ],
+    )
+    def test_a_count_in_capitals_is_refused_as_a_count(self, where, fragment):
+        """`COUNT(flag, over=g) >= 2` loads as a count, so a misplaced `COUNT` gets the count's rewrite.
+
+        The grammar read `count` in any case, and resolution matched only the
+        lower-case name, so a misplaced `COUNT` was refused as an unknown
+        operator and told to define a macro.
+        """
+        with pytest.raises(LanguageError) as caught:
+            where_of(where, Namespace(_spec()), 'probe')
+        assert fragment in str(caught.value), 'the refusal names the count rewrite whatever the case'
+        assert "Unknown operator 'COUNT'" not in str(caught.value), 'a count is not an unknown operator'
+
+    @pytest.mark.parametrize(
         'where',
         [
             pytest.param('count(nope, over=g) >= 2', id='under-a-count'),

@@ -207,7 +207,7 @@ class ConditionResolver:
         condition for its dims asserts instead of refusing.
         """
         context, found = self.context, len(self.errors)
-        if node.name == 'count':
+        if node.name.lower() == 'count':
             self.errors.append(
                 f'{context}: count() answers a number, and a condition is true or false. Compare it: '
                 f'count(<condition>, over=<dimension>) <op> <integer>.'
@@ -375,7 +375,7 @@ class ConditionResolver:
             if isinstance(side, ColumnNode | KeywordNode):
                 self.errors.append(_not_arithmetic(context, side))
                 continue
-            if any(isinstance(n, FunctionCallNode) and n.name == 'count' for n in nodes(side)):
+            if any(isinstance(n, FunctionCallNode) and n.name.lower() == 'count' for n in nodes(side)):
                 self.errors.append(
                     f'{context}: count() is not alone on the left of its comparison. '
                     f'Write count(<condition>, over=<dimension>) <op> <integer>.'
