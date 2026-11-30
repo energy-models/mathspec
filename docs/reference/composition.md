@@ -460,7 +460,7 @@ dimensions:
   snapshot: { dtype: int }
   unit: { dtype: str }
 parameters:
-  Unit_p_nom: { dims: [unit], description: the most that Unit_p reaches }
+  Unit_p_nom: { dims: [unit], description: "the most a unit produces, the bound of `Unit_p`" }
   Unit_marginal_cost: { dims: [unit] }
 variables:
   Unit_p: { dims: [snapshot, unit], bounds: { lower: 0, upper: Unit_p_nom } }
@@ -470,13 +470,7 @@ objective:
 ```
 
 ```python
-names = {
-    'unit': 'generator',
-    'Unit_p_nom': 'Generator_p_nom',
-    'Unit_marginal_cost': 'Generator_marginal_cost',
-    'Unit_p': 'Generator_p',
-}
-print(ms.rename('unit.yaml', names).to_yaml())
+print(ms.rename('unit.yaml', {'Unit': 'Generator', 'unit': 'generator'}).to_yaml())
 ```
 
 ```text
@@ -488,7 +482,7 @@ parameters:
   Generator_marginal_cost: {dims: [generator]}
   Generator_p_nom:
     dims: [generator]
-    description: the most that Unit_p reaches
+    description: the most a unit produces, the bound of `Generator_p`
 variables:
   Generator_p:
     dims: [generator, snapshot]
@@ -498,14 +492,22 @@ objective:
   expression: sum(Generator_p * Generator_marginal_cost, over=[snapshot, generator])
 ```
 
-Every key, `dims:` list, bound and expression has the new names, and the
-description of `Generator_p_nom` still has the old name `Unit_p`.
+The key `Unit` is a prefix, so every name that starts with `Unit_` gets the
+prefix `Generator`. Every key, `dims:` list, bound and expression has the new
+names. In the description of `Generator_p_nom`, the name in backticks is
+renamed, and the word unit in the prose is not.
 
 ### The `names` argument
 
 - In a map, each key is a name and its value is the new name. `rename` replaces all
   names at the same time, so two names can swap. An empty map returns
   `source` loaded.
+- A key of a map that is not a name of `source`, but that starts names, is a
+  prefix. `Unit` starts `Unit_p` and `Unit_p_nom`, so `{'Unit': 'Generator'}`
+  renames both. A key that `source` declares is always a name, so the
+  dimension `unit` renames the dimension and no entry. A key for one whole
+  name, such as `'Unit_p': 'Generator_output'`, takes precedence over the
+  prefix that starts it.
 - A function sets the new names by a rule. `rename` calls it once with each
   name that `source` declares or lists under
   [`given:`](language/parameters-variables-constraints.md#given).
@@ -513,7 +515,9 @@ description of `Generator_p_nom` still has the old name `Unit_p`.
 In both forms, a new name of `None`, or of the same name, keeps that name.
 
 A second call with the inverse map returns a spec with the
-[canonical form](glossary.md#canonical-form) of `source`.
+[canonical form](glossary.md#canonical-form) of `source`. The one exception is
+a description of `source` that already has a new name in backticks, because
+the second call renames that name too.
 
 ### What a rename changes
 
@@ -521,6 +525,8 @@ A second call with the inverse map returns a spec with the
 | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
 | a name as the key of an entry, in `dims:`, on the sides of a relation, in `adds_to:` or in `given:` | replaces the name                                                     |
 | a name in an expression, `where:`, bound, case or assumption                                        | replaces the name, and keeps the spaces and line breaks around it     |
+| a name in backticks in a `description`, such as `` `Unit_p` ``                                      | replaces the name, and keeps the prose around the backticks           |
+| a prefix of the map alone in backticks, such as `Unit` in `` `Unit-p` ``                            | replaces the prefix                                                   |
 | a relation column named after its dimension, such as `bus` in `Unit_bus[bus]`                       | replaces the column with the dimension                                |
 | a relation column named after something else, such as `bus0` in `{bus0: bus}`                       | keeps the column, and refuses a map that changes a name to or from it |
 | a longer name that contains a renamed name, such as `Unit_p_nom` for `Unit_p`                       | keeps the longer name                                                 |
@@ -529,7 +535,7 @@ A second call with the inverse map returns a spec with the
 | the name of a case or of a piecewise link                                                           | keeps the name, because it is a label of rows                         |
 | an argument of a macro, and the template text that uses it                                          | keeps the argument                                                    |
 | a fixed value of a field, such as `domain: integer`                                                 | keeps the value                                                       |
-| a `description`                                                                                     | keeps the text as written                                             |
+| the prose of a `description`, outside backticks                                                     | keeps the text as written                                             |
 
 ## Refusals
 
@@ -657,10 +663,22 @@ Named expression 'Store_injection': it adds to 'Bus_injection', which this file 
 ### A rename of a name the spec lacks
 
 `rename` refuses a key of the map that `source` neither declares nor lists
-under `given:`. Here the map has `Unit_pnom` in place of `Unit_p_nom`:
+under `given:`, and that starts no name as a prefix. Here the map has
+`Unit_pnom` in place of `Unit_p_nom`:
 
 ```text
-rename cannot change 'Unit_pnom', which the spec neither declares nor lists under 'given:'. Did you mean 'Unit_p_nom'?
+rename cannot change 'Unit_pnom', which the spec neither declares nor lists under 'given:', and which starts no name as 'Unit_pnom_'. Did you mean 'Unit_p_nom'?
+```
+
+### A name under two prefixes
+
+`rename` refuses a map in which two prefixes start one name, because the new
+name would depend on which prefix applies. Here the map is
+`{'Unit': 'Generator', 'Unit_marginal': 'Generator_cost'}`, and both keys start
+`Unit_marginal_cost`:
+
+```text
+rename finds 'Unit_marginal_cost' under both prefixes 'Unit' and 'Unit_marginal'. Give 'Unit_marginal_cost' a new name of its own, or drop one of the prefixes.
 ```
 
 ### A new name that an entry already has

@@ -30,7 +30,10 @@ _TOKEN = re.compile(rf"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|(?:{REAL})|\d+|(?P<
 #: What follows a keyword's name in a call: ``over=``, and not the ``==`` of a comparison.
 _KEYWORD = re.compile(r'\s*=(?!=)')
 
-_KEPT = frozenset({'description', 'one_of'})
+#: A code span of a description, without the backticks.
+_CODE = re.compile(r'`([^`]*)`')
+
+_KEPT = frozenset({'one_of'})
 _LABELLED = frozenset({'cases', 'links'})
 
 
@@ -45,32 +48,43 @@ def rename(source: Source, names: Mapping[str, str | None] | Callable[[str], str
     with the dimension, because an expression refers to a relation by its
     columns.
 
-    Prose and labels stay as written: a description, the labels of
-    ``one_of:``, the name of a case or of a piecewise link, and the arguments
-    of a macro with the template text that uses them.
+    In a description, a name is replaced inside backticks only, so
+    ``` `Unit_p` ``` is renamed and the word unit in the prose is not. Labels
+    stay as written: the labels of ``one_of:``, the name of a case or of a
+    piecewise link, and the arguments of a macro with the template text that
+    uses them.
+
+    A key of a map that is no name of *source*, but that starts names as
+    ``Unit`` starts ``Unit_p``, is a prefix: it renames every name it starts,
+    and itself where a description has it alone in backticks, as in
+    ``` `Unit-p` ```. A key for one whole name outranks the prefix that starts
+    it.
 
     The result is a spec like any other. So one fragment written with
     placeholder names can state several components in one merge:
-    ``merge([..., rename('unit.yaml', {'unit': 'generator', ...}), ...])``.
+    ``merge([..., rename('unit.yaml', {'Unit': 'Generator', 'unit': 'generator'}), ...])``.
 
     Args:
         source: The spec to rename: a YAML path, YAML text, a mapping, or a
             loaded [`Spec`][mathspec.spec.Spec].
-        names: A map from each name to its new name, or a function. All
-            names are replaced at once, so two names may swap. A function is
-            called once with each name that *source* declares or lists under
-            ``given:``. It returns the new name, or ``None`` to keep the name.
-            In a map too, ``None`` or the same name keeps the name.
+        names: A map from each name or prefix to its new name, or a
+            function. All names are replaced at once, so two names may swap.
+            A function is called once with each name that *source* declares
+            or lists under ``given:``. It returns the new name, or ``None`` to
+            keep the name. In a map too, ``None`` or the same name keeps the
+            name.
 
     Returns:
         The renamed spec, loaded. An empty *names* returns *source* loaded.
         A second call with the inverse map returns a spec with the canonical
-        form of *source*.
+        form of *source*, unless a description of *source* already has a
+        new name in backticks.
 
     Raises:
         LanguageError: *source* does not load, or the renamed spec does not
-            load. Also when a key of *names* is not a name that *source*
-            declares or lists under ``given:``. Also when a new name is the
+            load. Also when a key of *names* is neither a name that *source*
+            declares or lists under ``given:`` nor a prefix of one, or when
+            one name is under two prefixes. Also when a new name is the
             name of an entry that is not renamed, or an argument of a macro
             whose template uses the old name.
             Also when two names get the same new name, or when an old or a new
@@ -81,14 +95,15 @@ def rename(source: Source, names: Mapping[str, str | None] | Callable[[str], str
     spec = to_spec(source)
     declared = _declared(spec)
     if isinstance(names, Mapping):
-        asked = names
+        asked, prefixes = _by_prefix(names, declared)
     elif callable(names):
-        asked = {old: names(old) for old in declared}
+        asked, prefixes = {old: names(old) for old in declared}, cast('dict[str, str | None]', {})
     else:
         msg = f'rename takes a mapping or a function as names, not {type(names).__name__}.'
         raise TypeError(msg)
     changed = _checked(asked, declared, spec)
-    return to_spec(cast('dict[str, object]', _renamed(Spec, spec.to_dict(), changed)))
+    in_code = changed | {old: new for old, new in prefixes.items() if new is not None and new != old}
+    return to_spec(cast('dict[str, object]', _renamed(Spec, spec.to_dict(), changed, in_code)))
 
 
 def _declared(spec: Spec) -> dict[str, str]:
@@ -97,6 +112,37 @@ def _declared(spec: Spec) -> dict[str, str]:
     for section in (*SHARED_SECTIONS, *OWNED_SECTIONS):
         declared |= dict.fromkeys(getattr(spec, section), _singular(section))
     return declared
+
+
+def _by_prefix(
+    names: Mapping[str, str | None], declared: Mapping[str, str]
+) -> tuple[dict[str, str | None], dict[str, str | None]]:
+    """*names* with each prefix replaced by the names it starts, and the prefixes apart.
+
+    A key that *declared* has is a name and never a prefix, so the dimension
+    ``unit`` leaves ``unit_p`` alone. A key that starts no name stays a key,
+    for ``_checked`` to refuse by name.
+    """
+    prefixes = {
+        key: new
+        for key, new in names.items()
+        if key not in declared and any(name.startswith(f'{key}_') for name in declared)
+    }
+    whole = {key: new for key, new in names.items() if key not in prefixes}
+    started: dict[str, str | None] = {}
+    for name in declared:
+        under = sorted(prefix for prefix in prefixes if name.startswith(f'{prefix}_'))
+        if name in whole or not under:
+            continue
+        if len(under) > 1:
+            msg = (
+                f"rename finds '{name}' under both prefixes {' and '.join(repr(p) for p in under)}. "
+                f"Give '{name}' a new name of its own, or drop one of the prefixes."
+            )
+            raise LanguageError(msg)
+        new = prefixes[under[0]]
+        started[name] = None if new is None else new + name.removeprefix(under[0])
+    return whole | started, prefixes
 
 
 def _checked(names: Mapping[str, str | None], declared: Mapping[str, str], spec: Spec) -> dict[str, str]:
@@ -110,7 +156,8 @@ def _checked(names: Mapping[str, str | None], declared: Mapping[str, str], spec:
     for old in names:
         if old not in declared:
             msg = (
-                f"rename cannot change '{old}', which the spec neither declares nor lists under 'given:'. "
+                f"rename cannot change '{old}', which the spec neither declares nor lists under 'given:', "
+                f"and which starts no name as '{old}_'. "
                 f'{did_you_mean(old, declared, label="Names")}'
             )
             raise LanguageError(msg)
@@ -154,14 +201,15 @@ def _checked(names: Mapping[str, str | None], declared: Mapping[str, str], spec:
     return changed
 
 
-def _renamed(cls: type[BaseModel], entry: object, names: Mapping[str, str]) -> object:
+def _renamed(cls: type[BaseModel], entry: object, names: Mapping[str, str], in_code: Mapping[str, str]) -> object:
     """*entry*, as *cls* is written, with *names* replaced wherever the schema has a name or an expression.
 
     The annotation of a field sets what the field contains, so a new field
     with a name or an expression is renamed without a change here. A new field
-    with prose or labels needs a place in ``_KEPT`` or ``_LABELLED``. A description, the labels
-    of ``one_of:`` and a fixed choice (a ``Literal``, such as a dtype) are
-    kept. A field of entries has its keys renamed, except ``cases:`` and
+    with prose or labels needs a place in ``_KEPT`` or ``_LABELLED``. A
+    description is prose, renamed by *in_code* only inside backticks. The
+    labels of ``one_of:`` and a fixed choice (a ``Literal``, such as a dtype)
+    are kept. A field of entries has its keys renamed, except ``cases:`` and
     ``links:``, whose keys are labels of rows. Every other string is text that
     may contain names. An entry that is not a mapping is a short form of one:
     an expression on one line, or a piecewise link written as a list.
@@ -169,32 +217,47 @@ def _renamed(cls: type[BaseModel], entry: object, names: Mapping[str, str]) -> o
     if not isinstance(entry, Mapping):
         return _in_text(entry, names)
     if cls is MacroSpec:
-        return _macro(entry, names)
+        return _macro(entry, names, in_code)
     out: dict[str, object] = {}
     for field, value in cast('Mapping[str, object]', entry).items():
         annotation = cls.model_fields[field].annotation
-        if field in _KEPT or _is_choice(annotation):
+        if field == 'description':
+            out[field] = _in_backticks(value, in_code)
+        elif field in _KEPT or _is_choice(annotation):
             out[field] = value
         elif (each := _entries_of(annotation)) is not None:
             labels = field in _LABELLED
             out[field] = {
-                (key if labels else names.get(key, key)): _renamed(each, item, names)
+                (key if labels else names.get(key, key)): _renamed(each, item, names, in_code)
                 for key, item in cast('Mapping[str, object]', value).items()
             }
         elif (model := _model_in(annotation)) is None:
             out[field] = _in_text(value, names)
         elif isinstance(value, list):
-            out[field] = [_renamed(model, item, names) for item in value]
+            out[field] = [_renamed(model, item, names, in_code) for item in value]
         else:
-            out[field] = _renamed(model, value, names)
+            out[field] = _renamed(model, value, names, in_code)
     return out
 
 
-def _macro(entry: Mapping[str, object], names: Mapping[str, str]) -> dict[str, object]:
+def _macro(entry: Mapping[str, object], names: Mapping[str, str], in_code: Mapping[str, str]) -> dict[str, object]:
     """A macro renamed except for its arguments, which are names of the template and not names the spec declares."""
     formals = {*cast('list[str]', entry.get('args', [])), *cast('list[str]', entry.get('kwargs', []))}
     outside = {old: new for old, new in names.items() if old not in formals}
-    return {field: _in_text(value, outside) if field == 'template' else value for field, value in entry.items()}
+    renamers = {'template': partial(_in_text, names=outside), 'description': partial(_in_backticks, in_code=in_code)}
+    return {field: renamers[field](value) if field in renamers else value for field, value in entry.items()}
+
+
+def _in_backticks(value: object, in_code: Mapping[str, str]) -> object:
+    """A description with the names in its code spans renamed, and the prose around them as written."""
+    if not isinstance(value, str):
+        return value
+    return _CODE.sub(partial(_span, in_code=in_code), value)
+
+
+def _span(match: re.Match[str], in_code: Mapping[str, str]) -> str:
+    """One code span, renamed by the rules of an expression."""
+    return f'`{_in_text(match[1], in_code)}`'
 
 
 def _in_text(value: object, names: Mapping[str, str]) -> object:

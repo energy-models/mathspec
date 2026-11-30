@@ -230,30 +230,16 @@ it other names with [`rename`](../reference/api.md#mathspec.rename).
         adds_to: total_cost
     ```
 
-2. Write the rule for the new names as a function. `rename` calls the function
-    once with each name that the fragment declares or lists under `given:`.
-    Return the new name, or `None` to keep the name.
-
-    ```python
-    def named(prefix, dim):
-        def new_name(name):
-            if name == 'unit':
-                return dim
-            if name.startswith('Unit_'):
-                return prefix + name.removeprefix('Unit')
-            return None
-
-        return new_name
-    ```
-
-3. Rename the fragment once for each component, and merge the results:
+2. Rename the fragment once for each component, and merge the results. In
+    each map, the key `Unit` is a prefix, which renames every name that starts
+    with `Unit_`, and the key `unit` renames the dimension:
 
     ```python
     spec = ms.merge(
         [
             'network.yaml',
-            ms.rename('unit.yaml', named('Gas', 'gas')),
-            ms.rename('unit.yaml', named('Wind', 'wind')),
+            ms.rename('unit.yaml', {'Unit': 'Gas', 'unit': 'gas'}),
+            ms.rename('unit.yaml', {'Unit': 'Wind', 'unit': 'wind'}),
             'load.yaml',
         ]
     )
@@ -278,7 +264,7 @@ spec = ms.rename('generator.yaml', {'Generator_p_nom': 'Generator_capacity'})
 
 `Generator_capacity` is then the name of the parameter and the upper bound of
 `Generator_p`. `rename` replaces a name everywhere it occurs in the spec, and
-keeps each `description` as written.
+keeps the prose of each `description` outside backticks.
 [What a rename changes](../reference/composition.md#what-a-rename-changes)
 lists what else `rename` keeps.
 

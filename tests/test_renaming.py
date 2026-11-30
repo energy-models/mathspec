@@ -7,9 +7,12 @@
 A name is renamed wherever the spec writes it, and nothing that only looks
 like it is: a longer name, a call's keyword, a quoted label, an exponent, a
 description, a label of `one_of:`, the name of a case or of a piecewise link,
-or a macro's formal. A map that renames nothing the spec has, or lands two
-names on one, is refused before anything is built. A function in place of the
-map is asked for the new name of each name the spec has.
+or a macro's formal. Inside the backticks of a description, a renamed name
+is renamed too. A key that names nothing but starts names, as `Unit` starts
+`Unit_p`, renames every name it starts. A map that renames nothing the spec
+has, or lands two names on one, is refused before anything is built. A
+function in place of the map is asked for the new name of each name the spec
+has.
 """
 
 from __future__ import annotations
@@ -289,8 +292,8 @@ def test_a_function_is_asked_once_for_each_name_the_spec_has():
     [
         pytest.param(
             {'unit_pmax': 'Generator_p_max'},
-            r"rename cannot change 'unit_pmax', which the spec neither declares nor lists under 'given:'\. "
-            r"Did you mean 'unit_p_max'\?",
+            r"rename cannot change 'unit_pmax', which the spec neither declares nor lists under 'given:', "
+            r"and which starts no name as 'unit_pmax_'\. Did you mean 'unit_p_max'\?",
             id='a-name-the-spec-lacks',
         ),
         pytest.param(
@@ -350,3 +353,103 @@ def test_a_name_that_is_also_a_column_of_a_relation_is_refused():
     }
     with pytest.raises(LanguageError, match=r"'bus0' is also a column of the relation 'ends'"):
         rename(spec, {'bus0': 'price'})
+
+
+#: One class written over the prefix `Unit` and the dimension `unit`, with the
+#: PyPSA names of its entries in backticks, as the PyPSA example writes them.
+CLASS = {
+    'description': 'one class of PyPSA component, `Unit`',
+    'dimensions': {'snapshot': {'dtype': 'int'}, 'unit': {'dtype': 'str', 'description': 'the units of the class'}},
+    'given': {'parameters': {'Unit_committable': {'dims': ['unit'], 'dtype': 'bool'}}},
+    'parameters': {
+        'Unit_p_nom': {'dims': ['unit'], 'description': 'nominal power, the bound of `Unit_p`'},
+        'Unit_ramp_up': {'dims': ['unit'], 'description': 'most a unit raises `Unit_p`, per unit of `Unit_p_nom`'},
+        'Unit_ramp_down': {'dims': ['unit']},
+    },
+    'variables': {
+        'Unit_p': {
+            'dims': ['snapshot', 'unit'],
+            'where': 'Unit_committable',
+            'bounds': {'lower': 0, 'upper': 'Unit_p_nom'},
+            'description': '`Unit-p` — what a unit produces, written `n.optimize(unit=Unit_p)`',
+        },
+    },
+    'macros': {'Unit_doubled': {'args': ['x'], 'template': '2 * x', 'description': 'twice `Unit_p_nom`'}},
+}
+
+LINK_CLASS = {'Unit': 'Link', 'unit': 'link'}
+
+
+@pytest.mark.parametrize(
+    ('where', 'expected'),
+    [
+        pytest.param(lambda s: sorted(s['variables']), ['Link_p'], id='variable'),
+        pytest.param(
+            lambda s: sorted(s['parameters']), ['Link_p_nom', 'Link_ramp_down', 'Link_ramp_up'], id='parameters'
+        ),
+        pytest.param(lambda s: list(s['given']['parameters']), ['Link_committable'], id='given'),
+        pytest.param(lambda s: s['variables']['Link_p']['where'], 'Link_committable', id='where'),
+        pytest.param(lambda s: s['variables']['Link_p']['dims'], ['link', 'snapshot'], id='the-dimension-key'),
+    ],
+)
+def test_a_prefix_renames_every_name_it_starts(where, expected):
+    assert where(rename(CLASS, LINK_CLASS).to_dict()) == expected
+
+
+@pytest.mark.parametrize(
+    ('where', 'expected'),
+    [
+        pytest.param(
+            lambda s: s['variables']['Link_p']['description'],
+            '`Link-p` — what a unit produces, written `n.optimize(unit=Link_p)`',
+            id='the-prefix-alone-and-not-a-keyword',
+        ),
+        pytest.param(
+            lambda s: s['parameters']['Link_ramp_up']['description'],
+            'most a unit raises `Link_p`, per unit of `Link_p_nom`',
+            id='names-in-backticks-and-prose-kept',
+        ),
+        pytest.param(lambda s: s['description'], 'one class of PyPSA component, `Link`', id='the-spec-description'),
+        pytest.param(lambda s: s['macros']['Link_doubled']['description'], 'twice `Link_p_nom`', id='a-macro'),
+        pytest.param(lambda s: s['dimensions']['link']['description'], 'the units of the class', id='prose-alone'),
+    ],
+)
+def test_a_renamed_name_in_backticks_is_renamed_and_prose_is_kept(where, expected):
+    """A code span in a description is a name, as `Unit-p` is PyPSA's name for the row. The word unit is prose."""
+    assert where(rename(CLASS, LINK_CLASS).to_dict()) == expected
+
+
+def test_a_function_renames_the_names_in_backticks_it_renames():
+    """A function is asked only for names the spec has, so the prefix alone, `Unit`, is not one it renames."""
+    renamed = rename(CLASS, lambda name: f'Link{name.removeprefix("Unit")}' if name.startswith('Unit_') else None)
+    assert (
+        renamed.variables['Link_p'].description == '`Unit-p` — what a unit produces, written `n.optimize(unit=Link_p)`'
+    )
+
+
+def test_a_key_for_one_name_outranks_the_prefix_that_starts_it():
+    renamed = rename(CLASS, {**LINK_CLASS, 'Unit_p': 'Link_flow'})
+    assert sorted(renamed.variables) == ['Link_flow'], 'the whole name sets the new name, not the prefix'
+    assert renamed.parameters['Link_ramp_up'].description == 'most a unit raises `Link_flow`, per unit of `Link_p_nom`'
+
+
+def test_a_key_the_spec_declares_is_a_name_and_not_a_prefix():
+    """`unit` is the dimension, so the map renames the dimension and leaves `unit_p` and the other entries alone."""
+    renamed = rename(UNIT, {'unit': 'generator'})
+    assert 'unit_p' in renamed.variables, 'a declared name is never read as a prefix'
+
+
+def test_a_name_under_two_prefixes_is_refused():
+    """`Unit_ramp` starts `Unit_ramp_up`, and so does `Unit`: the new name would depend on which prefix wins."""
+    with pytest.raises(
+        LanguageError,
+        match=r"rename finds 'Unit_ramp_down' under both prefixes 'Unit' and 'Unit_ramp'\. Give 'Unit_ramp_down' a new "
+        r'name of its own, or drop one of the prefixes\.',
+    ):
+        rename(CLASS, {**LINK_CLASS, 'Unit_ramp': 'Link_rate'})
+
+
+def test_renaming_a_class_back_returns_the_canonical_form():
+    there = rename(CLASS, LINK_CLASS)
+    back = rename(there, {'Link': 'Unit', 'link': 'unit'})
+    assert back.to_yaml(canonical=True) == to_spec(CLASS).to_yaml(canonical=True)
