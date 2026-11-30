@@ -116,10 +116,12 @@ parameter in the program is one that the file declares.
 
 ## Formulations written out
 
-[`Spec.expand()`](spec.md#mathspec.spec.Spec.expand) writes each curve and
-each set out as ordinary rows. An engine whose solver takes an SOS reads the program of
-`spec.expand('piecewise')`. An engine whose solver takes no SOS reads the
-program of `spec.expand()`.
+[`Spec.expand()`](spec.md#mathspec.spec.Spec.expand) converts each curve and
+each set into ordinary rows. An engine reads the program that keeps what its
+solver takes as written. For a solver that takes curves and sets, that is
+`spec.program`. For one that takes sets and no curves, it is the program of
+`spec.expand('piecewise')`, and for one that takes neither, the program of
+`spec.expand()`.
 
 ```python
 sorted(rows.piecewise)  # []

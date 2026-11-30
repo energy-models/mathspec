@@ -135,7 +135,7 @@ is _the limit_. _dims_ is a key; in prose the word is _dimensions_.
 | an engine     | a tool that attaches data to a spec, builds the model and hands it to a solver                                                                   |
 | an operator   | a construct built into the language, which no file can add; never "primitive"                                                                    |
 | a macro       | a template that takes arguments and is substituted into an expression before anything reads it                                                   |
-| a formulation | an entry that expands into ordinary entries before the model is built                                                                            |
+| a formulation | an entry that some solvers take as written, and that `spec.expand()` converts into ordinary entries for the others                               |
 | to load       | to run `to_spec` on a file. "Refused at load" means `to_spec` raises before any data exists                                                      |
 | to compile    | to turn a spec into its program, which `to_spec` does in the same call. Never "lower" in prose                                                   |
 | a fragment    | one file of a spec that `merge` composes                                                                                                         |

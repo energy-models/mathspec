@@ -118,7 +118,7 @@ what it can build.
 
 ## Formulations and their expansion
 
-An entry that expands into others
+An entry that states a construct some solvers take as written
 ([a formulation](../reference/glossary.md#formulation)) stays one entry in the
 program. A `piecewise:` curve and an
 [`sos:`](../reference/language/piecewise.md#sos) set are the two

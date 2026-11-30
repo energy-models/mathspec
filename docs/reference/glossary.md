@@ -114,10 +114,12 @@ formulation out](language/piecewise.md)). So one variable of the curve
 
 ## Formulation
 
-A formulation is an entry that expands into ordinary variables, constraints
-and assumptions before the model is built. `piecewise:` and `sos:` are the two
-formulations ([piecewise curves and SOS](language/piecewise.md)). A file cannot
-add a formulation, and a change to mathspec can.
+A formulation is an entry that states a construct some solvers take as
+written. `sos:` and `piecewise:` are the two formulations
+([piecewise curves and SOS](language/piecewise.md)). For every other solver,
+[`spec.expand()`](spec.md#mathspec.spec.Spec.expand) converts a formulation
+exactly into variables, constraints and assumptions. A file cannot add a
+formulation, and a change to mathspec can.
 
 ## Fragment
 
