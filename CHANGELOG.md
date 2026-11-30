@@ -12,6 +12,7 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 
 ## Upcoming version
 
+- docs: formulations are constructs some solvers take ([#1073](https://github.com/energy-models/mathspec/pull/1073))
 - fix(sos): a set needs a finite bound at every member ([#1066](https://github.com/energy-models/mathspec/pull/1066))
   - A member that the `where:` of its variable leaves out still takes its place along the set, so under `type: 2` the members either side of it are not consecutive.
   - A how-to shows how to allow at most one of several options.
