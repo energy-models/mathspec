@@ -190,9 +190,16 @@ only when it meets these conditions:
   ([an engine](reference/glossary.md#tool)) builds its first chunk of rows.
 - It does not call itself. mathspec refuses the same recursion in a macro
   and suggests which call to remove.
+- It returns an expression that can stand wherever an expression can, and
+  means the same in every place. Its form does not depend on the comparison
+  or the terms around it.
+- It adds no entry. A constraint that uses it stays one row per coordinate,
+  under its own name. A construct that adds variables or constraints is a
+  [formulation](reference/glossary.md#formulation), written as an entry of
+  its own.
 
 [New constructs](about/limits.md#new-constructs) explains the first two
-conditions.
+conditions and the last.
 
 ## Name the classes
 

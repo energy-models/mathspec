@@ -5,19 +5,23 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # Piecewise curves and SOS
 
-This page describes the two kinds of entry that expand into ordinary entries
-([**formulations**](../glossary.md#formulation)). They expand before the tool
-that builds the model (an [engine](../glossary.md#tool)) reads the spec. An
-`sos:` entry lets only one
-member of a variable, or only two neighbouring members, be non-zero. A
-`piecewise:` entry ties two or more quantities to one piecewise-linear curve.
+This page describes the two kinds of entry that state a construct some
+solvers take as written ([**formulations**](../glossary.md#formulation)). An
+`sos:` entry lets only one member of a variable, or only two neighbouring
+members, be non-zero. A `piecewise:` entry ties two or more quantities to one
+piecewise-linear curve.
 
-[`Spec.expand()`](../spec.md#mathspec.spec.Spec.expand) replaces each
-formulation entry with the variables, constraints and assumptions it states,
-and returns a new `Spec`. `expand('sos')` writes out only the `sos:` entries.
-`expand('piecewise')` writes out the `piecewise:` entries, with the sets that
-an `adjacency` curve adds. The expansion has three properties:
+For a solver that does not take a formulation, the tool that builds the model
+(an [engine](../glossary.md#tool)) builds from its expansion.
+[`Spec.expand()`](../spec.md#mathspec.spec.Spec.expand) converts each
+formulation entry into the variables, constraints and assumptions it states,
+and returns a new `Spec`. `expand('sos')` converts only the `sos:` entries.
+`expand('piecewise')` converts only the `piecewise:` entries, and keeps the
+sets that an `adjacency` or `sos2` curve states. The expansion has four
+properties:
 
+- It states the same problem. The expanded spec has the same solutions as
+  long as the assumptions it writes hold.
 - Every name it writes starts with the name of the entry. The curve `chp` has
   one number per corner point (a [breakpoint](../glossary.md#breakpoint)) in
   `chp_lam`, and its rows include `chp_convexity` and `chp_power`.

@@ -5,10 +5,37 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # The limits of the language
 
-This page describes which constructs can be added to the language and who
-adds each, which requests mathspec refuses, and what you write instead. The
+This page describes what a spec states, and which constructs can be added to
+the language and by whom. It also lists the requests mathspec refuses, and
+what you write instead. The
 [language index](../reference/language/index.md#the-eleven-rules) lists the rules that the specification of an optimisation model
 ([a spec](../reference/glossary.md#spec)) must obey.
+
+## What a spec states
+
+A spec lists exactly what a solver gets. Each entry gives one object for each
+coordinate it has:
+
+| Entry                                 | What a solver gets, per coordinate the entry has                                 |
+| ------------------------------------- | -------------------------------------------------------------------------------- |
+| `variables:`                          | a column, with its domain and bounds                                             |
+| `constraints:`                        | a row: a comparison of two expressions                                           |
+| `objective:`                          | the objective: one expression                                                    |
+| a formulation: `sos:` or `piecewise:` | one object of its kind, a set or a curve, or its expansion into columns and rows |
+
+Only a formulation is neither a column nor a row. It has a section of its own,
+and it is never a term of an expression. An operator only builds expressions:
+it adds no entry and means the same wherever it stands. So each constraint is
+one row per coordinate, which [`dual()`](../reference/language/named.md#dual)
+reads under the constraint's name.
+
+Solvers differ in what they take as written.
+[`spec.expand()`](../reference/spec.md#mathspec.spec.Spec.expand) converts
+what only some solvers take into what more solvers take, exactly and without
+data. The tool that builds the model chooses what to convert for its solver.
+How high a power of a variable an expression may contain is a separate limit,
+set by the
+[product rule](../reference/language/expressions.md#where-a-product-of-two-variables-is-allowed).
 
 ## New constructs
 
@@ -60,13 +87,16 @@ A macro, a formulation and a section are the other three kinds:
   needs no change to any engine, because a macro uses only operators that
   exist.
 - A [**formulation**](../reference/language/piecewise.md) is an entry that
-  expands into ordinary variables and constraints before the model is built.
-  Only the developers of mathspec add one, and the work falls on mathspec. An
-  engine that cannot accept a formulation may build from its
-  [expansion](../reference/reading.md#formulations-written-out) instead. In a file, you can
-  combine a formulation with other constructs as you can a macro. When mathspec expands a formulation, it adds no parameter, so
-  [`spec.expand()`](../reference/spec.md#mathspec.spec.Spec.expand) needs no
-  data beyond the tables that the spec already declares.
+  states a construct some solvers take as written. A special ordered set under
+  `sos:` and a piecewise-linear curve under `piecewise:` are the two. For every other
+  solver, [`spec.expand()`](../reference/spec.md#mathspec.spec.Spec.expand)
+  converts it into variables, constraints and assumptions, exactly as long as
+  those assumptions hold. An engine builds from that
+  [expansion](../reference/reading.md#formulations-written-out). The expansion
+  adds no parameter, so it needs no data beyond the tables that the spec
+  already declares. Only the developers of mathspec add a formulation, and the
+  work falls on mathspec.
+
 - A **section** is a top-level key of a spec file, such as `variables:`. Only the developers of mathspec add one. A new section must
   meet three conditions. It states something that no other section states,
   mathspec can check its entries without data, and the typesetter prints
@@ -83,14 +113,20 @@ has, and a computation on the data.
 
 ### Solver capability
 
-mathspec refuses a construct that only some solvers take, or that no solver
-takes, so that every engine can build every file. This limit changes as
-solvers change.
+mathspec refuses a construct over variables that is none of the
+[objects a spec states](#what-a-spec-states): a column, a row, or a
+formulation mathspec has. A row must also keep to the
+[product rule](../reference/language/expressions.md#where-a-product-of-two-variables-is-allowed).
+Which of these a solver takes as written is decided by the tool that builds
+the model
+([what counts as language](what-counts-as-language.md#what-each-tool-decides-for-itself)).
+This limit changes as mathspec gains formulations.
 
-| Request                                                             | Why refused                                                                                    | What you write instead                                                            |
-| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| Indicator constraints, which apply only when a binary variable is 1 | Only some solvers take them.                                                                   | A linear constraint. Every solver takes one.                                      |
-| Normalisation, `x / sum(x)`                                         | A quotient with a variable divisor is not linear, and no linear or quadratic solver takes one. | A constraint on the ratio, or a parameter as the divisor. Both are linear in `x`. |
+| Request                                                             | Why refused                                                                                    | What you write instead                                                                        |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Indicator constraints, which apply only when a binary variable is 1 | Only some solvers take them, and mathspec has no formulation for them.                         | A constraint that multiplies the declared bound by the binary, such as `p <= p_max * status`. |
+| `abs`, `max` or `min` of a variable                                 | None of them is linear, and mathspec has no formulation for them.                              | The constraints they stand for, such as `x <= c` and `-x <= c` for `abs(x) <= c`.             |
+| Normalisation, `x / sum(x)`                                         | A quotient with a variable divisor is not linear, and no linear or quadratic solver takes one. | A constraint on the ratio, or a parameter as the divisor. Both are linear in `x`.             |
 
 ### Meaning that needs data or code
 
