@@ -5,10 +5,37 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # The limits of the language
 
-This page describes which constructs can be added to the language and who
-adds each, which requests mathspec refuses, and what you write instead. The
+This page describes what a spec states, and which constructs can be added to
+the language and by whom. It also lists the requests mathspec refuses, and
+what you write instead. The
 [language index](../reference/language/index.md#the-eleven-rules) lists the rules that the specification of an optimisation model
 ([a spec](../reference/glossary.md#spec)) must obey.
+
+## What a spec states
+
+A spec lists exactly what a solver gets. Each entry gives one object for each
+coordinate it has:
+
+| Entry                                 | What a solver gets, per coordinate the entry has                                 |
+| ------------------------------------- | -------------------------------------------------------------------------------- |
+| `variables:`                          | a column, with its domain and bounds                                             |
+| `constraints:`                        | a row: a comparison of two expressions                                           |
+| `objective:`                          | the objective: one expression                                                    |
+| a formulation: `sos:` or `piecewise:` | one object of its kind, a set or a curve, or its expansion into columns and rows |
+
+Only a formulation is neither a column nor a row. It has a section of its own,
+and it is never a term of an expression. An operator only builds expressions:
+it adds no entry and means the same wherever it stands. So each constraint is
+one row per coordinate, which [`dual()`](../reference/language/named.md#dual)
+reads under the constraint's name.
+
+Solvers differ in what they take as written.
+[`spec.expand()`](../reference/spec.md#mathspec.spec.Spec.expand) converts
+what only some solvers take into what more solvers take, exactly and without
+data. The tool that builds the model chooses what to convert for its solver.
+How high a power of a variable an expression may contain is a separate limit,
+set by the
+[product rule](../reference/language/expressions.md#where-a-product-of-two-variables-is-allowed).
 
 ## New constructs
 
@@ -63,18 +90,12 @@ A macro, a formulation and a section are the other three kinds:
   states a construct some solvers take as written. A special ordered set under
   `sos:` and a piecewise-linear curve under `piecewise:` are the two. For every other
   solver, [`spec.expand()`](../reference/spec.md#mathspec.spec.Spec.expand)
-  converts it exactly into variables, constraints and assumptions, and an
-  engine builds from that [expansion](../reference/reading.md#formulations-written-out).
-  The expansion adds no parameter, so it needs no data beyond the tables that
-  the spec already declares. Only the developers of mathspec add a
-  formulation, and the work falls on mathspec.
-
-  A formulation is an entry of its own section, never a term of an
-  expression. Converting it adds variables and constraints, while an operator
-  adds no entry and means the same wherever it stands. So each constraint
-  states one row per coordinate of its `dims:`, which
-  [`dual()`](../reference/language/named.md#dual) reads under the constraint's
-  name.
+  converts it into variables, constraints and assumptions, exactly as long as
+  those assumptions hold. An engine builds from that
+  [expansion](../reference/reading.md#formulations-written-out). The expansion
+  adds no parameter, so it needs no data beyond the tables that the spec
+  already declares. Only the developers of mathspec add a formulation, and the
+  work falls on mathspec.
 
 - A **section** is a top-level key of a spec file, such as `variables:`. Only the developers of mathspec add one. A new section must
   meet three conditions. It states something that no other section states,
@@ -92,15 +113,14 @@ has, and a computation on the data.
 
 ### Solver capability
 
-mathspec accepts what a linear or quadratic solver takes as written:
-variables, and constraints of [degree](../reference/language/expressions.md#where-a-product-of-two-variables-is-allowed)
-2 at most. It also accepts a construct that only some solvers take, when
-mathspec has a formulation for it. For every other solver, `spec.expand()`
-converts the formulation exactly. Which of these a solver takes is
-decided by the tool that builds the model
+mathspec refuses a construct over variables that is none of the
+[objects a spec states](#what-a-spec-states): a column, a row, or a
+formulation mathspec has. A row must also keep to the
+[product rule](../reference/language/expressions.md#where-a-product-of-two-variables-is-allowed).
+Which of these a solver takes as written is decided by the tool that builds
+the model
 ([what counts as language](what-counts-as-language.md#what-each-tool-decides-for-itself)).
-mathspec refuses any other construct over variables. This limit changes as
-mathspec gains formulations.
+This limit changes as mathspec gains formulations.
 
 | Request                                                             | Why refused                                                                                    | What you write instead                                                                        |
 | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
