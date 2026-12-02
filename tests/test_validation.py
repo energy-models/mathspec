@@ -2776,7 +2776,7 @@ def test_a_values_table_under_a_ragged_where_is_not_refused(parameter, declared)
 )
 def test_a_bare_parameter_whose_answer_needs_the_data_loads(patch):
     """The declaring file owns a given parameter's `missing:`, so this file cannot decide its rows."""
-    spec = to_spec(varied(SMALL_MODEL, **patch, **{'variables.p.where': 'n'}))
+    spec = to_spec(varied(SMALL_MODEL, **patch, **_LABELS, **{'variables.p.where': 'n'}))
     assert spec.program.variables['p'].where is not None, 'the bare name stays a mask'
 
 
@@ -2788,7 +2788,7 @@ def test_a_bare_parameter_refused_at_every_label_is_refused(dtype: str):
     that drops nothing.
     """
     declared = {'dims': ['g'], 'dtype': dtype, 'missing': {'by': 'lk[h]', 'fill': {'north': 'refused'}}}
-    message = _refusal(**{'parameters.n': declared, 'variables.p.where': 'n'})
+    message = _refusal(**_LABELS, **{'parameters.n': declared, 'variables.p.where': 'n'})
     assert f"'n' is declared dtype: {dtype}, and missing: refuses every missing row" in message
 
 
@@ -2886,6 +2886,9 @@ def test_the_legend_says_where_a_parameter_has_coordinates(fmt: FormatName):
 #: `c` reads a missing row by the label `lk` gives its `g` in the column `h`.
 _BY = {'by': 'lk[h]', 'fill': {'north': 0, 'south': -1}, 'otherwise': 1}
 
+#: The labels of `h`, which a `fill:` is checked against.
+_LABELS = {'dimensions.h.one_of': ['north', 'south']}
+
 
 @pytest.mark.parametrize(
     ('written', 'read'),
@@ -2902,7 +2905,7 @@ _BY = {'by': 'lk[h]', 'fill': {'north': 0, 'south': -1}, 'otherwise': 1}
     ],
 )
 def test_a_parameter_reads_a_missing_row_by_a_relation(written, read):
-    spec = _spec(**{'parameters.c.missing': written})
+    spec = _spec(**_LABELS, **{'parameters.c.missing': written})
     assert spec.program.parameters['c'].missing == read
     assert to_spec(spec.to_yaml()) == spec, 'the mapping form writes back the file it read'
 
@@ -2983,6 +2986,12 @@ def test_a_fill_label_is_checked_against_the_labels_an_alias_reads():
             "fill: names 'south', which is not a label of lk[h]. Did you mean 'sout'?",
             id='label-off-one-of',
         ),
+        pytest.param(
+            {'dimensions.h.one_of': None},
+            "Parameter 'c': missing: by: lk[h] reads dimension 'h', which lists no labels, so fill: cannot be "
+            "checked. Declare one_of on 'h'.",
+            id='a-dimension-with-no-labels',
+        ),
         pytest.param({'parameters.c.missing.fill': {}}, 'fill: lists no label', id='empty-fill'),
         pytest.param({'parameters.c.missing.cases': {}}, "unknown key 'cases'", id='cases-is-not-fill'),
         pytest.param(
@@ -2992,21 +3001,21 @@ def test_a_fill_label_is_checked_against_the_labels_an_alias_reads():
     ],
 )
 def test_a_missing_by_that_gives_no_reading_is_refused(patch, fragment):
-    message = _refusal(**{'parameters.c.missing': copy.deepcopy(_BY)}, **patch)
+    message = _refusal(**{**_LABELS, 'parameters.c.missing': copy.deepcopy(_BY), **patch})
     assert fragment in message
 
 
 def test_a_divisor_that_a_fill_reads_as_zero_is_refused():
     """A label filled with 0 makes the divisor 0 at a missing row of that label, as `missing: 0` does."""
     patch = {'constraints.cap': {'dims': ['g'], 'expression': 'p / c <= 1'}}
-    message = _refusal(**{'parameters.c.missing': _BY, **patch})
+    message = _refusal(**{**_LABELS, 'parameters.c.missing': _BY, **patch})
     assert "so a missing row of 'c' makes the divisor 0" in message
 
 
 def test_a_values_table_refused_at_some_label_under_a_ragged_where_is_refused():
     """`otherwise:` left out reads `refused`, which a ragged `where:` contradicts at that label as a plain `refused` does."""
     patch = {
-        'dimensions.kind': {},
+        'dimensions.kind': {'one_of': ['end']},
         'relations.kind_of': {'key': 'bp', 'values': 'kind'},
         'parameters.x_bp.missing': {'by': 'kind_of[kind]', 'fill': {'end': 0}},
     }
@@ -3022,14 +3031,20 @@ def test_cases_that_a_fill_may_both_claim_are_refused():
         'low': {'when': 'NOT c > -1', 'expression': 1},
         'high': {'when': 'NOT c < 1', 'expression': 2},
     }
-    patch = {'parameters.c.missing': _BY, 'expressions.level': {'dims': ['g'], 'cases': cases, 'otherwise': 0}}
+    patch = {
+        **_LABELS,
+        'parameters.c.missing': _BY,
+        'expressions.level': {'dims': ['g'], 'cases': cases, 'otherwise': 0},
+    }
     assert 'both claim the value where c has no row' in _refusal(**patch)
 
 
 @pytest.mark.parametrize('fmt', FORMATS)
 def test_the_legend_lists_the_reading_of_each_label(fmt: FormatName):
     row = next(
-        line for line in typeset(_spec(**{'parameters.c.missing': _BY}), fmt).splitlines() if 'otherwise' in line
+        line
+        for line in typeset(_spec(**_LABELS, **{'parameters.c.missing': _BY}), fmt).splitlines()
+        if 'otherwise' in line
     )
     assert row.index('north') < row.index('south') < row.index('otherwise'), 'labels by name, otherwise last'
 

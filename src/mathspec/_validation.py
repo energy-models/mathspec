@@ -266,7 +266,7 @@ def _aliases(spec: Spec) -> Iterator[str]:
 
 
 def _missing_by(spec: Spec) -> Iterator[str]:
-    """A ``missing: {by: ...}`` names a value column of a relation, which gives each coordinate one label to fill."""
+    """A ``missing: {by: ...}`` names a value column of a relation over a dimension with ``one_of``, so each ``fill:`` label is checked at load."""
     for name, p in spec.parameters.items():
         if not isinstance(by := p.missing, MissingBySpec):
             continue
@@ -275,7 +275,13 @@ def _missing_by(spec: Spec) -> Iterator[str]:
             yield selected
             continue
         target = dict(spec.relations[selected.relation].pairs)[selected.columns[0]]
-        if target not in spec.dimensions or (labels := labels_of(spec, target).one_of) is None:
+        if target not in spec.dimensions:
+            continue
+        if (labels := labels_of(spec, target).one_of) is None:
+            yield (
+                f"Parameter '{name}': missing: by: {by.by} reads dimension '{target}', which lists no labels, so "
+                f"fill: cannot be checked. Declare one_of on '{target}'."
+            )
             continue
         yield from (
             f"Parameter '{name}': missing: by: {by.by}, and fill: names '{label}', which is not a label of "
