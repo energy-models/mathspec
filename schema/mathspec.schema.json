@@ -612,6 +612,72 @@
       "title": "MacroSpec",
       "type": "object"
     },
+    "MissingBySpec": {
+      "additionalProperties": false,
+      "description": "A ``missing:`` that reads a missing row by the label a relation gives its coordinate.\n\n``by:`` names one value column of a relation keyed by dimensions of the\nparameter, as ``relation[column]``. ``fill:`` maps labels of that column to\na reading each, and ``otherwise:`` reads every other coordinate,\n``refused`` where it is left out. Each reading is one that a plain\n``missing:`` takes::\n\n    relations:\n      component_of: {key: entity, values: component}\n    parameters:\n      sign:\n        dims: [entity]\n        missing:\n          by: component_of[component]\n          fill: {Load: -1, ShuntImpedance: -1}\n          otherwise: 1",
+      "properties": {
+        "by": {
+          "title": "By",
+          "type": "string"
+        },
+        "fill": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "enum": [
+                  "refused",
+                  "absent"
+                ]
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "enum": [
+                  "inf",
+                  "-inf"
+                ]
+              }
+            ]
+          },
+          "title": "Fill",
+          "type": "object"
+        },
+        "otherwise": {
+          "anyOf": [
+            {
+              "enum": [
+                "refused",
+                "absent"
+              ]
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "enum": [
+                "inf",
+                "-inf"
+              ]
+            }
+          ],
+          "default": "refused",
+          "title": "Otherwise"
+        }
+      },
+      "required": [
+        "by",
+        "fill"
+      ],
+      "title": "MissingBySpec",
+      "type": "object"
+    },
     "ObjectiveSpec": {
       "additionalProperties": false,
       "description": "A declared objective function.",
@@ -701,6 +767,9 @@
                 "inf",
                 "-inf"
               ]
+            },
+            {
+              "$ref": "#/$defs/MissingBySpec"
             }
           ],
           "default": "refused",

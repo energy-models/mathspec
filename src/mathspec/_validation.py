@@ -18,10 +18,12 @@ a macro formal against a dimension, a curve's links, and every dim rule.
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
+from mathspec._expression_parser import NAME, columns_of
 from mathspec._operators import BUILTIN_NAMES
 from mathspec._piecewise import Emitted as EmittedCurve
 from mathspec._piecewise import gate_of
@@ -29,12 +31,13 @@ from mathspec._sos import Emitted as EmittedSet
 from mathspec._sos import coefficients
 from mathspec._yaml import read_spec
 from mathspec.errors import SchemaError, did_you_mean, unordered
-from mathspec.spec import NUMERIC_DTYPES, Spec, implied_relations, labels_of, side_columns
+from mathspec.spec import NUMERIC_DTYPES, MissingBySpec, Spec, implied_relations, labels_of, side_columns
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Iterable, Iterator, Sequence
     from pathlib import Path
 
+    from mathspec._expression_parser import ColumnsNode
     from mathspec.program import Program, Relation
     from mathspec.spec import PiecewiseLinkSpec, PiecewiseSpec, RelationSpec
 
@@ -109,6 +112,7 @@ def reference_errors(spec: Spec) -> list[str]:
         *_frame_dimensions(spec),
         *_relation_targets(spec),
         *_aliases(spec),
+        *_missing_by(spec),
         *_bound_names(spec),
         *_sos_shapes(spec),
         *_sos_bounds(spec),
@@ -259,6 +263,76 @@ def _aliases(spec: Spec) -> Iterator[str]:
             yield f'{head} is no declared dimension. {did_you_mean(d.alias, spec.dimensions, label="Dimensions")}'
         elif (target := spec.dimensions[d.alias].alias) is not None:
             yield f"{head} is an alias of '{target}' itself. Write alias: {target}."
+
+
+def _missing_by(spec: Spec) -> Iterator[str]:
+    """A ``missing: {by: ...}`` names a value column of a relation over a dimension with ``one_of``, so each ``fill:`` label is checked at load."""
+    for name, p in spec.parameters.items():
+        if not isinstance(by := p.missing, MissingBySpec):
+            continue
+        selected = _by_column(name, p.dims, by.by, spec)
+        if isinstance(selected, str):
+            yield selected
+            continue
+        target = dict(spec.relations[selected.relation].pairs)[selected.columns[0]]
+        if target not in spec.dimensions:
+            continue
+        if (labels := labels_of(spec, target).one_of) is None:
+            yield (
+                f"Parameter '{name}': missing: by: {by.by} reads dimension '{target}', which lists no labels, so "
+                f"fill: cannot be checked. Declare one_of on '{target}'."
+            )
+            continue
+        yield from (
+            f"Parameter '{name}': missing: by: {by.by}, and fill: names '{label}', which is not a label of "
+            f'{selected}. {did_you_mean(label, labels, label="Labels")}'
+            for label in by.fill
+            if label not in labels
+        )
+
+
+def _by_column(name: str, dims: Sequence[str], by: str, spec: Spec) -> ColumnsNode | str:
+    """The column *by* names, or why it is not one value column of a relation keyed by dimensions in *dims*.
+
+    A bare relation name is refused as ``at(..., by=)`` refuses it, so a
+    relation may gain a value column without changing what the file means.
+    """
+    context = f"Parameter '{name}': missing: by: {by}"
+    selected = columns_of(by)
+    if selected is None and re.fullmatch(NAME, by) is None:
+        return (
+            f"Parameter '{name}': missing: by: {by!r} is not a relation with its column in brackets. "
+            f'Write by: <relation>[<column>].'
+        )
+    rname = by if selected is None else selected.relation
+    if (lk := spec.relations.get(rname)) is None:
+        return f"{context} names '{rname}', which is not a relation. {did_you_mean(rname, spec.relations, label='Relations')}"
+    if not lk.value_roles:
+        return (
+            f"{context} names '{rname}', which has no value column, so it gives a coordinate no label. "
+            f'Name a relation with a value column.'
+        )
+    pick = f"Write by: {rname}[<column>], with a value column of '{rname}': {list(lk.value_roles)}."
+    if selected is None:
+        return f'{context} names the relation and none of its columns. {pick}'
+    if len(selected.columns) > 1:
+        return f'{context} names {len(selected.columns)} columns, and a missing row reads one label. {pick}'
+    column = selected.columns[0]
+    if column in lk.key_roles:
+        return (
+            f"{context} names '{column}', a key column of '{rname}': it holds the coordinate, not a label of it. {pick}"
+        )
+    if column not in lk.value_roles:
+        return (
+            f"{context} names '{column}', which is no column of '{rname}'. "
+            f'{did_you_mean(column, lk.value_roles, label="Value columns")}'
+        )
+    if stray := [d for _, d in side_columns(lk.key) if d not in dims]:
+        return (
+            f"{context} names '{rname}', which is keyed by {stray}, and the parameter is not over them "
+            f'(dims {list(dims)}). Key the relation by dimensions of the parameter.'
+        )
+    return selected
 
 
 def _bound_names(spec: Spec) -> Iterator[str]:

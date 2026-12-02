@@ -350,3 +350,22 @@ def test_a_name_that_is_also_a_column_of_a_relation_is_refused():
     }
     with pytest.raises(LanguageError, match=r"'bus0' is also a column of the relation 'ends'"):
         rename(spec, {'bus0': 'price'})
+
+
+def test_a_missing_row_read_by_a_relation_column_follows_the_rename():
+    """`by:` names a relation and its column, and `fill:` names labels of the data.
+
+    The rename kept the whole `missing:`, since a reading may be a fixed word,
+    so `by: lk[h]` named a relation the renamed spec no longer had.
+    """
+    spec = {
+        'dimensions': {'g': {}, 'h': {'one_of': ['north', 'south']}, 'north': {}},
+        'relations': {'lk': {'key': 'g', 'values': 'h'}},
+        'parameters': {'c': {'dims': ['g'], 'missing': {'by': 'lk[h]', 'fill': {'north': 0}, 'otherwise': 'absent'}}},
+    }
+    renamed = rename(spec, {'lk': 'zone_of', 'h': 'zone', 'north': 'n'})
+    assert renamed.to_dict()['parameters']['c']['missing'] == {
+        'by': 'zone_of[zone]',
+        'fill': {'north': 0.0},
+        'otherwise': 'absent',
+    }, 'the relation and its column are renamed, and the label stays'
