@@ -19,7 +19,7 @@ from mathspec._typesetting import FORMATS, to_markdown, typeset, typeset_line
 from mathspec._validation import to_spec
 from mathspec._yaml import parse_yaml, read_yaml
 from mathspec.errors import DimensionError, LanguageError, SchemaError
-from mathspec.program import DimensionPosition
+from mathspec.program import DimensionPosition, MissingBy
 from mathspec.spec import DimensionSpec
 from tests.fixtures import DISPATCH_MODEL, EXAMPLES, OPERATOR_PROBES, SMALL_MODEL, spec_of, varied, where_of
 
@@ -1831,7 +1831,7 @@ class TestRulesDecidedWithoutData:
             pytest.param(
                 {'parameters.n': {'dims': ['g'], 'dtype': 'int'}, 'variables.p.where': 'n'},
                 (
-                    "'n' is declared dtype: int and missing: refused",
+                    "'n' is declared dtype: int, and missing: refuses every missing row",
                     'Declare `missing: absent` or a value, or compare the value',
                 ),
                 id='where-a-bare-int-parameter-under-refused',
@@ -1839,14 +1839,14 @@ class TestRulesDecidedWithoutData:
             pytest.param(
                 {'variables.p.where': 'tag'},
                 (
-                    "'tag' is declared dtype: str and missing: refused",
+                    "'tag' is declared dtype: str, and missing: refuses every missing row",
                     'Declare `missing: absent`, or compare the label',
                 ),
                 id='where-a-bare-str-parameter-under-refused',
             ),
             pytest.param(
                 {'parameters.n': {'dims': ['g'], 'dtype': 'int'}, 'conditions.held': 'NOT n'},
-                ("'n' is declared dtype: int and missing: refused",),
+                ("'n' is declared dtype: int, and missing: refuses every missing row",),
                 id='a-mask-reading-a-bare-int-parameter-under-refused',
             ),
             pytest.param(
@@ -2768,12 +2768,28 @@ def test_a_values_table_under_a_ragged_where_is_not_refused(parameter, declared)
         pytest.param({'parameters.n': {'dims': ['g'], 'dtype': 'str', 'missing': 'absent'}}, id='a-label-under-absent'),
         pytest.param({'given.parameters.n': {'dims': ['g'], 'dtype': 'int'}}, id='a-given-int'),
         pytest.param({'parameters.n': {'dims': ['g'], 'dtype': 'int', 'where': 'flag'}}, id='a-masked-int'),
+        pytest.param(
+            {'parameters.n': {'dims': ['g'], 'dtype': 'int', 'missing': {'by': 'lk[h]', 'fill': {'north': 0}}}},
+            id='an-int-under-a-value-at-one-label',
+        ),
     ],
 )
 def test_a_bare_parameter_whose_answer_needs_the_data_loads(patch):
     """The declaring file owns a given parameter's `missing:`, so this file cannot decide its rows."""
     spec = to_spec(varied(SMALL_MODEL, **patch, **{'variables.p.where': 'n'}))
     assert spec.program.variables['p'].where is not None, 'the bare name stays a mask'
+
+
+@pytest.mark.parametrize('dtype', ['int', 'str'])
+def test_a_bare_parameter_refused_at_every_label_is_refused(dtype: str):
+    """A `missing: {by: ...}` that reads `refused` at every label has a row at every coordinate, as `refused` does.
+
+    The check compared `missing` with `refused`, which a mapping never equals, so the bare name loaded as a mask
+    that drops nothing.
+    """
+    declared = {'dims': ['g'], 'dtype': dtype, 'missing': {'by': 'lk[h]', 'fill': {'north': 'refused'}}}
+    message = _refusal(**{'parameters.n': declared, 'variables.p.where': 'n'})
+    assert f"'n' is declared dtype: {dtype}, and missing: refuses every missing row" in message
 
 
 #: A parameter over the pairs of `g` and `h` that a bare relation lists, with a fill.
@@ -2865,6 +2881,157 @@ def test_the_legend_says_where_a_parameter_has_coordinates(fmt: FormatName):
     row = next(line for line in typeset(spec, fmt).splitlines() if 'only where' in line)
     assert 'pair' in row, 'the legend row names the relation the mask reads'
     assert row.index('only where') < row.index('where the data has no row'), 'the mask comes before the fill'
+
+
+#: `c` reads a missing row by the label `lk` gives its `g` in the column `h`.
+_BY = {'by': 'lk[h]', 'fill': {'north': 0, 'south': -1}, 'otherwise': 1}
+
+
+@pytest.mark.parametrize(
+    ('written', 'read'),
+    [
+        pytest.param(_BY, MissingBy('lk', 'h', {'north': 0, 'south': -1}, 1), id='a-value-per-label'),
+        pytest.param(
+            {'by': 'lk[h]', 'fill': {'north': 'absent'}},
+            MissingBy('lk', 'h', {'north': 'absent'}),
+            id='otherwise-refused',
+        ),
+        pytest.param(
+            {**_BY, 'fill': {'north': 'inf'}}, MissingBy('lk', 'h', {'north': float('inf')}, 1), id='inf-in-fill'
+        ),
+    ],
+)
+def test_a_parameter_reads_a_missing_row_by_a_relation(written, read):
+    spec = _spec(**{'parameters.c.missing': written})
+    assert spec.program.parameters['c'].missing == read
+    assert to_spec(spec.to_yaml()) == spec, 'the mapping form writes back the file it read'
+
+
+def test_a_parameter_reads_a_missing_row_by_one_of_several_value_columns():
+    """The column names which label a coordinate reads, so the relation may hold others beside it."""
+    spec = _spec(
+        **{
+            'dimensions.technology': {'dtype': 'str', 'one_of': ['solar', 'wind']},
+            'relations.gen_bt': {'key': 'g', 'values': ['h', 'technology']},
+            'parameters.c.missing': {'by': 'gen_bt[technology]', 'fill': {'wind': 0}},
+        }
+    )
+    assert spec.program.parameters['c'].missing == MissingBy('gen_bt', 'technology', {'wind': 0})
+    assert to_spec(spec.to_yaml()) == spec, 'the column survives a round trip through YAML'
+
+
+def test_a_fill_label_is_checked_against_the_labels_an_alias_reads():
+    """A value column over an alias holds labels of the dimension the alias names."""
+    patch = {
+        'dimensions.h.one_of': ['north', 'south'],
+        'dimensions.zone': {'alias': 'h'},
+        'relations.lk.values': 'zone',
+        'parameters.c.missing': {'by': 'lk[zone]', 'fill': {'nort': 0}},
+    }
+    assert "fill: names 'nort', which is not a label of lk[zone]. Did you mean 'north'?" in _refusal(**patch)
+
+
+@pytest.mark.parametrize(
+    ('patch', 'fragment'),
+    [
+        pytest.param(
+            {'parameters.c.missing.by': 'lk'},
+            "Parameter 'c': missing: by: lk names the relation and none of its columns. Write by: lk[<column>], "
+            "with a value column of 'lk': ['h'].",
+            id='a-bare-relation',
+        ),
+        pytest.param(
+            {'parameters.c.missing.by': 'lk[hh]'},
+            "Parameter 'c': missing: by: lk[hh] names 'hh', which is no column of 'lk'. Did you mean 'h'?",
+            id='an-unknown-column',
+        ),
+        pytest.param(
+            {'parameters.c.missing.by': 'lk[g]'},
+            "Parameter 'c': missing: by: lk[g] names 'g', a key column of 'lk': it holds the coordinate, not a label "
+            "of it. Write by: lk[<column>], with a value column of 'lk': ['h'].",
+            id='a-key-column',
+        ),
+        pytest.param(
+            {'parameters.c.missing.by': 'lk[g, h]'},
+            "Parameter 'c': missing: by: lk[g, h] names 2 columns, and a missing row reads one label. Write by: "
+            "lk[<column>], with a value column of 'lk': ['h'].",
+            id='several-columns',
+        ),
+        pytest.param(
+            {'parameters.c.missing.by': 'lk(h)'},
+            "Parameter 'c': missing: by: 'lk(h)' is not a relation with its column in brackets. Write by: "
+            '<relation>[<column>].',
+            id='not-a-column',
+        ),
+        pytest.param(
+            {'relations.pair': {'key': ['g', 'h']}, 'parameters.c.missing.by': 'pair[h]'},
+            "names 'pair', which has no value column, so it gives a coordinate no label",
+            id='a-relation-with-no-value-column',
+        ),
+        pytest.param(
+            {'parameters.c.missing.by': 'kl[h]'},
+            "names 'kl', which is not a relation. Relations: lk.",
+            id='no-relation',
+        ),
+        pytest.param(
+            {'parameters.c.dims': ['h']},
+            "names 'lk', which is keyed by ['g'], and the parameter is not over them",
+            id='key-off-the-frame',
+        ),
+        pytest.param(
+            {'dimensions.h.one_of': ['north', 'sout']},
+            "fill: names 'south', which is not a label of lk[h]. Did you mean 'sout'?",
+            id='label-off-one-of',
+        ),
+        pytest.param({'parameters.c.missing.fill': {}}, 'fill: lists no label', id='empty-fill'),
+        pytest.param({'parameters.c.missing.cases': {}}, "unknown key 'cases'", id='cases-is-not-fill'),
+        pytest.param(
+            {'parameters.c.missing.fill.north': True}, 'missing: true on a float parameter', id='a-flag-on-a-number'
+        ),
+        pytest.param({'parameters.c.missing.otherwise': 'zero'}, "missing is the string 'zero'", id='a-word'),
+    ],
+)
+def test_a_missing_by_that_gives_no_reading_is_refused(patch, fragment):
+    message = _refusal(**{'parameters.c.missing': copy.deepcopy(_BY)}, **patch)
+    assert fragment in message
+
+
+def test_a_divisor_that_a_fill_reads_as_zero_is_refused():
+    """A label filled with 0 makes the divisor 0 at a missing row of that label, as `missing: 0` does."""
+    patch = {'constraints.cap': {'dims': ['g'], 'expression': 'p / c <= 1'}}
+    message = _refusal(**{'parameters.c.missing': _BY, **patch})
+    assert "so a missing row of 'c' makes the divisor 0" in message
+
+
+def test_a_values_table_refused_at_some_label_under_a_ragged_where_is_refused():
+    """`otherwise:` left out reads `refused`, which a ragged `where:` contradicts at that label as a plain `refused` does."""
+    patch = {
+        'dimensions.kind': {},
+        'relations.kind_of': {'key': 'bp', 'values': 'kind'},
+        'parameters.x_bp.missing': {'by': 'kind_of[kind]', 'fill': {'end': 0}},
+    }
+    assert "parameter 'x_bp' is refused where a row is missing" in _refusal(read_yaml(CURVE_UNDER_WHERE), **patch)
+
+
+def test_cases_that_a_fill_may_both_claim_are_refused():
+    """The case check reads no label, so it reads a missing row of a `missing: {by: ...}` parameter as no row.
+
+    It took the mapping as the one value a missing row reads, and stopped on comparing it with a number.
+    """
+    cases = {
+        'low': {'when': 'NOT c > -1', 'expression': 1},
+        'high': {'when': 'NOT c < 1', 'expression': 2},
+    }
+    patch = {'parameters.c.missing': _BY, 'expressions.level': {'dims': ['g'], 'cases': cases, 'otherwise': 0}}
+    assert 'both claim the value where c has no row' in _refusal(**patch)
+
+
+@pytest.mark.parametrize('fmt', FORMATS)
+def test_the_legend_lists_the_reading_of_each_label(fmt: FormatName):
+    row = next(
+        line for line in typeset(_spec(**{'parameters.c.missing': _BY}), fmt).splitlines() if 'otherwise' in line
+    )
+    assert row.index('north') < row.index('south') < row.index('otherwise'), 'labels by name, otherwise last'
 
 
 def test_a_given_parameter_has_no_missing():

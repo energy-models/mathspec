@@ -313,9 +313,10 @@ A `str` parameter takes any label. A dimension with
 ### `missing`
 
 `missing:` sets the meaning of a coordinate of the `dims` at which the data has
-no row. It takes `refused` (the default), `absent`, or a value of the `dtype`
-of the parameter. On a parameter with a [`where:`](#where), `missing:` applies
-only where the condition is true.
+no row. It takes `refused` (the default), `absent`, a value of the `dtype`
+of the parameter, or [a reading per label](#a-reading-per-label). On a
+parameter with a [`where:`](#where), `missing:` applies only where the
+condition is true.
 
 ```yaml
 dimensions:
@@ -372,6 +373,56 @@ A value has the `dtype` of the parameter:
 | `bool`  | `true` or `false`                                       |
 | `str`   | none. A label has no value to fill                      |
 
+#### A reading per label
+
+`missing:` also takes a mapping that reads a missing row by the label that a
+value column of a [relation](relations.md) gives its coordinate:
+
+```yaml
+dimensions:
+  component:
+    dtype: str
+    one_of: [Generator, Link, Load, ShuntImpedance, StorageUnit]
+  entity:
+    dtype: str
+relations:
+  component_of:
+    key: entity
+    values: component
+parameters:
+  sign:
+    dims: [entity]
+    missing:
+      by: component_of[component]
+      fill:
+        Load: -1
+        ShuntImpedance: -1
+      otherwise: 1
+```
+
+A missing row of `sign` reads `-1` at a load or a shunt impedance, and `1` at
+every other entity.
+
+| Key         | Value                                                                                   | Default   |
+| ----------- | --------------------------------------------------------------------------------------- | --------- |
+| `by`        | `relation[column]`: one value column of a relation keyed by dimensions of the parameter | required  |
+| `fill`      | a reading for each of one or more labels of that column                                 | required  |
+| `otherwise` | the reading at every other label, and at a key with no row in the relation              | `refused` |
+
+Each reading is one that a plain `missing:` takes. As in
+[`at(x, by=)`](relations.md#lookups), `by:` names the column, so the relation
+may hold other value columns. In a flow mapping, quote it:
+`missing: { by: "component_of[component]", fill: { Load: -1 } }`.
+
+mathspec refuses at load a `by:` that names a relation and no column, a key
+column, more than one column, or a column the relation does not have. It also
+refuses a `fill:` label that the [`one_of`](dimensions.md#one_of) of the
+column's dimension does not list. For `by: component_of`, it prints:
+
+```text
+Parameter 'sign': missing: by: component_of names the relation and none of its columns. Write by: component_of[<column>], with a value column of 'component_of': ['component'].
+```
+
 mathspec refuses a NaN, a quoted number and `missing: null` at load, and in
 each message mathspec suggests what to write. For `missing: null` it prints:
 
@@ -388,7 +439,8 @@ A values parameter of a curve with a `where:` over its breakpoints must declare 
 [`missing:` other than `refused`](piecewise.md#missing-breakpoints).
 
 The typeset legend lists what a missing row means beside the parameter, such
-as `` `0` where the data has no row ``. It lists nothing for `refused`.
+as `` `0` where the data has no row ``. It lists nothing for `refused`. For a
+reading per label, it lists each reading with its labels, then `otherwise`.
 
 ### `where`
 
