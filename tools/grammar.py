@@ -2,84 +2,22 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""The language reference's two grammars, printed from the grammars mathspec parses with.
+"""The language reference's grammar, printed from the grammar mathspec parses with.
 
-    pixi run python -m tools.grammar           # rewrite the blocks
-    pixi run python -m tools.grammar --check   # fail if they have drifted
-
-The expression grammar is the parser's own. The where grammar the parser
-builds is wider than the language, and its reader narrows it; [`WHERE_RULES`][]
-states the narrowed language as a grammar, which the grammar fuzzer holds to
-exactly what ``parse_condition`` accepts.
+pixi run python -m tools.grammar           # rewrite the block
+pixi run python -m tools.grammar --check   # fail if it has drifted
 """
 
 from __future__ import annotations
 
 import re
 
-from mathspec._condition_parser import _CONDITION_RULES, _KEYWORD_EDGE, RESERVED
-from mathspec._expression_parser import _EXPRESSION_RULES, ARITHMETIC_RULES, NAME
+from mathspec._grammar import _GRAMMAR, NAME, RESERVED
 from tools._page import ROOT, splice
 from tools._page import main as page_main
 
 PAGE = ROOT / 'docs' / 'reference' / 'language' / 'expressions.md'
-EXPRESSION = ('<!-- expression-grammar:begin -->', '<!-- expression-grammar:end -->')
-WHERE = ('<!-- where-grammar:begin -->', '<!-- where-grammar:end -->')
-
-#: The arithmetic an expression and a where string share, below the top
-#: rule: the expression grammar's own atoms, calls and keyword values.
-ARITHMETIC_ATOMS = _EXPRESSION_RULES.split('\n', 2)[2].split('\nSENSE:')[0]
-
-#: The where language as a grammar: what the parser's grammar and its reader
-#: accept together. The parser cannot use it, since LALR(1) cannot tell a
-#: condition call from an arithmetic one before the ``)``; the fuzzer checks
-#: it with Lark's Earley parser.
-WHERE_RULES = r"""
-start: or_
-?or_: and_ (_OR and_)*
-?and_: not_ (_AND not_)*
-?not_: _NOT operand -> negation
-     | operand
-?operand: TRUE
-        | FALSE
-        | NAME
-        | count
-        | comparison
-        | condition_call
-        | LPAR or_ _RPAR -> paren
-count.2: count_call COMP sum -> cmp
-comparison: side COMP right_side -> cmp
-?side: NAME LSQB one_name _RSQB -> columns
-     | sum
-?right_side: STRING
-           | side
-count_call: COUNT LPAR condition_args _RPAR -> call
-condition_call: NAME LPAR condition_args _RPAR -> call
-condition_args: or_ (_COMMA condition_kwarg)* -> args
-condition_kwarg: NAME _EQUAL condition_value -> kwarg
-?condition_value: STRING
-                | NAME LSQB names _RSQB -> columns
-                | sum
-one_name: NAME -> names
-"""
-
-_RESERVED_PATTERN = '|'.join(word.lower() for word in RESERVED)
-
-
-def where_grammar() -> str:
-    """[`WHERE_RULES`][] with the arithmetic and the terminals of the parser's own where grammar, for Lark's Earley parser.
-
-    ``NAME`` refuses a reserved word itself, since Earley's lexer tries a
-    terminal only where the grammar expects one, and ``count`` is the one call
-    the grammar reads by name.
-    """
-    terminals = [line for line in _CONDITION_RULES.splitlines() if re.match(r'_?[A-Z]+(\.\d+)?:', line)]
-    reserved_name = (
-        f'NAME: /(?!(?i:{_RESERVED_PATTERN})(?!{_KEYWORD_EDGE})){NAME}/\n'
-        f'COUNT: /(?<!{_KEYWORD_EDGE})(?i:count)(?!{_KEYWORD_EDGE})/\n'
-    )
-    arithmetic = ARITHMETIC_RULES.replace(f'NAME: /{NAME}/\n', reserved_name)
-    return '\n'.join([WHERE_RULES, arithmetic, ARITHMETIC_ATOMS, *terminals, ''])
+MARKERS = ('<!-- grammar:begin -->', '<!-- grammar:end -->')
 
 
 # ---------------------------------------------------------------------------
@@ -90,33 +28,21 @@ def where_grammar() -> str:
 #: print, so a new rule cannot reach the page under its code name.
 RULE_NAMES = {
     'start': None,
+    'disjunction': 'disjunction',
+    'conjunction': 'conjunction',
+    'negation': 'negation',
+    'comparison': 'comparison',
     'sum': 'arithmetic',
     'product': 'term',
     'unary': 'factor',
     'power': 'power',
     'atom': 'atom',
-    'args': 'arguments',
-    'arg': 'argument',
-    'value': 'keyword_value',
+    'argument': 'argument',
     'names': 'names',
-    'or_': 'condition',
-    'and_': 'conjunction',
-    'not_': 'negation',
-    'operand': 'operand',
-    'count': 'count',
-    'comparison': 'comparison',
-    'side': 'side',
-    'right_side': 'right_side',
-    'count_call': 'count_call',
-    'condition_call': 'condition_call',
-    'condition_args': 'condition_arguments',
-    'condition_kwarg': 'condition_kwarg',
-    'condition_value': 'condition_value',
-    'one_name': None,
 }
 
-#: How the reference writes each caseless word, which any case matches.
-KEYWORDS = {'and': 'AND', 'or': 'OR', 'not': 'NOT', 'true': 'True', 'false': 'False', 'count': 'count'}
+#: How the reference writes each reserved word, which any case matches.
+KEYWORDS = {'and': 'AND', 'or': 'OR', 'not': 'NOT', 'true': 'True', 'false': 'False'}
 
 #: Terminals the reference names rather than spells, with what each is.
 NAMED_TERMINALS = {
@@ -126,7 +52,7 @@ NAMED_TERMINALS = {
 }
 
 #: Terminals of several literals the reference names, and defines below the rules from their pattern.
-LISTED_TERMINALS = {'COMP': 'COMPARATOR', 'SENSE': 'COMPARATOR'}
+LISTED_TERMINALS = {'COMPARATOR': 'COMPARATOR'}
 
 
 def _spelled(name: str, definition: str) -> str:
@@ -143,10 +69,6 @@ def _spelled(name: str, definition: str) -> str:
         return f'"{literal[1]}"'
     pattern = re.fullmatch(r'/(.*)/', definition)
     body = pattern[1] if pattern else ''
-    if keyword := re.search(r'\(\?i:([a-z]+)\)', body):
-        return f'"{KEYWORDS[keyword[1]]}"'
-    if body.startswith('(?<!') and '\\.inf' in body:
-        return '".inf"'
     if klass := re.fullmatch(r'\[([^\]]+)\]', body):
         chars = klass[1].replace('\\', '')
         return '(' + ' | '.join(f'"{c}"' for c in chars) + ')'
@@ -208,11 +130,16 @@ def _raw(grammar: str) -> dict[str, str]:
 
 
 def _terminals(grammar: str) -> dict[str, str]:
-    """Each terminal *grammar* defines, by name, as the reference spells it."""
+    """Each terminal *grammar* defines, by name, as the reference spells it.
+
+    A declared terminal is a reserved word, which the lexer makes of a name.
+    """
     found = {}
     for line in grammar.splitlines():
         if m := re.match(r'(_?[A-Z]+)(?:\.\d+)?:\s*(.+)$', line):
             found[m[1]] = _spelled(m[1], m[2].strip())
+        elif line.startswith('%declare'):
+            found.update({word: f'"{KEYWORDS[word.lstrip("_").lower()]}"' for word in line.split()[1:]})
     return found
 
 
@@ -227,12 +154,13 @@ def _rules(grammar: str) -> list[tuple[str, list[str]]]:
     return rules
 
 
-def printed(grammar: str, top: str, reserved: tuple[str, ...] = ()) -> str:
+def printed(grammar: str, top: str) -> str:
     """*grammar* in the W3C EBNF notation of XML 1.0, section 6: rule names as the reference says them, aliases gone.
 
     A top rule that only names another is left out, and *top* names that one.
-    What the notation cannot say, that a keyword matches in any case and that
-    ``NAME`` excludes the *reserved* words, is one comment under the rules.
+    What the notation cannot say, that a where string reads the reserved words
+    in any case and an expression reads them as names, is one comment under
+    the rules.
 
     Raises:
         KeyError: A rule with no row in [`RULE_NAMES`][], or a terminal with no
@@ -280,12 +208,11 @@ def printed(grammar: str, top: str, reserved: tuple[str, ...] = ()) -> str:
     }
     used = [name for name in definitions if re.search(rf'\b{name}\b', body)]
     width = max(len(name) for name in used)
-    words = [w for w in KEYWORDS.values() if f'"{w}"' in body]
-    notes = ['[0-9] is a decimal digit of any script.']
-    if reserved:
-        notes.append(f'{_listed(words)} match in any case.')
-        notes.append(f'NAME is none of {_listed([KEYWORDS[r.lower()] for r in reserved])}, in any case.')
-    comment = f'/* {" ".join(notes)} */'
+    words = _listed([KEYWORDS[word.lower()] for word in RESERVED])
+    comment = (
+        f'/* [0-9] is a decimal digit of any script. In a where string, {words} match in any case, '
+        f'and NAME is none of them. In an expression, they are names. */'
+    )
     fence = '\n'.join(['```text', body, *(f'{name:<{width}} ::= {definitions[name]}' for name in used), comment, '```'])
     return f'\n{fence}\n'
 
@@ -294,16 +221,9 @@ def _listed(words: list[str]) -> str:
     return ', '.join(words[:-1]) + f' and {words[-1]}' if len(words) > 1 else ''.join(words)
 
 
-def expression_grammar() -> str:
-    """The parser's expression grammar, its rules in reading order: the top, then arithmetic, then its atoms."""
-    top, rest = _EXPRESSION_RULES.split('\n', 2)[1:]
-    return '\n'.join([top, ARITHMETIC_RULES, ARITHMETIC_ATOMS, 'SENSE:' + rest.split('\nSENSE:')[1]])
-
-
 def rendered(page: str) -> str:
-    """The reference page with both grammar blocks printed from the grammars."""
-    page = splice(page, *EXPRESSION, printed(expression_grammar(), 'expression'))
-    return splice(page, *WHERE, printed(where_grammar(), 'condition', RESERVED))
+    """The reference page with its grammar block printed from the parser's grammar."""
+    return splice(page, *MARKERS, printed(_GRAMMAR, 'expression'))
 
 
 def main(argv: list[str] | None = None) -> int:

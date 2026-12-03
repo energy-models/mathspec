@@ -11,49 +11,53 @@ An expression is a formula over numbers,
 of an expression and of a condition, and lists what mathspec refuses in each at
 load.
 
-## The arithmetic grammar
+## The grammar
 
-In a [constraint](parameters-variables-constraints.md#constraints), in the
-[objective](parameters-variables-constraints.md#objective), in a
+An expression and a [condition](#conditions) have one grammar: every
+`expression:` in a [constraint](parameters-variables-constraints.md#constraints),
+in the [objective](parameters-variables-constraints.md#objective), in a
 [named expression](named.md#expressions) and in a
-[macro template](named.md#macros), every `expression:` has one grammar. The
-grammar below states every form that it accepts, in the
+[macro template](named.md#macros), and every condition. The grammar below
+states every form that mathspec reads, in the
 [EBNF notation of XML 1.0](https://www.w3.org/TR/xml/#sec-notation): `x?` is
 optional, `x*` repeats any number of times, none included, and `[a-z]` is one
 character of a class.
 
-<!-- expression-grammar:begin -->
+<!-- grammar:begin -->
 
 ```text
-expression    ::= arithmetic (COMPARATOR arithmetic)?
-arithmetic    ::= term (("+" | "-") term)*
-term          ::= factor (("*" | "/") factor)*
-factor        ::= ("+" | "-") factor
-                | power
-power         ::= atom ("**" factor)?
-names         ::= NAME ("," NAME)*
-atom          ::= NAME
-                | NUMBER
-                | ".inf"
-                | NAME "(" arguments? ")"
-                | "(" arithmetic ")"
-arguments     ::= argument ("," argument)*
-argument      ::= NAME "=" keyword_value
-                | arithmetic
-keyword_value ::= QUOTED
-                | NAME "[" names "]"
-                | "[" names "]"
-                | arithmetic
+expression  ::= conjunction ("OR" conjunction)*
+conjunction ::= negation ("AND" negation)*
+negation    ::= "NOT" comparison
+              | comparison
+comparison  ::= arithmetic (COMPARATOR arithmetic)?
+arithmetic  ::= term (("+" | "-") term)*
+term        ::= factor (("*" | "/") factor)*
+factor      ::= ("+" | "-") factor
+              | power
+power       ::= atom ("**" factor)?
+atom        ::= NUMBER
+              | ".inf"
+              | NAME
+              | QUOTED
+              | ("True" | "False")
+              | NAME "[" names "]"
+              | "[" names "]"
+              | NAME "(" (argument ("," argument)*)? ")"
+              | "(" expression ")"
+argument    ::= NAME "=" expression
+              | expression
+names       ::= NAME ("," NAME)*
 NAME       ::= [a-zA-Z_] [a-zA-Z0-9_]*
 NUMBER     ::= [0-9]+ "." [0-9]* ([eE] [-+]? [0-9]+)? | [0-9]+ [eE] [-+]? [0-9]+ | [0-9]+
-QUOTED     ::= "'" [^'#xA#xD]* "'" | '"' [^"#xA#xD]* '"'
-COMPARATOR ::= "<=" | ">=" | "=="
-/* [0-9] is a decimal digit of any script. */
+QUOTED     ::= "'" ("\" [^#xA] | [^'#xA#xD#x5C])* "'" | '"' ("\" [^#xA] | [^"#xA#xD#x5C])* '"'
+COMPARATOR ::= "<=" | ">=" | "==" | "!=" | "<" | ">"
+/* [0-9] is a decimal digit of any script. In a where string, AND, OR, NOT, True and False match in any case, and NAME is none of them. In an expression, they are names. */
 ```
 
-<!-- expression-grammar:end -->
+<!-- grammar:end -->
 
-Five rules complete the grammar:
+Six rules complete the grammar:
 
 - mathspec applies `**` first, then unary `+` and `-`,
   then `*` and `/`, then binary `+` and `-`. So, as in Python, `-x ** 2` is
@@ -62,11 +66,35 @@ Five rules complete the grammar:
 - The same keyword twice in one call is refused, and for
   `sum(p, over=g, over=g)` mathspec prints `The objective: sum(over=) is given twice. Delete one of them.`
 - A quoted label is the text between its quotes. In a label, `\t`, `\n`,
-  `\f` and `\r` are the whitespace character, and any other backslash is
-  itself.
-- An expression and a `where:` string nest at most 100 levels deep, and
-  parentheses nest at most 100 deep. Once mathspec substitutes every named
+  `\f` and `\r` are the whitespace character, and a backslash before any
+  other character is that character. So `'it\'s'` is the label `it's`.
+- Parentheses may group any term, such as `(p + q)` or `('wrap')`, and
+  mathspec reads the term as if it had none.
+- An expression and a `where:` string nest at most 100 levels deep.
+  Parentheses add no level. Once mathspec substitutes every named
   expression, the limit is 300 levels.
+
+A constraint takes one of `<=`, `>=` and `==`, because a solver has no row for
+the other comparisons. For `p < cap` in the constraint `cap`, mathspec
+prints:
+
+```text
+Constraint 'cap': '<' is not a constraint sense. Write '<=' instead.
+Got: 'p < cap'
+```
+
+mathspec suggests the rewrite: `<=` in place of `<`.
+
+A term that its place does not accept is refused at load, in a message that
+has the name of the entry. For `p + (q >= 1) <= cap`,
+mathspec prints:
+
+```text
+Constraint 'cap': 'q >= 1' is a condition, which is true or false, and not a number. Move it to a where:, or carry its value in a parameter.
+```
+
+mathspec suggests two rewrites: a `where:` with the condition, or a parameter
+with its value.
 
 ## Where a product of two variables is allowed
 
@@ -321,69 +349,15 @@ against the data.
 With `where: capacity > 0` on the variable `dispatch`, `dispatch` has rows for
 `wind` and `gas`, and no row for `old`.
 
-All four keys take the grammar below:
-
-<!-- where-grammar:begin -->
-
-```text
-condition           ::= conjunction ("OR" conjunction)*
-conjunction         ::= negation ("AND" negation)*
-negation            ::= "NOT" operand
-                      | operand
-operand             ::= "True"
-                      | "False"
-                      | NAME
-                      | count
-                      | comparison
-                      | condition_call
-                      | "(" condition ")"
-count               ::= count_call COMPARATOR arithmetic
-comparison          ::= side COMPARATOR right_side
-side                ::= NAME "[" NAME "]"
-                      | arithmetic
-right_side          ::= QUOTED
-                      | side
-count_call          ::= "count" "(" condition_arguments ")"
-condition_call      ::= NAME "(" condition_arguments ")"
-condition_arguments ::= condition ("," condition_kwarg)*
-condition_kwarg     ::= NAME "=" condition_value
-condition_value     ::= QUOTED
-                      | NAME "[" names "]"
-                      | arithmetic
-arithmetic          ::= term (("+" | "-") term)*
-term                ::= factor (("*" | "/") factor)*
-factor              ::= ("+" | "-") factor
-                      | power
-power               ::= atom ("**" factor)?
-names               ::= NAME ("," NAME)*
-atom                ::= NAME
-                      | NUMBER
-                      | ".inf"
-                      | NAME "(" arguments? ")"
-                      | "(" arithmetic ")"
-arguments           ::= argument ("," argument)*
-argument            ::= NAME "=" keyword_value
-                      | arithmetic
-keyword_value       ::= QUOTED
-                      | NAME "[" names "]"
-                      | "[" names "]"
-                      | arithmetic
-NAME       ::= [a-zA-Z_] [a-zA-Z0-9_]*
-NUMBER     ::= [0-9]+ "." [0-9]* ([eE] [-+]? [0-9]+)? | [0-9]+ [eE] [-+]? [0-9]+ | [0-9]+
-QUOTED     ::= "'" ("\" [^#xA] | [^'#xA#xD#x5C])* "'" | '"' ("\" [^#xA] | [^"#xA#xD#x5C])* '"'
-COMPARATOR ::= "<=" | ">=" | "==" | "!=" | "<" | ">"
-/* [0-9] is a decimal digit of any script. AND, OR, NOT, True, False and count match in any case. NAME is none of AND, OR, NOT, True and False, in any case. */
-```
-
-<!-- where-grammar:end -->
+All four keys take [the grammar](#the-grammar).
 
 `AND`, `OR`, `NOT`, `True` and `False` are reserved in a `where:` string, in
 any case. mathspec refuses a `where:` string that uses one as a name, so an
-entry named `and` or `true` cannot be read in a condition.
+entry named `and` or `true` cannot be read in a condition. An expression
+reserves none of the five, so there `and` is a name.
 
-A quoted label in a `where:` string follows the rule of an expression's
-label, with one addition. A backslash before any other character is that
-character, so `'it\'s'` is the label `it's`.
+A quoted label and a pair of parentheses follow the rules of
+[the grammar](#the-grammar).
 
 A name written alone is a bare name, and what it tests depends on the kind of
 its entry.
@@ -598,7 +572,7 @@ An undeclared bare name on the right of a comparison is a label, so `generator =
 `gas`. A declared
 name on the right is refused at load.
 
-A label must be quoted when it is not a [`NAME`](#the-arithmetic-grammar) of
+A label must be quoted when it is not a [`NAME`](#the-grammar) of
 letters, digits and underscores, such as `'combined-cycle'`. mathspec never
 reads a quoted word as an entry. With `where: generator == combined-cycle` on
 `p` in the spec under [`count`](#count), mathspec parses the right side as
@@ -661,7 +635,7 @@ data preparation.
 Either side of a comparison may be an expression over parameters, such as
 `p_min <= 0.5 * p_max` or `p_max <= at(bus_cap, by=bus_of[bus])`. With macros
 and named expressions included, mathspec reads such a side as it reads an
-[expression](#the-arithmetic-grammar). A relation column and a quoted label
+[expression](#the-grammar). A relation column and a quoted label
 are compared on their own, and never take part in arithmetic.
 
 A variable and a `dual()` are refused in a comparison, because a condition

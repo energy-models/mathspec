@@ -2,21 +2,27 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""Both grammars read every string as the frozen pyparsing grammars do: the same tree, or a refusal for the same cause.
+"""The grammar reads every string the frozen pyparsing grammars read, as the tree they built.
 
-Three differences are deliberate, and [`excused`][] names each:
+Where pyparsing built a tree, the package builds the same one. The package
+has one grammar where pyparsing had two, and it decides less: what a term
+may be where it stands is resolution's to say. So a string pyparsing refused
+is refused here, or is one [`respelled`][] finds no new token in:
+
+- parentheses around a term pyparsing read only bare, a keyword written
+  before the condition a call reads, or a term of a kind its place does not
+  take, such as a label in a sum or ``<`` in a constraint, which resolution
+  refuses (``tests/test_validation.py`` holds it to that);
+- a reserved word or ``.inf`` written against a number with no space, as
+  ``0AND`` or ``.infOR``, which reads as the two tokens it is.
+
+Two more differences are deliberate, and [`excused`][] names each:
 
 - a string pyparsing ran out of stack on is read, and held to the depth cap
   (#1041);
 - a where string that uses ``AND``, ``OR``, ``NOT``, ``True`` or ``False``,
-  in any case, as a name is refused, since those words are reserved there
-  (#1040);
-- a ``count(...)`` compared with what pyparsing's arithmetic read only the
-  start of, as ``count(x, over=g) > rel[c]``, parses as an arithmetic call,
-  which resolution refuses with the rewrite.
-
-The oracle reads quoted labels by the rule the reference states, so labels
-are compared and not excused.
+  in any case, as a name reads it as the word, since those words are
+  reserved there (#1040).
 
 The strings are seeded, so a failure names a string that fails again. Set
 ``MATHSPEC_GRAMMAR_FUZZ`` to a number of rounds to run more of them than the
@@ -29,19 +35,14 @@ import dataclasses
 import os
 from collections import Counter
 from collections.abc import Iterator, Mapping
-from functools import cache
 from random import Random
 
 import pytest
-from lark import Lark, Token, Tree
-from lark.exceptions import LarkError
 
-from mathspec._condition_parser import RESERVED, UnresolvedComparisonNode, _read, parse_condition
-from mathspec._expression_parser import FunctionCallNode, ReadError, Syntax, _expression, parse_expression, unquoter
+from mathspec._grammar import RESERVED, _parser, parse_condition, parse_expression
 from mathspec.errors import SchemaError
 from tests.grammar.generate import example_strings, nested_shapes, strings
 from tests.grammar.oracle import Grammar, Refused, oracle
-from tools.grammar import expression_grammar, where_grammar
 
 ROUNDS = int(os.environ.get('MATHSPEC_GRAMMAR_FUZZ', '1'))
 
@@ -51,7 +52,7 @@ PER_CHUNK = 400
 
 GRAMMARS: tuple[Grammar, ...] = ('expression', 'condition')
 
-NAME_FIELDS = frozenset({'name', 'relation', 'column', 'columns', 'names'})
+NAME_FIELDS = frozenset({'name', 'relation', 'columns', 'names'})
 
 
 def package(grammar: Grammar, text: str) -> object:
@@ -96,35 +97,30 @@ def names_in(node: object) -> Iterator[str]:
                 yield from names_in(value)
 
 
-def arithmetic_counts(node: object) -> Iterator[object]:
-    """Every comparison in *node* whose left side is ``count`` read as an arithmetic call."""
-    if (
-        isinstance(node, UnresolvedComparisonNode)
-        and isinstance(node.left, FunctionCallNode)
-        and node.left.name.upper() == 'COUNT'
-    ):
-        yield node
-    if dataclasses.is_dataclass(node) and not isinstance(node, type):
-        for field in dataclasses.fields(node):
-            yield from arithmetic_counts(getattr(node, field.name))
-    elif isinstance(node, Mapping):
-        for value in node.values():
-            yield from arithmetic_counts(value)
-    elif isinstance(node, tuple):
-        for item in node:
-            yield from arithmetic_counts(item)
+def respelled(grammar: Grammar, text: str) -> bool:
+    """Whether the package read *text*, which the oracle refuses, out of tokens the oracle knows.
+
+    The package's own tokens are written back with a space between each. The
+    oracle refuses that string too where the tokens are arranged as pyparsing
+    did not allow, and reads it as the package does where *text* only lacked
+    a space. Any other tree means the package found a token in *text* that
+    pyparsing does not have.
+    """
+    tokens = _parser(grammar).lex(text)
+    spaced = ' '.join(text[token.start_pos : token.end_pos] for token in tokens)
+    return isinstance(oracle(grammar, spaced), Refused) or disagreement(grammar, spaced) is None
 
 
-def excused(grammar: Grammar, old: object, new: object) -> bool:
-    """Whether the two part in one of the three ways the module docstring names."""
+def excused(grammar: Grammar, text: str, old: object, new: object) -> bool:
+    """Whether the two part in one of the ways the module docstring names."""
     if isinstance(old, Refused) and old.why == 'out of stack':
         return True
-    if old == Refused('syntax') and not isinstance(new, Refused) and any(arithmetic_counts(new)):
-        return True
+    if old == Refused('syntax') and not isinstance(new, Refused):
+        return respelled(grammar, text)
     return (
         grammar == 'condition'
         and not isinstance(old, Refused)
-        and new == Refused('syntax')
+        and new != Refused('too deep')
         and any(name.upper() in RESERVED for name in names_in(old))
     )
 
@@ -132,7 +128,7 @@ def excused(grammar: Grammar, old: object, new: object) -> bool:
 def disagreement(grammar: Grammar, text: str) -> str | None:
     """Where the package and the oracle part on *text*, outside the excused differences, as a line to print."""
     old, new = oracle(grammar, text), package(grammar, text)
-    if shape(old) == shape(new) or excused(grammar, old, new):
+    if shape(old) == shape(new) or excused(grammar, text, old, new):
         return None
     return f'{grammar} {text!r}\n    oracle:  {old!r}\n    package: {new!r}'
 
@@ -184,84 +180,3 @@ def test_the_examples_give_the_fuzzer_real_strings():
     )
     assert parsed['expression'] >= 300, f'{parsed["expression"]} example strings parse as expressions, under 300'
     assert parsed['condition'] >= 300, f'{parsed["condition"]} example strings parse as conditions, under 300'
-
-
-@cache
-def _documented(grammar: Grammar, ambiguity: str) -> Lark:
-    """The grammar the language reference prints, as Lark's Earley parser reads it."""
-    text = expression_grammar() if grammar == 'expression' else where_grammar()
-    return Lark(text, parser='earley', lexer='dynamic', ambiguity=ambiguity)
-
-
-def _unquoted(syntax: Syntax, grammar: Grammar) -> Syntax:
-    """*syntax* with its labels unquoted as the parser's lexer unquotes them, which Earley's dynamic lexer cannot do."""
-    if isinstance(syntax, Token):
-        return unquoter(escapes=grammar == 'condition')(syntax) if syntax.type == 'STRING' else syntax
-    return Tree(syntax.data, [_unquoted(child, grammar) if child is not None else None for child in syntax.children])
-
-
-def _ambiguities(tree: object) -> Iterator[Tree[Token]]:
-    """Every place *tree* reads two ways, other than a ``count(...)`` the parser reads as a count and not a call."""
-    if isinstance(tree, Tree):
-        if tree.data == '_ambig' and not any(
-            isinstance(c, Tree) and c.data == 'cmp' and _counts(c) for c in tree.children
-        ):
-            yield tree
-        for child in tree.children:
-            yield from _ambiguities(child)
-
-
-def _counts(compare: Tree[Token]) -> bool:
-    left = compare.children[0]
-    return isinstance(left, Tree) and left.data == 'call' and str(left.children[0]).upper() == 'COUNT'
-
-
-def _documented_reading(grammar: Grammar, text: str) -> object:
-    """What the reference's grammar makes of *text*, read into nodes by the parser's own reader.
-
-    ``'several'`` where it reads *text* more than one way, a [`Refused`][] where
-    it does not read it, and ``None`` where Earley runs out of stack.
-    """
-    try:
-        if any(_ambiguities(_documented(grammar, 'explicit').parse(text))):
-            return 'several'
-        tree = _unquoted(_documented(grammar, 'resolve').parse(text), grammar)
-    except RecursionError:
-        return None
-    except LarkError:
-        return Refused('syntax')
-    try:
-        return _read(tree, 0) if grammar == 'condition' else _expression(tree, 0)
-    except ReadError:
-        return 'read'
-
-
-@pytest.mark.parametrize('chunk', range(4))
-def test_the_reference_s_grammars_read_each_string_as_the_parser_does(chunk):
-    """The where grammar the reference prints is not the parser's, which a reader narrows, so it is held here.
-
-    Each grammar accepts what the parser accepts, reads it one way, and its
-    tree, read by the parser's own reader, is the parser's node: so its rules
-    state the precedence the parser applies. A keyword given twice and a
-    nesting past the cap are refused by the parser and admitted by any
-    grammar, so those strings are left out.
-    """
-    found = []
-    for grammar, text in strings(Random(f'documented:{chunk}'), PER_CHUNK // 2):
-        new = package(grammar, text)
-        if new == Refused('too deep') or 'twice' in _message(grammar, text):
-            continue
-        documented = _documented_reading(grammar, text)
-        if documented is not None and shape(documented) != shape(new):
-            found.append(f'{grammar} {text!r}\n    parser:    {new!r}\n    reference: {documented!r}')
-    assert not found, _report(found)
-
-
-def _message(grammar: Grammar, text: str) -> str:
-    """The parser's refusal of *text*, or the empty string where it reads it."""
-    parse = parse_expression if grammar == 'expression' else parse_condition
-    try:
-        parse.__wrapped__(text)
-    except SchemaError as error:
-        return str(error)
-    return ''
