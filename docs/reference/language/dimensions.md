@@ -189,19 +189,17 @@ constraints:
 `from_region` has the labels, the `dtype` and the order of `region`, so it
 takes no `dtype:`, `one_of:` or `ordered:` of its own. The data of `ire_flo`
 has the columns `from_region`, `region` and `value`, and the data has no table
-for `from_region`. An alias implies a relation of its own name, keyed by
-`from_region`, with the value column `region`, which sends each label to
-itself. So `at(exp, by=from_region[region])` reads `exp` at the region a row
-comes from. The typesetter prints the alias as the index of `region`, primed,
-over the same set:
+for `from_region`. `at(exp, by=from_region[region])` reads `exp` at the region
+a row comes from, through
+[the relation of the alias](#the-relation-of-the-alias). The typesetter prints
+the alias as the index of `region`, primed, over the same set:
 
 ```math
 \mathit{imp}_{r} = \sum_{r' \in \mathcal{R}} \mathrm{ire\_flo}_{r',r} \cdot \mathit{exp}_{r'} \qquad \forall\, r \in \mathcal{R}
 ```
 
 An alias names a declared dimension that is no alias itself and has no
-[members](#over). A second alias of `region` prints with two primes. The file
-declares no relation named `from_region`, because the alias already implies it.
+[members](#over). A second alias of `region` prints with two primes.
 
 mathspec refuses an alias of a dimension with members, such as
 `link: { alias: connection }`, and suggests a second dimension with the same
@@ -214,6 +212,33 @@ Dimension 'link': alias: 'connection' is a dimension with members. Declare 'link
 `link` and `connection` then share their members, so the
 [overlap rules](#two-dimensions-that-share-a-member) apply to an entry over
 both.
+
+### The relation of the alias
+
+An alias also declares a [relation](relations.md) of the same name, with no
+table. Its key is the alias, and its one value column is the dimension it
+aliases. It has a row for every label, and each row sends a label to the same
+label. So `from_region` above is also the relation
+`{ key: from_region, values: region }`, and a call reads it as it reads any
+relation column:
+
+| Written                                                | Result                                                          |
+| ------------------------------------------------------ | --------------------------------------------------------------- |
+| `at(exp, by=from_region[region])`                      | `exp`, a variable over `region`, at each label of `from_region` |
+| `at(limit, by=from_region[region])`                    | `limit`, a parameter over `from_region`, at each `region`       |
+| `sum(limit, over=from_region, by=from_region[region])` | `limit` added up to each `region`, one term each                |
+| `where: "from_region[region] == 'north'"`              | the label `north` of `from_region`                              |
+
+The relation is the only link between the alias and its dimension. mathspec
+aligns no operand over `region` with an entry over `from_region`. With
+`exp <= limit` in an entry `cap` over `from_region`, mathspec prints:
+
+```text
+Constraint 'cap': the expression carries dims ['region'] that are not in its dims: ['from_region']. Add them to dims:, or sum them out.
+```
+
+mathspec refuses a relation under `relations:` with the name of an alias, so
+the file does not declare this relation a second time.
 
 ## `over`
 
