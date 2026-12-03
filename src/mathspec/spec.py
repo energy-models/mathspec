@@ -406,7 +406,7 @@ class DimensionSpec(_StrictSpec):
             return self
         if self.ordered:
             raise ValueError(
-                f'`ordered: true` is on a dimension with `over:`, and a tuple of member labels has no order. '
+                f'`ordered: true` is on a dimension with `over:`, and mathspec orders no dimension with members. '
                 f'Declare the entry that steps over {list(self.members)}, with `where:` a relation that lists the tuples, and '
                 f'declare the member it steps along `ordered: true`.'
             )

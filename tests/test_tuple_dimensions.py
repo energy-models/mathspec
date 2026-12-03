@@ -1023,7 +1023,13 @@ def test_a_member_read_inside_a_spread_prints_as_the_index_of_the_member(fmt):
         ),
         pytest.param(
             {'dimensions.connection.ordered': True},
-            ('dimensions.connection', '`ordered: true`', 'no order', "over ['port', 'unit']", 'where:'),
+            (
+                'dimensions.connection',
+                '`ordered: true`',
+                'orders no dimension with members',
+                "over ['port', 'unit']",
+                'where:',
+            ),
             id='ordered',
         ),
         pytest.param(
@@ -1093,17 +1099,21 @@ def test_a_member_read_inside_a_spread_prints_as_the_index_of_the_member(fmt):
         ),
         pytest.param(
             _constraint("shift(flow, along=connection, offset=1, edge='wrap') >= 0", ['connection', 'snapshot']),
-            ("shift(along=connection) reads the order of 'connection'", 'no order', "over ['port', 'unit']"),
+            (
+                "shift(along=connection) reads the order of 'connection'",
+                'orders no dimension with members',
+                "over ['port', 'unit']",
+            ),
             id='shift',
         ),
         pytest.param(
             _constraint('sum_back(flow, along=connection, window=2) >= 0', ['connection', 'snapshot']),
-            ("sum_back(along=connection) reads the order of 'connection'", 'no order'),
+            ("sum_back(along=connection) reads the order of 'connection'", 'orders no dimension with members'),
             id='sum-back',
         ),
         pytest.param(
             {'variables.flow.where': 'position(connection) == 0'},
-            ("position(connection) reads the order of 'connection'", 'no order'),
+            ("position(connection) reads the order of 'connection'", 'orders no dimension with members'),
             id='position',
         ),
         pytest.param(
@@ -1114,7 +1124,10 @@ def test_a_member_read_inside_a_spread_prints_as_the_index_of_the_member(fmt):
                 'variables.y': {'dims': []},
                 'piecewise.curve': {'dims': [], 'along': 'connection', 'links': {'x': ['x', 'xs'], 'y': ['y', 'ys']}},
             },
-            ("piecewise 'curve': along: connection reads the order of 'connection'", 'no order'),
+            (
+                "piecewise 'curve': along: connection reads the order of 'connection'",
+                'orders no dimension with members',
+            ),
             id='piecewise',
         ),
         pytest.param(
@@ -1299,7 +1312,7 @@ def test_a_member_read_inside_a_spread_prints_as_the_index_of_the_member(fmt):
                     'shift(flow, along=snapshot, offset=1, within=connection[unit]) >= 0', ['connection', 'snapshot']
                 ),
             },
-            ("shift(within=connection[unit]) reads the order of 'connection'", 'no order'),
+            ("shift(within=connection[unit]) reads the order of 'connection'", 'orders no dimension with members'),
             id='within-through-the-dimension',
         ),
         pytest.param(

@@ -157,8 +157,7 @@ An `int` dimension is not ordered unless it declares `ordered: true`.
 
 An `sos` entry of `type: 1` uses no order, so it needs no `ordered: true`.
 
-A dimension with [`over:`](#over) has no order, so mathspec refuses
-`ordered: true` on it.
+mathspec refuses `ordered: true` on a dimension with [`over:`](#over).
 
 [`edge='wrap'`](operators.md#shift) makes one `shift` cyclic, so that the first
 label steps back to the last. `edge='wrap'` does not change the dimension, and
@@ -190,19 +189,17 @@ constraints:
 `from_region` has the labels, the `dtype` and the order of `region`, so it
 takes no `dtype:`, `one_of:` or `ordered:` of its own. The data of `ire_flo`
 has the columns `from_region`, `region` and `value`, and the data has no table
-for `from_region`. An alias implies a relation of its own name, keyed by
-`from_region`, with the value column `region`, which sends each label to
-itself. So `at(exp, by=from_region[region])` reads `exp` at the region a row
-comes from. The typesetter prints the alias as the index of `region`, primed,
-over the same set:
+for `from_region`. `at(exp, by=from_region[region])` reads `exp` at the region
+a row comes from, through
+[the relation of the alias](#the-relation-of-the-alias). The typesetter prints
+the alias as the index of `region`, primed, over the same set:
 
 ```math
 \mathit{imp}_{r} = \sum_{r' \in \mathcal{R}} \mathrm{ire\_flo}_{r',r} \cdot \mathit{exp}_{r'} \qquad \forall\, r \in \mathcal{R}
 ```
 
 An alias names a declared dimension that is no alias itself and has no
-[members](#over). A second alias of `region` prints with two primes. The file
-declares no relation named `from_region`, because the alias already implies it.
+[members](#over). A second alias of `region` prints with two primes.
 
 mathspec refuses an alias of a dimension with members, such as
 `link: { alias: connection }`, and suggests a second dimension with the same
@@ -215,6 +212,33 @@ Dimension 'link': alias: 'connection' is a dimension with members. Declare 'link
 `link` and `connection` then share their members, so the
 [overlap rules](#two-dimensions-that-share-a-member) apply to an entry over
 both.
+
+### The relation of the alias
+
+An alias also declares a [relation](relations.md) of the same name, with no
+table. Its key is the alias, and its one value column is the dimension it
+aliases. It has a row for every label, and each row sends a label to the same
+label. So `from_region` above is also the relation
+`{ key: from_region, values: region }`, and a call reads it as it reads any
+relation column:
+
+| Written                                                | Result                                                          |
+| ------------------------------------------------------ | --------------------------------------------------------------- |
+| `at(exp, by=from_region[region])`                      | `exp`, a variable over `region`, at each label of `from_region` |
+| `at(limit, by=from_region[region])`                    | `limit`, a parameter over `from_region`, at each `region`       |
+| `sum(limit, over=from_region, by=from_region[region])` | `limit` added up to each `region`, one term each                |
+| `where: "from_region[region] == 'north'"`              | the label `north` of `from_region`                              |
+
+The relation is the only link between the alias and its dimension. mathspec
+aligns no operand over `region` with an entry over `from_region`. With
+`exp <= limit` in an entry `cap` over `from_region`, mathspec prints:
+
+```text
+Constraint 'cap': the expression carries dims ['region'] that are not in its dims: ['from_region']. Add them to dims:, or sum them out.
+```
+
+mathspec refuses a relation under `relations:` with the name of an alias, so
+the file does not declare this relation a second time.
 
 ## `over`
 
@@ -336,8 +360,8 @@ At load, mathspec also refuses each of these, and prints the rewrite:
 | a comparison of the dimension with a label, as in `connection == 'a'`                                                       | a comparison of a member, as in `connection[unit] == 'u1'`           |
 | a call through the relation of the dimension on an operand over both the dimension and a member                             | the member summed out of the operand first                           |
 
-A tuple has no order, and a member can declare one. `shift` and `sum_back`
-step along an ordered member of an operand that
+mathspec orders no dimension with members, but a member can declare an order.
+`shift` and `sum_back` step along an ordered member of an operand that
 [`at` has spread onto the members](operators.md#at-by-the-members-of-a-dimension).
 A second `at` looks the result up at each tuple. Here `assignment` lists the
 periods in which each unit is active. In `carry`, the level of an assignment
@@ -442,9 +466,11 @@ operands over `connection` and `assignment` meet, as in the objective
 The objective: sent * busy is over 'assignment' and 'connection', which share 'unit'. A dimension with members is opaque, so the expression would pair every assignment with every connection, whatever their unit. Spread each operand onto its members: at(busy, by=assignment[period, unit]) and at(sent, by=connection[port, unit]). If every pair is meant, let connection list its own alias of the shared member: connection_unit: {alias: unit} and connection: {over: [connection_unit, port]}.
 ```
 
-A `sum(by=)` or an `at(by=)` that groups an operand over `connection` by
-`unit` is refused the same way, and so is a curve over `assignment` that steps
-along its member `period`. Where three dimensions share a member, one message
+A `sum(by=)` or an `at(by=)` is refused the same way where its relation adds
+`unit` to an operand over `connection`. With a relation `snapshot_unit` that
+gives each snapshot a unit, `sum(flow, over=snapshot, by=snapshot_unit[unit])`
+is such a sum. So is a curve over `assignment` that steps along its member
+`period`. Where three dimensions share a member, one message
 names all three.
 
 Two dimensions that share no member, such as `connection` and a
