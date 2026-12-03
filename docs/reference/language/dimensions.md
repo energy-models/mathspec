@@ -336,8 +336,8 @@ At load, mathspec also refuses each of these, and prints the rewrite:
 | a comparison of the dimension with a label, as in `connection == 'a'`                                                       | a comparison of a member, as in `connection[unit] == 'u1'`           |
 | a call through the relation of the dimension on an operand over both the dimension and a member                             | the member summed out of the operand first                           |
 
-A tuple has no order, and a member can declare one. `shift` and `sum_back`
-step along an ordered member of an operand that
+A dimension with members takes no order, but a member can declare one. `shift`
+and `sum_back` step along an ordered member of an operand that
 [`at` has spread onto the members](operators.md#at-by-the-members-of-a-dimension).
 A second `at` looks the result up at each tuple. Here `assignment` lists the
 periods in which each unit is active. In `carry`, the level of an assignment
@@ -442,9 +442,11 @@ operands over `connection` and `assignment` meet, as in the objective
 The objective: sent * busy is over 'assignment' and 'connection', which share 'unit'. A dimension with members is opaque, so the expression would pair every assignment with every connection, whatever their unit. Spread each operand onto its members: at(busy, by=assignment[period, unit]) and at(sent, by=connection[port, unit]). If every pair is meant, let connection list its own alias of the shared member: connection_unit: {alias: unit} and connection: {over: [connection_unit, port]}.
 ```
 
-A `sum(by=)` or an `at(by=)` that groups an operand over `connection` by
-`unit` is refused the same way, and so is a curve over `assignment` that steps
-along its member `period`. Where three dimensions share a member, one message
+A `sum(by=)` or an `at(by=)` is refused the same way where its relation adds
+`unit` to an operand over `connection`. With a relation `snapshot_unit` that
+gives each snapshot a unit, `sum(flow, over=snapshot, by=snapshot_unit[unit])`
+is such a sum. So is a curve over `assignment` that steps along its member
+`period`. Where three dimensions share a member, one message
 names all three.
 
 Two dimensions that share no member, such as `connection` and a
