@@ -14,6 +14,7 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 
 - feat(language): a dimension may alias another's labels ([#1029](https://github.com/energy-models/mathspec/pull/1029))
 - perf(language): a large spec loads 2.6 times as fast ([#1045](https://github.com/energy-models/mathspec/pull/1045))
+- docs(language): the grammars come from the parser ([#1050](https://github.com/energy-models/mathspec/pull/1050))
 
 ## 0.5.0a1 (2026-11-20)
 
