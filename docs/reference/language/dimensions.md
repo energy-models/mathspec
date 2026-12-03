@@ -157,8 +157,7 @@ An `int` dimension is not ordered unless it declares `ordered: true`.
 
 An `sos` entry of `type: 1` uses no order, so it needs no `ordered: true`.
 
-A dimension with [`over:`](#over) has no order, so mathspec refuses
-`ordered: true` on it.
+mathspec refuses `ordered: true` on a dimension with [`over:`](#over).
 
 [`edge='wrap'`](operators.md#shift) makes one `shift` cyclic, so that the first
 label steps back to the last. `edge='wrap'` does not change the dimension, and
@@ -336,8 +335,8 @@ At load, mathspec also refuses each of these, and prints the rewrite:
 | a comparison of the dimension with a label, as in `connection == 'a'`                                                       | a comparison of a member, as in `connection[unit] == 'u1'`           |
 | a call through the relation of the dimension on an operand over both the dimension and a member                             | the member summed out of the operand first                           |
 
-A dimension with members takes no order, but a member can declare one. `shift`
-and `sum_back` step along an ordered member of an operand that
+mathspec orders no dimension with members, but a member can declare an order.
+`shift` and `sum_back` step along an ordered member of an operand that
 [`at` has spread onto the members](operators.md#at-by-the-members-of-a-dimension).
 A second `at` looks the result up at each tuple. Here `assignment` lists the
 periods in which each unit is active. In `carry`, the level of an assignment

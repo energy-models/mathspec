@@ -66,8 +66,8 @@ def unordered(
     """
     if over := sorted(members):
         return (
-            f"{context}: {construct} reads the order of '{dimension}', which lists its members and so has no "
-            f'order. Declare the entry over {over}, with `where:` a relation that lists the tuples, and step '
+            f"{context}: {construct} reads the order of '{dimension}', which lists its members, and mathspec "
+            f'orders no dimension with members. Declare the entry over {over}, with `where:` a relation that lists the tuples, and step '
             f'along a member that is declared ordered.'
         )
     owner = alias or dimension
