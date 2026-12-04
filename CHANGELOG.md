@@ -14,6 +14,13 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 
 - feat(language): a case may branch on at(…, by=…) ([#1012](https://github.com/energy-models/mathspec/pull/1012))
 - feat(language): a dimension may alias another's labels ([#1029](https://github.com/energy-models/mathspec/pull/1029))
+- perf(language): a large spec loads 2.5 times as fast ([#1045](https://github.com/energy-models/mathspec/pull/1045))
+- docs(language): the grammars come from the parser ([#1050](https://github.com/energy-models/mathspec/pull/1050))
+- refactor(language): one grammar reads every string ([#1058](https://github.com/energy-models/mathspec/pull/1058))
+- fix(language): a word of the language names no entry ([#1059](https://github.com/energy-models/mathspec/pull/1059))
+- refactor(language): one parser reads every string ([#1060](https://github.com/energy-models/mathspec/pull/1060))
+- fix(language): no entry is named count or position ([#1063](https://github.com/energy-models/mathspec/pull/1063))
+- fix(language): a number is not written against a name ([#1064](https://github.com/energy-models/mathspec/pull/1064))
 
 ## 0.5.0a1 (2026-11-20)
 

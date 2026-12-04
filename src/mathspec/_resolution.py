@@ -16,31 +16,22 @@ live in the language reference.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Literal, cast, get_args
 
 import mathspec._degree as degree
-from mathspec._condition_parser import (
-    UnresolvedConditionNode,
-    nested,
-    parse_condition,
-)
 from mathspec._condition_resolver import ConditionResolver
 from mathspec._dimensions import sorted_dims
 from mathspec._exclusivity import overlapping
-from mathspec._expansion import expand, parse_and_expand
-from mathspec._expression_parser import (
-    ArithmeticNode,
-    ComparisonNode,
-    NameNode,
-    nodes,
-)
 from mathspec._expression_resolver import ExpressionResolver
+from mathspec._grammar import parse
+from mathspec._syntax import AndNode, ComparisonNode, NameNode, NotNode, OrNode, nodes
 from mathspec.errors import DimensionError, LanguageError, SchemaError, case_context, prefixed
 from mathspec.program import (
     BooleanLiteral,
     Cases,
     Condition,
     ConditionReference,
+    ConstraintSense,
     Expression,
     ExpressionReference,
     Mask,
@@ -54,8 +45,7 @@ from mathspec.spec import implied_relations, labels_of
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from mathspec._condition_parser import ParsedCondition
-    from mathspec._expression_parser import ParsedNode, Sense
+    from mathspec._syntax import ParsedNode
     from mathspec.program import DeclaredDtype
     from mathspec.spec import ConditionSpec, ExpressionSpec, Spec
 
@@ -224,34 +214,24 @@ class Namespace:
         return self._named[name]
 
     def _references(self, name: str) -> tuple[str, ...]:
-        """The ``expressions:`` entries the texts of entry *name* read, macros expanded, in first-mention order.
+        """The ``expressions:`` entries the texts of entry *name* write, in first-mention order.
 
-        A text that does not parse or expand reads nothing here: the
-        resolution that follows reports it.
+        A text that does not parse reads nothing here: the resolution that
+        follows reports it. Nor does an entry only a macro's template
+        writes, which [`named`][] resolves when the resolution reaches the
+        read.
         """
-        entry, context = self.spec.expressions[name], f"Named expression '{name}'"
-        arithmetic: list[ParsedNode] = []
-        for text in (entry.expression, *(case.expression for case in (entry.cases or {}).values()), entry.otherwise):
+        entry = self.spec.expressions[name]
+        cases = (entry.cases or {}).values()
+        texts = (entry.expression, *(text for case in cases for text in (case.expression, case.when)), entry.otherwise)
+        read: list[ParsedNode] = []
+        for text in texts:
             if text is not None:
                 try:
-                    arithmetic.append(parse_and_expand(text, self, context))
+                    read.append(parse(text))
                 except ValueError:
                     continue
-        for case in (entry.cases or {}).values():
-            try:
-                pending: list[ParsedCondition] = [parse_condition(case.when)]
-            except ValueError:
-                continue
-            while pending:
-                node = pending.pop()
-                if isinstance(node, ArithmeticNode):
-                    try:
-                        arithmetic.append(expand(node, self, context))
-                    except ValueError:
-                        continue
-                else:
-                    pending.extend(nested(node))
-        names = (n.name for n in nodes(*arithmetic) if isinstance(n, NameNode) and n.name in self.bodies)
+        names = (n.name for n in nodes(*read) if isinstance(n, NameNode) and n.name in self.bodies)
         return tuple(dict.fromkeys(names))
 
     def unordered(self, name: str) -> bool:
@@ -342,7 +322,7 @@ def remainder(masks: Iterable[Mask]) -> Mask:
 
 
 def resolve_expression(
-    node: ArithmeticNode,
+    node: ParsedNode,
     ns: Namespace,
     context: str,
     errors: list[str],
@@ -366,22 +346,21 @@ def resolve_expression(
 
 
 def resolve_condition(
-    node: Condition | UnresolvedConditionNode,
+    node: ParsedNode,
     ns: Namespace,
     context: str,
     errors: list[str],
     self_variable: str | None = None,
 ) -> Condition | None:
-    """Rewrite a parsed where AST into typed conditions, folded as [`Mask`][] folds.
+    """Read a parsed where string into typed conditions, folded as [`Mask`][] folds.
 
     Returns:
         The typed tree — a mask admitting every row or none comes back as the
         one ``BooleanLiteral`` — or ``None`` once anything failed, with the
         problems appended to *errors*.
     """
-    before = len(errors)
     resolved = ConditionResolver(ns, context, errors, self_variable).build(node)
-    return None if len(errors) > before else Mask(cast('Condition', resolved)).root
+    return None if resolved is None else Mask(resolved).root
 
 
 def resolve_condition_text(
@@ -399,7 +378,7 @@ def resolve_condition_text(
     if text is None:
         return None
     try:
-        node = parse_condition(text)
+        node = parse(text)
     except ValueError as e:
         errors.append(f'{context}: {e}')
         return None
@@ -436,7 +415,7 @@ def resolve_expression_text(
 
 def resolve_constraint_text(
     text: str, ns: Namespace, context: str, errors: list[str]
-) -> tuple[Expression, Sense, Expression] | None:
+) -> tuple[Expression, ConstraintSense, Expression] | None:
     """Parse, expand, resolve and degree-check one constraint string: exactly one comparison, a variable on a side (#1171).
 
     Returns:
@@ -446,10 +425,19 @@ def resolve_constraint_text(
     ast = _parsed(text, ns, context, errors)
     if ast is None:
         return None
+    if isinstance(ast, AndNode | OrNode | NotNode):
+        errors.append(
+            f'{context}: the constraint joins conditions with AND, OR or NOT, and a constraint is one comparison.\n'
+            f'Got: {text!r}\nWrite each comparison as a constraint of its own, or move the condition to where:.'
+        )
+        return None
     if not isinstance(ast, ComparisonNode):
         errors.append(
             f'{context}: the constraint has no comparison operator.\nGot: {text!r}\nWrite <=, >= or == between two sides.'
         )
+        return None
+    if (sense := _sense(ast.op)) is None:
+        errors.append(f'{context}: {_not_a_sense(ast.op)}\nGot: {text!r}')
         return None
     found = len(errors)
     resolver = ExpressionResolver(ns, context, errors)
@@ -465,13 +453,25 @@ def resolve_constraint_text(
             f'Name the variable it bounds, or state the fact under `assumptions:`.'
         )
         return None
-    return left, ast.op, right
+    return left, sense, right
 
 
-def _parsed(text: str, ns: Namespace, context: str, errors: list[str]) -> ComparisonNode | ArithmeticNode | None:
-    """*text* parsed and its macros expanded, or ``None`` with the refusal appended."""
+def _sense(op: str) -> ConstraintSense | None:
+    """*op* as the sense of a constraint, or ``None`` where it is one of the comparisons only a condition makes."""
+    return cast('ConstraintSense', op) if op in get_args(ConstraintSense) else None
+
+
+def _not_a_sense(op: str) -> str:
+    """The refusal for a constraint written with ``<``, ``>`` or ``!=``, which a solver has no row for."""
+    if op == '!=':
+        return "'!=' is not a constraint sense. Write <=, >= or ==, or move the != test to where:."
+    return f"'{op}' is not a constraint sense. Write '{op}=' instead."
+
+
+def _parsed(text: str, ns: Namespace, context: str, errors: list[str]) -> ParsedNode | None:
+    """*text* parsed, or ``None`` with the refusal appended."""
     try:
-        return parse_and_expand(text, ns, context)
+        return parse(text)
     except ValueError as e:
         errors.append(prefixed(context, e))
         return None
