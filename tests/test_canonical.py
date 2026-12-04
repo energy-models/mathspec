@@ -23,22 +23,24 @@ import yaml
 import mathspec as ms
 from mathspec.__main__ import main
 from mathspec._canonical import _factors, _signed_terms, canonical_condition, canonical_text, laid_out, normalised
-from mathspec._condition_parser import parse_condition
-from mathspec._expression_parser import (
+from mathspec._grammar import parse
+from mathspec._syntax import (
+    AndNode,
     BinaryOperatorNode,
+    BooleanNode,
     ComparisonNode,
     FunctionCallNode,
     NameNode,
+    NotNode,
     NumberNode,
+    OrNode,
     UnaryOperatorNode,
     operand,
-    parse_expression,
 )
-from mathspec.program import And, BooleanLiteral, Not, Or
 from tests.fixtures import DISPATCH_MODEL, EXAMPLES, SPECS, raw_of, sets_reversed, varied
 
 if TYPE_CHECKING:
-    from mathspec._expression_parser import ArithmeticNode, ParsedNode
+    from mathspec._syntax import ParsedNode
 
 FIXTURE = Path(__file__).resolve().parent / 'fixtures' / 'every_program_node.yaml'
 
@@ -438,7 +440,7 @@ def test_diff_exits_2_when_either_file_is_refused(tmp_path, capsys, broken):
 LEAVES = ['a', 'b', 'c', 'd', 'long_name']
 
 
-def _tree(rng: random.Random, depth: int = 0) -> ArithmeticNode:
+def _tree(rng: random.Random, depth: int = 0) -> ParsedNode:
     """One random expression tree, every node kind an expression can carry."""
     if depth >= 4 or rng.random() < 0.28:
         return rng.choice([NameNode(rng.choice(LEAVES)), NumberNode(float(rng.randint(1, 5)))])
@@ -459,7 +461,7 @@ def _top(rng: random.Random) -> ParsedNode:
     return ComparisonNode(rng.choice(['<=', '>=', '==']), node, _tree(rng, 2)) if rng.random() < 0.3 else node
 
 
-def _value(node: ArithmeticNode, env: dict[str, float]) -> float:
+def _value(node: ParsedNode, env: dict[str, float]) -> float:
     """What the tree computes, for the one question a normal form must answer the same.
 
     A call is read as the sum of its arguments and its keywords are ignored,
@@ -494,7 +496,7 @@ def test_a_sum_flattens_into_the_terms_its_text_shows(written, terms):
     """What the flatten owes the layout: the terms it yields are the lines that
     get printed, so a group it leaves whole must be one the text brackets. A
     group under a plus is not, which is why it is spliced."""
-    found = [f'{sign} {operand(node)}' for sign, node in _signed_terms(parse_expression(written))]
+    found = [f'{sign} {operand(node)}' for sign, node in _signed_terms(parse(written))]
     assert found == terms, 'every term of the sum, in the order the spine holds them, and no group left flat'
 
 
@@ -509,7 +511,7 @@ def test_a_sum_flattens_into_the_terms_its_text_shows(written, terms):
 def test_a_product_flattens_from_either_side(written, factors):
     """Both sides, for the sum's reason: `(a * b) * c` and `a * (b * c)` print
     the same flat text, so a group left whole here would not survive it."""
-    assert [str(node) for node in _factors(parse_expression(written))] == factors, (
+    assert [str(node) for node in _factors(parse(written))] == factors, (
         'every factor of the product, and no group left flat'
     )
 
@@ -522,7 +524,7 @@ def test_the_form_is_a_fixed_point_on_any_tree_at_all():
     for seed in range(2000):
         node = _top(random.Random(seed))
         printed = laid_out(normalised(node))
-        assert normalised(parse_expression(printed)) == normalised(node), (
+        assert normalised(parse(printed)) == normalised(node), (
             f'seed {seed}: `{node}` printed as `{printed}`, which reads back as another tree'
         )
 
@@ -533,7 +535,7 @@ def test_the_form_computes_what_the_expression_it_came_from_computes():
     be a wrong answer rather than an untidy file."""
     for seed in range(500):
         node = _tree(random.Random(seed))
-        rewritten = parse_expression(laid_out(normalised(node)))
+        rewritten = parse(laid_out(normalised(node)))
         env = {name: 1.5 + index for index, name in enumerate(LEAVES)}
         try:
             before, after = _value(node, env), _value(rewritten, env)
@@ -644,13 +646,13 @@ def _condition_tree(rng: random.Random, depth: int = 0) -> str:
 def _truth(node: object, env: dict[str, bool]) -> bool:
     if isinstance(node, NameNode):
         return env[node.name]
-    if isinstance(node, BooleanLiteral):
+    if isinstance(node, BooleanNode):
         return node.value
-    if isinstance(node, Not):
+    if isinstance(node, NotNode):
         return not _truth(node.operand, env)
-    if isinstance(node, And):
+    if isinstance(node, AndNode):
         return _truth(node.left, env) and _truth(node.right, env)
-    assert isinstance(node, Or), f'{node} is not a kind this evaluator was given'
+    assert isinstance(node, OrNode), f'{node} is not a kind this evaluator was given'
     return _truth(node.left, env) or _truth(node.right, env)
 
 
@@ -661,7 +663,7 @@ def test_a_condition_in_the_form_holds_where_the_one_it_came_from_holds():
     for seed in range(500):
         written = _condition_tree(random.Random(seed))
         printed = canonical_condition(written)
-        before, after = parse_condition(written), parse_condition(printed)
+        before, after = parse(written), parse(printed)
         for values in itertools.product([False, True], repeat=len(FLAGS)):
             env = dict(zip(FLAGS, values, strict=True))
             assert _truth(before, env) == _truth(after, env), f'seed {seed}: `{written}` printed as `{printed}`'
