@@ -1852,7 +1852,7 @@ class TestRulesDecidedWithoutData:
             ),
             pytest.param(
                 {'parameters.ch': {'dims': ['h']}, 'variables.p.bounds.upper': 'at(ch, by=lk[h]'},
-                ("Variable 'p' bounds.upper: Cannot parse the expression 'at(ch, by=lk[h]'",),
+                ("Variable 'p' bounds.upper: Cannot parse 'at(ch, by=lk[h]'",),
                 id='a-bound-that-does-not-parse',
             ),
             pytest.param(
