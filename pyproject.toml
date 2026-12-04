@@ -54,10 +54,6 @@ dependencies = [
   # `errors.schema_error` unwraps to keep the documented class; 2.0 flattens
   # every model error to SchemaError.
   "pydantic>=2.1",
-  # The grammar — `expression:` and `where:` are strings to the schema and
-  # are parsed here (_grammar.py). 1.1.3 is
-  # the first release that reads a terminal's regex through `re._parser` on
-  # Python 3.11 and later, rather than the deprecated `sre_parse`.
   "lark>=1.1.3",
   "pyyaml>=6.0",
 ]
