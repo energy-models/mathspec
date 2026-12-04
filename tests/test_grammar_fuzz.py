@@ -133,7 +133,7 @@ def excused(grammar: Grammar, text: str, old: object, new: object) -> bool:
         return False
     if new == Refused('syntax') and against_a_name(text):
         return True
-    return any(name.upper() in RESERVED for name in names_in(old))
+    return any(name.upper() in {word.upper() for word in RESERVED} for name in names_in(old))
 
 
 def disagreement(grammar: Grammar, text: str) -> str | None:
