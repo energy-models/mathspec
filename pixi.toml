@@ -51,8 +51,6 @@ math-spec = { path = "." }
 
 [feature.test.dependencies]
 pytest = ">=8"
-# The grammars of 0.5.0a1, frozen in tests/grammar/oracle.py, which the
-# grammar fuzzer holds the package's parser to.
 pyparsing = ">=3.1"
 pytest-cov = ">=6"
 # `-n auto` for the suite — what the `test` task passes. Deliberately not in

@@ -42,7 +42,7 @@ RULE_NAMES = {
 }
 
 #: How the reference writes each reserved word, which any case matches.
-KEYWORDS = {'and': 'AND', 'or': 'OR', 'not': 'NOT', 'true': 'True', 'false': 'False'}
+KEYWORDS = {word.lower(): word for word in RESERVED}
 
 #: Terminals the reference names rather than spells, with what each is.
 NAMED_TERMINALS = {
@@ -208,7 +208,7 @@ def printed(grammar: str, top: str) -> str:
     }
     used = [name for name in definitions if re.search(rf'\b{name}\b', body)]
     width = max(len(name) for name in used)
-    words = _listed([KEYWORDS[word.lower()] for word in RESERVED])
+    words = _listed(list(RESERVED))
     comment = (
         f'/* [0-9] is a decimal digit of any script. In a where string, {words} match in any case, '
         f'and NAME is none of them. In an expression, they are names. */'
