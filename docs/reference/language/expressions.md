@@ -84,10 +84,10 @@ argument    ::= NAME "=" expression
               | expression
 names       ::= NAME ("," NAME)*
 NAME       ::= [a-zA-Z_] [a-zA-Z0-9_]*
-NUMBER     ::= [0-9]+ "." [0-9]* ([eE] [-+]? [0-9]+)? | [0-9]+ [eE] [-+]? [0-9]+ | [0-9]+
+NUMBER     ::= ([0-9]+ "." [0-9]* ([eE] [-+]? [0-9]+)? | [0-9]+ [eE] [-+]? [0-9]+ | [0-9]+)
 QUOTED     ::= "'" ("\" [^#xA] | [^'#xA#xD#x5C])* "'" | '"' ("\" [^#xA] | [^"#xA#xD#x5C])* '"'
 COMPARATOR ::= "<=" | ">=" | "==" | "!=" | "<" | ">"
-/* [0-9] is a decimal digit of any script. In a where string, AND, OR, NOT, True and False match in any case, and NAME is none of them. In an expression, they are names. */
+/* [0-9] is a decimal digit of any script. In a where string, AND, OR, NOT, True and False match in any case, and NAME is none of them. In an expression, they are names. A NUMBER or ".inf" is not written against a NAME. */
 ```
 
 <!-- grammar:end -->
@@ -95,9 +95,11 @@ COMPARATOR ::= "<=" | ">=" | "==" | "!=" | "<" | ">"
 In this grammar, `capacity > 0` is an `expression` with one `comparison`: the
 name `capacity`, the `COMPARATOR` `>` and the number `0`.
 
-Five rules complete the grammar:
+Six rules complete the grammar:
 
 - A float may have an exponent, as in `1e5` or `2.5e-3`.
+- A number is not written against a name, so `0AND` and `2x` are refused.
+  Write `0 AND` and `2 * x`.
 - The same keyword twice in one call is refused, and for
   `sum(p, over=g, over=g)` mathspec prints `The objective: sum(over=) is given twice. Delete one of them.`
 - A quoted label is the text between its quotes. In a label, `\t`, `\n`,

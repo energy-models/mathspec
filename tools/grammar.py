@@ -68,7 +68,9 @@ def _spelled(name: str, definition: str) -> str:
     if literal:
         return f'"{literal[1]}"'
     pattern = re.fullmatch(r'/(.*)/', definition)
-    body = pattern[1] if pattern else ''
+    body = _without_lookarounds(pattern[1]) if pattern else ''
+    if re.fullmatch(r'(?:\\.|[^\\()\[\]?*+.|])+', body):
+        return f'"{re.sub(r"\\(.)", r"\1", body)}"'
     if klass := re.fullmatch(r'\[([^\]]+)\]', body):
         chars = klass[1].replace('\\', '')
         return '(' + ' | '.join(f'"{c}"' for c in chars) + ')'
@@ -124,9 +126,17 @@ def w3c(regex: str) -> str:
     return text
 
 
+def _without_lookarounds(pattern: str) -> str:
+    """*pattern* less its lookarounds, which keep a number off a name and which W3C EBNF has no spelling for."""
+    return re.sub(r'\(\?<?[=!](?:\\.|\[[^\]]*\]|[^)])*\)', '', pattern)
+
+
 def _raw(grammar: str) -> dict[str, str]:
-    """Each regex terminal *grammar* defines, by name, as its pattern."""
-    return {m[1]: m[2] for m in re.finditer(r'^(_?[A-Z]+)(?:\.\d+)?:\s*/(.+)/$', grammar, re.MULTILINE)}
+    """Each regex terminal *grammar* defines, by name, as its pattern, less its lookarounds."""
+    return {
+        m[1]: _without_lookarounds(m[2])
+        for m in re.finditer(r'^(_?[A-Z]+)(?:\.\d+)?:\s*/(.+)/$', grammar, re.MULTILINE)
+    }
 
 
 def _terminals(grammar: str) -> dict[str, str]:
@@ -159,8 +169,8 @@ def printed(grammar: str, top: str) -> str:
 
     A top rule that only names another is left out, and *top* names that one.
     What the notation cannot say, that a where string reads the reserved words
-    in any case and an expression reads them as names, is one comment under
-    the rules.
+    in any case, that an expression reads them as names, and that a number is
+    not written against a name, is one comment under the rules.
 
     Raises:
         KeyError: A rule with no row in [`RULE_NAMES`][], or a terminal with no
@@ -211,7 +221,7 @@ def printed(grammar: str, top: str) -> str:
     words = _listed(list(RESERVED))
     comment = (
         f'/* [0-9] is a decimal digit of any script. In a where string, {words} match in any case, '
-        f'and NAME is none of them. In an expression, they are names. */'
+        f'and NAME is none of them. In an expression, they are names. A NUMBER or ".inf" is not written against a NAME. */'
     )
     fence = '\n'.join(['```text', body, *(f'{name:<{width}} ::= {definitions[name]}' for name in used), comment, '```'])
     return f'\n{fence}\n'
