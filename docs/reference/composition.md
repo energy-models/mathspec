@@ -285,6 +285,7 @@ such as the dimensions of a variable with no `domain`.
 | any kind, listed by two fragments | requires both to list it the same way, as for a dimension                                                                                               |
 | a given expression                | checks the body that the other fragment declares by the rules of [given expressions](language/parameters-variables-constraints.md#given-expressions)    |
 | a given condition                 | checks the condition that the other fragment declares by the rules of [given conditions](language/parameters-variables-constraints.md#given-conditions) |
+| a given dimension or relation     | requires each key it writes to be the declaring fragment's, then checks every label against the declared `one_of`                                       |
 | any kind, declared by no fragment | keeps it under `given:`                                                                                                                                 |
 
 Here `price.yaml` lists `co2_price` under `given:`, and no other fragment

@@ -507,7 +507,7 @@
     },
     "GivenSpec": {
       "additionalProperties": false,
-      "description": "What this file reads and does not build, by kind. Closed at the five kinds.",
+      "description": "What this file reads and does not build, by kind. Closed at the seven kinds.",
       "properties": {
         "conditions": {
           "additionalProperties": {
@@ -525,6 +525,14 @@
           "title": "Constraints",
           "type": "object"
         },
+        "dimensions": {
+          "additionalProperties": {
+            "$ref": "#/$defs/DimensionSpec"
+          },
+          "default": {},
+          "title": "Dimensions",
+          "type": "object"
+        },
         "expressions": {
           "additionalProperties": {
             "$ref": "#/$defs/GivenExpressionSpec"
@@ -539,6 +547,14 @@
           },
           "default": {},
           "title": "Parameters",
+          "type": "object"
+        },
+        "relations": {
+          "additionalProperties": {
+            "$ref": "#/$defs/RelationSpec"
+          },
+          "default": {},
+          "title": "Relations",
           "type": "object"
         },
         "variables": {
