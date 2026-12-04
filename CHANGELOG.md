@@ -17,6 +17,7 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 - docs(language): the grammars come from the parser ([#1050](https://github.com/energy-models/mathspec/pull/1050))
 - refactor(language): one grammar reads every string ([#1058](https://github.com/energy-models/mathspec/pull/1058))
 - fix(language): a word of the language names no entry ([#1059](https://github.com/energy-models/mathspec/pull/1059))
+- refactor(language): one parser reads every string ([#1060](https://github.com/energy-models/mathspec/pull/1060))
 
 ## 0.5.0a1 (2026-11-20)
 

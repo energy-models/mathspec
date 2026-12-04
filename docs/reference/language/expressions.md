@@ -306,11 +306,11 @@ mathspec suggests the rewrite: a new name for one of the two entries.
 
 The name of an entry, of an argument of a macro and of a relation column is
 one `NAME` of the grammar. So it is none of `and`, `or`, `not`, `true` and
-`false`, in any case, which a `where:` string reserves, and it is not `inf`,
+`false`, in any case, which the language reserves, and it is not `inf`,
 which is the number infinity. For a parameter called `true`, mathspec prints:
 
 ```text
-parameters: 'true' is not a name. Start it with a letter or an underscore, then use only letters, digits or underscores. It may not be one of AND, OR, NOT, True and False, which a where string reserves in any case, or inf, which is the number infinity.
+parameters: 'true' is not a name. Start it with a letter or an underscore, then use only letters, digits or underscores. It may not be one of AND, OR, NOT, True and False, which the language reserves in any case, or inf, which is the number infinity.
 ```
 
 mathspec suggests the rewrite: a name of letters, digits and underscores that
@@ -398,10 +398,9 @@ With `where: capacity > 0` on the variable `dispatch`, `dispatch` has rows for
 
 All four keys take [the grammar](#the-grammar).
 
-`AND`, `OR`, `NOT`, `True` and `False` are reserved in a `where:` string, in
-any case, so mathspec refuses a `where:` string that uses one as a name
-([name resolution](#name-resolution)). An expression reserves none of the
-five.
+`AND`, `OR`, `NOT`, `True` and `False` are reserved in an expression and in a
+`where:` string, in any case, so mathspec refuses a string that uses one as a
+name ([name resolution](#name-resolution)).
 
 A quoted label and a pair of parentheses follow the rules of
 [the grammar](#the-grammar).

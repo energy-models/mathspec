@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""Macro calls, expanded into the syntax tree before resolution reads it.
+"""Macro calls, substituted into the syntax tree as the first step of resolving an expression.
 
 A named expression is resolution's: it resolves the entry once and puts that
 node where the name stood.
@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from mathspec._grammar import parse_expression
+from mathspec._grammar import parse
 from mathspec._syntax import (
     ColumnsNode,
     ComparisonNode,
@@ -27,17 +27,6 @@ from mathspec.errors import SchemaError
 if TYPE_CHECKING:
     from mathspec._resolution import Namespace
     from mathspec.spec import MacroSpec
-
-
-def parse_and_expand(text: str, ns: Namespace, context: str) -> ParsedNode:
-    """Parse *text* and expand every macro call in it.
-
-    Args:
-        text: The expression as the file wrote it.
-        ns: Where the macros are declared.
-        context: What an error names.
-    """
-    return expand(parse_expression(text), ns, context)
 
 
 def expand(node: ParsedNode, ns: Namespace, context: str) -> ParsedNode:
@@ -59,7 +48,7 @@ def macro_signature(name: str, macro: MacroSpec) -> str:
 
 def parse_template(name: str, macro: MacroSpec, context: str) -> ParsedNode:
     """Parse a macro template, rejecting comparisons."""
-    body = parse_expression(macro.template)
+    body = parse(macro.template)
     if isinstance(body, ComparisonNode):
         msg = (
             f"{context}: macro '{name}' template {macro.template!r} holds a comparison. "

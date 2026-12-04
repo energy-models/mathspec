@@ -22,10 +22,9 @@ import mathspec._degree as degree
 from mathspec._condition_resolver import ConditionResolver
 from mathspec._dimensions import sorted_dims
 from mathspec._exclusivity import overlapping
-from mathspec._expansion import expand, parse_and_expand
 from mathspec._expression_resolver import ExpressionResolver
-from mathspec._grammar import parse_condition, parse_expression
-from mathspec._syntax import ComparisonNode, NameNode, nodes
+from mathspec._grammar import parse
+from mathspec._syntax import AndNode, ComparisonNode, NameNode, NotNode, OrNode, nodes
 from mathspec.errors import DimensionError, LanguageError, SchemaError, case_context, prefixed
 from mathspec.program import (
     BooleanLiteral,
@@ -215,23 +214,21 @@ class Namespace:
         return self._named[name]
 
     def _references(self, name: str) -> tuple[str, ...]:
-        """The ``expressions:`` entries the texts of entry *name* read, macros expanded, in first-mention order.
+        """The ``expressions:`` entries the texts of entry *name* write, in first-mention order.
 
-        A text that does not parse or expand reads nothing here: the
-        resolution that follows reports it.
+        A text that does not parse reads nothing here: the resolution that
+        follows reports it. Nor does an entry only a macro's template
+        writes, which [`named`][] resolves when the resolution reaches the
+        read.
         """
-        entry, context = self.spec.expressions[name], f"Named expression '{name}'"
+        entry = self.spec.expressions[name]
         cases = (entry.cases or {}).values()
-        texts = [
-            *((parse_expression, text) for text in (entry.expression, *(case.expression for case in cases))),
-            *((parse_condition, case.when) for case in cases),
-            (parse_expression, entry.otherwise),
-        ]
+        texts = (entry.expression, *(text for case in cases for text in (case.expression, case.when)), entry.otherwise)
         read: list[ParsedNode] = []
-        for parse, text in texts:
+        for text in texts:
             if text is not None:
                 try:
-                    read.append(expand(parse(text), self, context))
+                    read.append(parse(text))
                 except ValueError:
                     continue
         names = (n.name for n in nodes(*read) if isinstance(n, NameNode) and n.name in self.bodies)
@@ -381,7 +378,7 @@ def resolve_condition_text(
     if text is None:
         return None
     try:
-        node = parse_condition(text)
+        node = parse(text)
     except ValueError as e:
         errors.append(f'{context}: {e}')
         return None
@@ -428,6 +425,12 @@ def resolve_constraint_text(
     ast = _parsed(text, ns, context, errors)
     if ast is None:
         return None
+    if isinstance(ast, AndNode | OrNode | NotNode):
+        errors.append(
+            f'{context}: the constraint joins conditions with AND, OR or NOT, and a constraint is one comparison.\n'
+            f'Got: {text!r}\nWrite each comparison as a constraint of its own, or move the condition to where:.'
+        )
+        return None
     if not isinstance(ast, ComparisonNode):
         errors.append(
             f'{context}: the constraint has no comparison operator.\nGot: {text!r}\nWrite <=, >= or == between two sides.'
@@ -466,9 +469,9 @@ def _not_a_sense(op: str) -> str:
 
 
 def _parsed(text: str, ns: Namespace, context: str, errors: list[str]) -> ParsedNode | None:
-    """*text* parsed and its macros expanded, or ``None`` with the refusal appended."""
+    """*text* parsed, or ``None`` with the refusal appended."""
     try:
-        return parse_and_expand(text, ns, context)
+        return parse(text)
     except ValueError as e:
         errors.append(prefixed(context, e))
         return None
