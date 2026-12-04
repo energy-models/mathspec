@@ -285,7 +285,9 @@ class ConditionResolver:
             )
             return None
         if self.ns.unordered(along.name):
-            self.errors.append(unordered(context, f'shift(<condition>, along={along.name})', along.name))
+            self.errors.append(
+                unordered(context, f'shift(<condition>, along={along.name})', along.name, self.ns.alias_of(along.name))
+            )
             return None
         return TranslatedCondition(mask, along.name, int(offset.value), mask.dims)
 
@@ -493,7 +495,7 @@ class ConditionResolver:
             )
             return None
         if ns.unordered(dimension):
-            self.errors.append(unordered(context, f'position({dimension})', dimension))
+            self.errors.append(unordered(context, f'position({dimension})', dimension, ns.alias_of(dimension)))
             return None
         if within is None:
             return DimensionPosition(dimension, node.op, position)
@@ -513,7 +515,7 @@ class ConditionResolver:
         left, op = plain.left, plain.op
         named = [side for side in (left, plain.value) if isinstance(side, _Entry)]
         for side in named:
-            if side.column is not None and (kind := ns.kind(side.name)) != 'relation':
+            if side.column is not None and (kind := _side_kind(ns, side)) != 'relation':
                 self.errors.append(
                     ns.unknown(side.name, context, allow_dims=True)
                     if kind is None
@@ -524,16 +526,16 @@ class ConditionResolver:
         value: float | str
         if not isinstance(plain.value, _Entry):
             value = plain.value
-        elif (rhs_kind := ns.kind(plain.value.name)) is None:
+        elif (rhs_kind := _side_kind(ns, plain.value)) is None:
             value = plain.value.name
-        elif rhs_kind == 'relation' and ns.kind(left.name) == 'relation':
+        elif rhs_kind == 'relation' and _side_kind(ns, left) == 'relation':
             return self._relation_pair(left, op, plain.value)
         else:
             given = plain.value.name in ns.spec.given.expressions
             self.errors.append(_declared_rhs_error(context, left, op, plain.value, rhs_kind, given=given))
             return None
 
-        kind = ns.kind(left.name)
+        kind = _side_kind(ns, left)
         if kind is None:
             self.errors.append(ns.unknown(left.name, context, allow_dims=True))
             return None
@@ -556,9 +558,12 @@ class ConditionResolver:
                 return None
             typed = checked
         if labelled in ns.one_of and typed not in ns.one_of[labelled]:
+            alias = ns.alias_of(labelled)
+            named = f"'{labelled}', an alias of '{alias}'" if alias else f"'{labelled}'"
             self.errors.append(
-                f"{context}: {typed!r} is not a label of '{labelled}', which allows only "
-                f"{list(ns.one_of[labelled])}. Write one of them, or add {typed!r} to the one_of of '{labelled}'."
+                f'{context}: {typed!r} is not a label of {named}, which allows only '
+                f'{list(ns.one_of[labelled])}. Write one of them, or add {typed!r} to the one_of of '
+                f"'{alias or labelled}'."
             )
             return None
 
@@ -709,6 +714,11 @@ _INEQUALITY_DTYPES: tuple[DeclaredDtype, ...] = ('float', 'int', 'datetime')
 def _declared_as(ns: Namespace, name: str) -> str:
     kind = ns.kind(name)
     return f'a {kind}' if kind else 'not declared'
+
+
+def _side_kind(ns: Namespace, side: _Entry) -> str | None:
+    """What a side names: a relation where it reads a column of one, so an alias's ``from_region[region]`` reads its implied relation."""
+    return 'relation' if side.column is not None and side.name in ns.relations else ns.kind(side.name)
 
 
 def _entry(side: ParsedNode) -> _Entry | None:

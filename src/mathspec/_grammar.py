@@ -53,13 +53,13 @@ NAME = r'[a-zA-Z_][a-zA-Z0-9_]*'
 
 REAL = r'\d+\.\d*([eE][+-]?\d+)?|\d+[eE][+-]?\d+'
 
-RESERVED = ('AND', 'OR', 'NOT', 'TRUE', 'FALSE')
-"""The words of a where string, in any case. A name spelled as one of them is the word there, wherever it stands."""
+RESERVED = ('AND', 'OR', 'NOT', 'True', 'False')
+"""The words of a where string. A name spelled as one of them, in any case, is the word there, wherever it stands."""
 
 INFINITY = 'inf'
 """The name the grammar reads as the number, wherever it stands but before a call's bracket."""
 
-RESERVED_WORDS = 'one of AND, OR, NOT, True and False, which a where string reserves in any case'
+RESERVED_WORDS = f'one of {", ".join(RESERVED[:-1])} and {RESERVED[-1]}, which a where string reserves in any case'
 """How a refusal says a word is reserved."""
 
 NAME_RULE = (
@@ -113,7 +113,54 @@ _EQUAL: "="
 %ignore /[ \t\r\n]+/
 """
 
+_RESERVED_UPPER = frozenset(word.upper() for word in RESERVED)
+
 _WHITESPACE_ESCAPES = {'t': '\t', 'n': '\n', 'f': '\f', 'r': '\r'}
+
+_DEEP_REWRITE: dict[Text, str] = {
+    'expression': (
+        'Reduce over a dimension with sum() rather than writing the terms out, or name an intermediate '
+        'quantity under expressions: and refer to it by name.'
+    ),
+    'condition': (
+        'Declare a parameter or relation carrying part of the test and name that here, or split the '
+        'entry into two, each masked by one half.'
+    ),
+}
+
+_SPOKEN = {
+    'NAME': 'a name',
+    'NUMBER': 'a number',
+    'DOTINF': "'.inf'",
+    'STRING': 'a quoted label',
+    'ADD': "'+' or '-'",
+    'MUL': "'*' or '/'",
+    'COMPARATOR': 'a comparison',
+    'TRUE': 'True',
+    'FALSE': 'False',
+    'POW': "'**'",
+    'LPAR': "'('",
+    'RPAR': "')'",
+    'LSQB': "'['",
+    'RSQB': "']'",
+    'COMMA': "','",
+    'EQUAL': "'='",
+    '$END': 'the end of the text',
+}
+
+_HABITS: dict[Text, tuple[tuple[str, str], ...]] = {
+    'expression': (
+        ('=', "A single '=' passes a keyword argument, as in sum(x, over=d). Write == for equality."),
+        ('^', "power is written '**', not '^'."),
+    ),
+    'condition': (
+        ('&', "'&' is not a condition operator. Write AND."),
+        ('|', "'|' is not a condition operator. Write OR."),
+        ('~', "'~' is not a condition operator. Write NOT before the condition."),
+        ('!', "'!' is not a condition operator. Write NOT before the condition."),
+        ('=', "'=' is not a comparison. Write ==."),
+    ),
+}
 
 
 def _unquoted(token: Token) -> Token:
@@ -133,7 +180,7 @@ def _escaped(escape: re.Match[str]) -> str:
 def _reserved(token: Token) -> Token:
     """A name spelled as a reserved word, in any case, as the word it is in a where string."""
     word = token.upper()
-    if word not in RESERVED:
+    if word not in _RESERVED_UPPER:
         return token
     return Token.new_borrow_pos(word if word in ('TRUE', 'FALSE') else f'_{word}', token, token)
 
@@ -245,7 +292,7 @@ def is_name(text: str) -> bool:
     reserved word, in any case, and ``inf``. Answered without the parser,
     which a spec would otherwise run once for every name it declares.
     """
-    return re.fullmatch(NAME, text) is not None and text.upper() not in RESERVED and text != INFINITY
+    return re.fullmatch(NAME, text) is not None and text.upper() not in _RESERVED_UPPER and text != INFINITY
 
 
 @lru_cache(maxsize=4096)
@@ -281,18 +328,6 @@ def _parse(text: str, what: Text) -> ParsedNode:
     return node
 
 
-_DEEP_REWRITE: dict[Text, str] = {
-    'expression': (
-        'Reduce over a dimension with sum() rather than writing the terms out, or name an intermediate '
-        'quantity under expressions: and refer to it by name.'
-    ),
-    'condition': (
-        'Declare a parameter or relation carrying part of the test and name that here, or split the '
-        'entry into two, each masked by one half.'
-    ),
-}
-
-
 def _position(error: UnexpectedInput, text: str) -> int:
     """Where the parser gave up, as an index into *text*; the end of the text where the text ran out."""
     if isinstance(error, UnexpectedToken) and error.token.type != '$END':
@@ -300,27 +335,6 @@ def _position(error: UnexpectedInput, text: str) -> int:
     if isinstance(error, UnexpectedCharacters):
         return error.pos_in_stream or 0
     return len(text)
-
-
-_SPOKEN = {
-    'NAME': 'a name',
-    'NUMBER': 'a number',
-    'DOTINF': "'.inf'",
-    'STRING': 'a quoted label',
-    'ADD': "'+' or '-'",
-    'MUL': "'*' or '/'",
-    'COMPARATOR': 'a comparison',
-    'TRUE': 'True',
-    'FALSE': 'False',
-    'POW': "'**'",
-    'LPAR': "'('",
-    'RPAR': "')'",
-    'LSQB': "'['",
-    'RSQB': "']'",
-    'COMMA': "','",
-    'EQUAL': "'='",
-    '$END': 'the end of the text',
-}
 
 
 def _expected(error: UnexpectedInput) -> Iterable[str]:
@@ -337,21 +351,6 @@ def _complaint(text: str, at: int, expected: Iterable[str]) -> str:
     line = text.count('\n', 0, at) + 1
     column = at - (text.rfind('\n', 0, at) + 1) + 1
     return f'Expected {", ".join(sorted(set(expected)))}, found {found}  (at char {at}), (line:{line}, col:{column})'
-
-
-_HABITS: dict[Text, tuple[tuple[str, str], ...]] = {
-    'expression': (
-        ('=', "A single '=' passes a keyword argument, as in sum(x, over=d). Write == for equality."),
-        ('^', "power is written '**', not '^'."),
-    ),
-    'condition': (
-        ('&', "'&' is not a condition operator. Write AND."),
-        ('|', "'|' is not a condition operator. Write OR."),
-        ('~', "'~' is not a condition operator. Write NOT before the condition."),
-        ('!', "'!' is not a condition operator. Write NOT before the condition."),
-        ('=', "'=' is not a comparison. Write ==."),
-    ),
-}
 
 
 def _hint(what: Text, text: str, at: int) -> str | None:
@@ -378,7 +377,7 @@ def _hint(what: Text, text: str, at: int) -> str | None:
 def _reserved_word(text: str, at: int, rest: str) -> str | None:
     here = re.match(NAME, rest)
     before = re.search(rf'({NAME})\s*$', text[:at])
-    if here and here.group().upper() in RESERVED:
+    if here and here.group().upper() in _RESERVED_UPPER:
         word = here.group()
     elif before and before.group(1).upper() in ('NOT', 'TRUE', 'FALSE'):
         word = before.group(1)
