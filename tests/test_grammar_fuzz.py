@@ -120,7 +120,7 @@ def excused(grammar: Grammar, text: str, old: object, new: object) -> bool:
     return (
         not isinstance(old, Refused)
         and new != Refused('too deep')
-        and any(name.upper() in RESERVED for name in names_in(old))
+        and any(name.upper() in {word.upper() for word in RESERVED} for name in names_in(old))
     )
 
 

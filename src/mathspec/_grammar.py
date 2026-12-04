@@ -51,13 +51,13 @@ NAME = r'[a-zA-Z_][a-zA-Z0-9_]*'
 
 REAL = r'\d+\.\d*([eE][+-]?\d+)?|\d+[eE][+-]?\d+'
 
-RESERVED = ('AND', 'OR', 'NOT', 'TRUE', 'FALSE')
-"""The words of the language, in any case. A name spelled as one of them is the word, wherever it stands."""
+RESERVED = ('AND', 'OR', 'NOT', 'True', 'False')
+"""The words of the language. A name spelled as one of them, in any case, is the word, wherever it stands."""
 
 INFINITY = 'inf'
 """The name the grammar reads as the number, wherever it stands but before a call's bracket."""
 
-RESERVED_WORDS = 'one of AND, OR, NOT, True and False, which the language reserves in any case'
+RESERVED_WORDS = f'one of {", ".join(RESERVED[:-1])} and {RESERVED[-1]}, which the language reserves in any case'
 """How a refusal says a word is reserved."""
 
 NAME_RULE = (
@@ -109,7 +109,41 @@ _EQUAL: "="
 %ignore /[ \t\r\n]+/
 """
 
+_RESERVED_UPPER = frozenset(word.upper() for word in RESERVED)
+
 _WHITESPACE_ESCAPES = {'t': '\t', 'n': '\n', 'f': '\f', 'r': '\r'}
+
+_SPOKEN = {
+    'NAME': 'a name',
+    'NUMBER': 'a number',
+    'DOTINF': "'.inf'",
+    'STRING': 'a quoted label',
+    'ADD': "'+' or '-'",
+    'MUL': "'*' or '/'",
+    'COMPARATOR': 'a comparison',
+    'TRUE': 'True',
+    'FALSE': 'False',
+    'POW': "'**'",
+    'LPAR': "'('",
+    'RPAR': "')'",
+    'LSQB': "'['",
+    'RSQB': "']'",
+    'COMMA': "','",
+    'EQUAL': "'='",
+    '$END': 'the end of the text',
+}
+
+_HABITS = (
+    (
+        '=',
+        "'=' is not a comparison. Write == for equality. A single '=' passes a keyword argument, as in sum(x, over=d).",
+    ),
+    ('^', "power is written '**', not '^'."),
+    ('&', "'&' is not an operator. Write AND."),
+    ('|', "'|' is not an operator. Write OR."),
+    ('~', "'~' is not an operator. Write NOT before the condition."),
+    ('!', "'!' is not an operator. Write NOT before the condition."),
+)
 
 
 def _unquoted(token: Token) -> Token:
@@ -129,7 +163,7 @@ def _escaped(escape: re.Match[str]) -> str:
 def _reserved(token: Token) -> Token:
     """A name spelled as a reserved word, in any case, as the word it is."""
     word = token.upper()
-    if word not in RESERVED:
+    if word not in _RESERVED_UPPER:
         return token
     return Token.new_borrow_pos(word if word in ('TRUE', 'FALSE') else f'_{word}', token, token)
 
@@ -232,7 +266,7 @@ def is_name(text: str) -> bool:
     reserved word, in any case, and ``inf``. Answered without the parser,
     which a spec would otherwise run once for every name it declares.
     """
-    return re.fullmatch(NAME, text) is not None and text.upper() not in RESERVED and text != INFINITY
+    return re.fullmatch(NAME, text) is not None and text.upper() not in _RESERVED_UPPER and text != INFINITY
 
 
 @lru_cache(maxsize=8192)
@@ -275,27 +309,6 @@ def _position(error: UnexpectedInput, text: str) -> int:
     return len(text)
 
 
-_SPOKEN = {
-    'NAME': 'a name',
-    'NUMBER': 'a number',
-    'DOTINF': "'.inf'",
-    'STRING': 'a quoted label',
-    'ADD': "'+' or '-'",
-    'MUL': "'*' or '/'",
-    'COMPARATOR': 'a comparison',
-    'TRUE': 'True',
-    'FALSE': 'False',
-    'POW': "'**'",
-    'LPAR': "'('",
-    'RPAR': "')'",
-    'LSQB': "'['",
-    'RSQB': "']'",
-    'COMMA': "','",
-    'EQUAL': "'='",
-    '$END': 'the end of the text',
-}
-
-
 def _expected(error: UnexpectedInput) -> Iterable[str]:
     """What the parser would have taken where it gave up, each in the words a file is written in."""
     if isinstance(error, UnexpectedCharacters):
@@ -310,19 +323,6 @@ def _complaint(text: str, at: int, expected: Iterable[str]) -> str:
     line = text.count('\n', 0, at) + 1
     column = at - (text.rfind('\n', 0, at) + 1) + 1
     return f'Expected {", ".join(sorted(set(expected)))}, found {found}  (at char {at}), (line:{line}, col:{column})'
-
-
-_HABITS = (
-    (
-        '=',
-        "'=' is not a comparison. Write == for equality. A single '=' passes a keyword argument, as in sum(x, over=d).",
-    ),
-    ('^', "power is written '**', not '^'."),
-    ('&', "'&' is not an operator. Write AND."),
-    ('|', "'|' is not an operator. Write OR."),
-    ('~', "'~' is not an operator. Write NOT before the condition."),
-    ('!', "'!' is not an operator. Write NOT before the condition."),
-)
 
 
 def _hint(error: UnexpectedInput, text: str, at: int) -> str | None:
@@ -352,7 +352,7 @@ def _hint(error: UnexpectedInput, text: str, at: int) -> str | None:
 def _reserved_word(text: str, at: int, rest: str) -> str | None:
     here = re.match(NAME, rest)
     before = re.search(rf'({NAME})\s*$', text[:at])
-    if here and here.group().upper() in RESERVED:
+    if here and here.group().upper() in _RESERVED_UPPER:
         word = here.group()
     elif before and before.group(1).upper() in ('NOT', 'TRUE', 'FALSE'):
         word = before.group(1)
