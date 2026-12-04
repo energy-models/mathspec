@@ -12,11 +12,11 @@ from functools import partial
 import pytest
 
 from mathspec import to_spec
-from mathspec._expansion import parse_and_expand
+from mathspec._operators import BUILTIN_NAMES, OPERATOR_NAMES
 from mathspec._resolution import Namespace
 from mathspec.errors import LanguageError
 from mathspec.program import Axis, ExpressionReference, Multiply, ParameterReference, Sum, Translate, VariableReference
-from tests.fixtures import DISPATCH_MODEL, SMALL_MODEL, comparison_of, expression_of, spec_of
+from tests.fixtures import DISPATCH_MODEL, SMALL_MODEL, comparison_of, expression_of, spec_of, where_of
 
 WEIGHTED_SUM = {
     'args': ['array', 'weights'],
@@ -208,6 +208,47 @@ def test_a_refusal_names_its_context_once():
 
 
 @pytest.mark.parametrize(
+    'patch',
+    [
+        pytest.param(
+            {'macros': {'pick': {'args': ['d'], 'template': 'd'}}, 'objective': {'expression': 'sum(p, over=pick(g))'}},
+            id='a-dimension',
+        ),
+        pytest.param(
+            {
+                'macros': {'one': {'args': [], 'template': '1'}},
+                'constraints': {
+                    'cap': {'dims': ['g'], 'expression': "shift(p, along=g, offset=-one(), edge='wrap') <= c"}
+                },
+            },
+            id='a-signed-offset',
+        ),
+        pytest.param(
+            {
+                'macros': {'pick': {'args': ['d'], 'template': 'd'}},
+                'constraints': {'cap': {'dims': ['g'], 'expression': 'p <= c'}},
+                'expressions': {'price': 'dual(pick(cap))'},
+            },
+            id='the-constraint-of-a-dual',
+        ),
+    ],
+)
+def test_a_call_stands_wherever_its_expansion_may(patch):
+    """Every call is substituted before anything reads the tree, so one may stand where an operator reads a name or a literal."""
+    assert spec_of(SMALL_MODEL, **patch).program is not None, 'the spec loads, each call read as what it expands to'
+
+
+def test_a_bad_call_is_listed_beside_the_other_faults_of_its_entry():
+    """A call that does not fit its macro is one refusal among the entry's, on a side of a where as in an expression."""
+    macros = {'dbl': {'args': ['x'], 'template': 'x * 2'}}
+    with pytest.raises(LanguageError) as caught:
+        spec_of(SMALL_MODEL, macros=macros, **{'variables.p.where': 'dbl(c, k) > 1 AND nope > 0'})
+    message = str(caught.value)
+    assert "Variable 'p': macro 'dbl' expects 1 positional argument(s)" in message, 'the bad call, under its entry'
+    assert "'nope' not found" in message, 'and the fault beside it, which a raised refusal would have hidden'
+
+
+@pytest.mark.parametrize(
     ('call', 'match'),
     [
         pytest.param('ws(p, over=generator)', 'expects 2 positional', id='too-few-positionals'),
@@ -216,7 +257,31 @@ def test_a_refusal_names_its_context_once():
 )
 def test_macro_arity_errors(call, match):
     with pytest.raises(LanguageError, match=match):
-        parse_and_expand(call, Namespace(spec(macros={'ws': WEIGHTED_SUM})), 'expression')
+        expression_of(call, Namespace(spec(macros={'ws': WEIGHTED_SUM})), 'expression')
+
+
+@pytest.mark.parametrize('name', sorted(OPERATOR_NAMES))
+def test_no_macro_is_named_after_an_operator(name):
+    """A macro named `count` loaded, and a where string that called it read the operator (#1057).
+
+    `count` and `position` are operators of a where string and stood in no
+    list an entry's name was held to, so `count(on, over=t) >= 2` counted,
+    whatever the macro's template said, while an expression called the macro.
+    """
+    with pytest.raises(LanguageError, match=f"Macro '{name}' collides with the built-in operator '{name}'"):
+        spec(macros={name: {'args': ['x'], 'template': 'x * 2'}})
+
+
+@pytest.mark.parametrize(
+    ('name', 'where'),
+    [
+        pytest.param('count', 'count(flag, over=g) >= 1', id='count'),
+        pytest.param('position', 'position(g) == 0', id='position'),
+    ],
+)
+def test_an_operator_only_a_where_string_calls_is_a_taken_name(name, where):
+    assert where_of(where, Namespace(spec_of(SMALL_MODEL)), 'probe') is not None, 'the where string calls the operator'
+    assert name in OPERATOR_NAMES - BUILTIN_NAMES, 'which no expression calls, and no entry is named after'
 
 
 @pytest.mark.parametrize(
@@ -241,6 +306,11 @@ def test_macro_arity_errors(call, match):
             {'dimensions.sum': {'dtype': 'int'}},
             "collides with the built-in operator 'sum'",
             id='a-built-in-operator-taken-by-a-dimension',
+        ),
+        pytest.param(
+            {'dimensions.position': {'dtype': 'int'}},
+            "Dimension 'position' collides with the built-in operator 'position'",
+            id='an-operator-of-a-where-string-taken-by-a-dimension',
         ),
         pytest.param(
             {'macros': {'m': {'args': ['generator'], 'template': 'p * generator'}}},

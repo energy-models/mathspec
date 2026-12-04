@@ -9,7 +9,7 @@ from __future__ import annotations
 import copy
 import re
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
 from pydantic import ValidationError
@@ -78,7 +78,7 @@ class TestValidateExpressions:
             ),
             pytest.param(
                 {'constraints': {'cap': {'dims': ['g'], 'where': 'c >', 'expression': 'p <= c'}}},
-                ('Cannot parse the condition',),
+                ("Cannot parse 'c >'",),
                 id='a-malformed-where-string',
             ),
             pytest.param(
@@ -1003,6 +1003,135 @@ class TestAWhereSideIsReadInResolution:
         assert '> 2' in printed and 'otherwise' in printed, f'{fmt} prints the comparison and its otherwise'
 
 
+class TestATermIsHeldToItsPlaceInResolution:
+    """The grammar reads a term wherever a term may stand, and what a place does not take is refused here.
+
+    So the refusal names the entry and the rewrite, where a grammar that
+    decided it could only point at a character.
+    """
+
+    @pytest.mark.parametrize(
+        ('expression', 'fragments'),
+        [
+            pytest.param('p < c', ("Constraint 'cap': '<' is not a constraint sense. Write '<=' instead.",), id='less'),
+            pytest.param('p > 0', ("'>' is not a constraint sense. Write '>=' instead.",), id='greater'),
+            pytest.param('p != 0', ("'!=' is not a constraint sense", 'move the != test to where:'), id='not-equal'),
+            pytest.param('p + [g] <= c', ('[g] is a list of names', 'only as an operator argument'), id='a-list'),
+            pytest.param('sum([p], over=g) <= k', ('[p] is a list of names',), id='a-list-as-the-operand'),
+            pytest.param("p + 'x' <= c", ("'x' is a quoted keyword",), id='a-label'),
+            pytest.param(
+                'p + lk[h] <= c', ('lk[h] names columns of a relation', 'A relation is not a value'), id='a-column'
+            ),
+            pytest.param(
+                '(p <= 1) + 1 <= c',
+                ("'p <= 1' is a condition, which is true or false, and not a number", 'Move it to a where:'),
+                id='a-comparison-under-an-operator',
+            ),
+            pytest.param('sum(p <= 1, over=g) <= k', ("'p <= 1' is a condition",), id='a-comparison-as-the-operand'),
+            pytest.param(
+                'p <= c and q <= k',
+                (
+                    'the constraint joins conditions with AND, OR or NOT',
+                    'Write each comparison as a constraint of its own',
+                ),
+                id='two-comparisons-joined',
+            ),
+            pytest.param(
+                'not p <= c', ('the constraint joins conditions with AND, OR or NOT',), id='a-comparison-negated'
+            ),
+            pytest.param(
+                'p <= true', ("'True' is one of AND, OR, NOT, True and False", 'and not a number'), id='a-literal'
+            ),
+        ],
+    )
+    def test_a_constraint_refuses_a_term_that_is_no_number(self, expression, fragments):
+        message = _refusal(constraints={'cap': {'dims': ['g'], 'expression': expression}})
+        for fragment in fragments:
+            assert fragment in message
+
+    @pytest.mark.parametrize(
+        ('where', 'fragments'),
+        [
+            pytest.param(
+                'c + 1', ("'c + 1' is a number, and a condition is true or false", '"c + 1 > 0"'), id='arithmetic'
+            ),
+            pytest.param('flag AND (c + 1)', ("'c + 1' is a number",), id='arithmetic-under-a-connective'),
+            pytest.param('NOT 3', ("'3' is a number",), id='a-number-under-not'),
+            pytest.param("'north'", ("'north' is a quoted label", "as in tech == 'north'"), id='a-label'),
+            pytest.param(
+                'lk[h]', ("'lk[h]' names a column of 'lk' and tests nothing", "the bare name 'lk'"), id='a-column'
+            ),
+            pytest.param('[g, h]', ('[g, h] is a list of names',), id='a-list'),
+            pytest.param(
+                '(True) > 0',
+                ("'True' is one of AND, OR, NOT, True and False", 'and not a number', 'Write a number or a parameter'),
+                id='a-literal-compared',
+            ),
+            pytest.param('c + True > 0', ("'True' is one of AND, OR, NOT, True and False",), id='a-literal-added'),
+            pytest.param(
+                '(flag AND flag) > 0',
+                ("'flag AND flag' is a condition, which is true or false, and not a number",),
+                id='a-condition-compared',
+            ),
+            pytest.param(
+                "lk[g, h] == 'x'",
+                ("'lk[g, h]' names 2 columns", 'Compare each column on its own: lk[g] == … AND lk[h] == ….'),
+                id='two-columns-compared',
+            ),
+            pytest.param('lk[h] + 1 > 0', ('lk[h] names columns of a relation',), id='a-column-in-arithmetic'),
+            pytest.param(
+                'tag == c[x]', ("'c[x]' reads a column of 'c', which is a parameter",), id='a-column-of-a-parameter'
+            ),
+            pytest.param(
+                'shift(flag, flag, along=g, offset=1)',
+                ('shift() over a condition reads one condition, and this call passes 2',),
+                id='a-translation-of-two-conditions',
+            ),
+            pytest.param(
+                'shift(along=g, offset=1)',
+                (
+                    'reads one condition, and this call passes 0',
+                    'shift(<condition>, along=<dimension>, offset=<integer>)',
+                ),
+                id='a-translation-of-none',
+            ),
+            pytest.param(
+                'count(flag, flag, over=g) > 1',
+                ('count() over a condition reads one condition, and this call passes 2',),
+                id='a-count-of-two-conditions',
+            ),
+        ],
+    )
+    def test_a_where_refuses_a_term_that_is_no_condition(self, where, fragments):
+        with pytest.raises(LanguageError) as caught:
+            where_of(where, Namespace(_spec()), 'probe')
+        for fragment in fragments:
+            assert fragment in str(caught.value)
+
+    def test_a_column_of_an_undeclared_relation_is_no_label(self):
+        """`tag == nope[x]` loaded, as a comparison of `tag` with the label ``nope[x]``.
+
+        A side was carried as its spelling, and a spelling the file declared
+        nowhere was taken for a label, as the bare word in `tag == wind` is.
+        """
+        with pytest.raises(LanguageError, match="'nope' not found"):
+            where_of('tag == nope[x]', Namespace(_spec()), 'probe')
+
+    @pytest.mark.parametrize(
+        ('where', 'plain'),
+        [
+            pytest.param("tag == ('north')", "tag == 'north'", id='parentheses-around-a-label'),
+            pytest.param("(lk[h]) == 'north'", "lk[h] == 'north'", id='parentheses-around-a-column'),
+            pytest.param(
+                'shift(along=g, offset=1, flag)', 'shift(flag, along=g, offset=1)', id='a-keyword-before-the-condition'
+            ),
+        ],
+    )
+    def test_a_spelling_the_grammar_reads_is_the_condition_it_spells(self, where, plain):
+        ns = Namespace(_spec())
+        assert where_of(where, ns, 'probe') == where_of(plain, ns, 'probe'), 'the same mask as the plain spelling'
+
+
 class TestAConditionIsAnOperand:
     """``count``, ``shift`` and ``at`` over a condition — the three calls that read one rather than arithmetic.
 
@@ -1111,6 +1240,11 @@ class TestAConditionIsAnOperand:
                 'count(flag, over=g) + 1 >= 2',
                 ('count() is not alone on the left of its comparison',),
                 id='a-count-inside-arithmetic',
+            ),
+            pytest.param(
+                'count(flag, over=g) >= lk[h]',
+                ('a count is compared against a value that is not a literal whole number',),
+                id='a-count-against-a-column',
             ),
             pytest.param(
                 'count(flag, over=c) >= 2',
@@ -1393,7 +1527,7 @@ class TestRulesDecidedWithoutData:
             ),
             pytest.param(
                 {'constraints': {'cap': {'dims': ['g'], 'where': 'c >', 'expression': 'p <= c'}}},
-                ('Cannot parse the condition',),
+                ("Cannot parse 'c >'",),
                 id='a-malformed-where-string',
             ),
             pytest.param(
@@ -2533,6 +2667,35 @@ class TestAnEntryIsNamed:
     whose promise is that the file decides.
     """
 
+    SECTIONS = (
+        'dimensions',
+        'relations',
+        'parameters',
+        'variables',
+        'expressions',
+        'macros',
+        'constraints',
+        'piecewise',
+        'sos',
+    )
+
+    ENTRIES: ClassVar[dict[str, Any]] = {
+        'dimensions': {'dtype': 'str'},
+        'relations': {'key': 'g', 'values': 'h'},
+        'parameters': {'dims': ['g']},
+        'variables': {'dims': ['g']},
+        'expressions': {'expression': 'c'},
+        'macros': {'args': ['x'], 'template': 'x * 2'},
+        'constraints': {'dims': ['g'], 'expression': 'p <= c'},
+        'piecewise': {'along': 'g', 'dims': [], 'links': {'p': ['p', 'c'], 'q': ['q', 'c']}, 'method': 'convex'},
+        'sos': {'variable': 'p', 'along': 'g', 'type': 1},
+    }
+
+    def _named(self, section: str, name: str) -> dict[str, Any]:
+        model = copy.deepcopy(SMALL_MODEL)
+        model.setdefault(section, {})[name] = self.ENTRIES[section]
+        return model
+
     @pytest.mark.parametrize(
         'name',
         [
@@ -2542,38 +2705,64 @@ class TestAnEntryIsNamed:
             pytest.param('1x', id='leading-digit'),
             pytest.param('a-b', id='a-hyphen'),
             pytest.param('a.b', id='a-dot'),
+            pytest.param(' x', id='a-leading-space'),
+            pytest.param('(x)', id='a-name-in-brackets'),
         ],
     )
-    @pytest.mark.parametrize(
-        'section',
-        [
-            'dimensions',
-            'relations',
-            'parameters',
-            'variables',
-            'expressions',
-            'macros',
-            'constraints',
-            'piecewise',
-            'sos',
-        ],
-    )
+    @pytest.mark.parametrize('section', SECTIONS)
     def test_a_name_no_expression_could_write_is_refused(self, section: str, name: str):
-        entries: dict[str, Any] = {
-            'dimensions': {'dtype': 'str'},
-            'relations': {'key': 'g', 'values': 'h'},
-            'parameters': {'dims': ['g']},
-            'variables': {'dims': ['g']},
-            'expressions': {'expression': 'c'},
-            'macros': {'args': ['x'], 'template': 'x * 2'},
-            'constraints': {'dims': ['g'], 'expression': 'p <= c'},
-            'piecewise': {'along': 'g', 'dims': [], 'links': {'p': ['p', 'c'], 'q': ['q', 'c']}, 'method': 'convex'},
-            'sos': {'variable': 'p', 'along': 'g', 'type': 1},
-        }
-        model = copy.deepcopy(SMALL_MODEL)
-        model.setdefault(section, {})[name] = entries[section]
         with pytest.raises(LanguageError, match='is not a name'):
-            to_spec(model)
+            to_spec(self._named(section, name))
+
+    @pytest.mark.parametrize('name', ['and', 'OR', 'Not', 'true', 'False', 'inf'])
+    @pytest.mark.parametrize('section', SECTIONS)
+    def test_a_word_of_the_language_is_no_name(self, section: str, name: str):
+        """An entry named `true`, `false` or `inf` loaded, and a read of it was the literal (#1054).
+
+        With a `bool` parameter `true`, `where: NOT true` left its variable
+        with no row, and with a parameter `inf`, `p <= inf` was a bound of
+        infinity. An entry named `and`, `or` or `not` loaded and no where
+        string could read it.
+        """
+        message = _refusal(self._named(section, name))
+        assert f'{section}: {name!r} is not a name.' in message, 'the section and the name the file wrote'
+        assert 'It may not be one of AND, OR, NOT, True and False' in message, 'and the rule the name breaks'
+
+    @pytest.mark.parametrize(
+        ('patch', 'refused'),
+        [
+            pytest.param({'macros': {'m': {'args': ['not'], 'template': 'not * 2'}}}, "formal 'not'", id='a-formal'),
+            pytest.param(
+                {'macros': {'m': {'args': ['x'], 'kwargs': ['inf'], 'template': 'x * inf'}}},
+                "formal 'inf'",
+                id='a-keyword-formal',
+            ),
+            pytest.param(
+                {'macros': {'m': {'args': ['x-y'], 'template': 'x-y'}}}, "formal 'x-y'", id='a-formal-of-two-names'
+            ),
+            pytest.param(
+                {'relations': {'ends': {'key': 'g', 'values': {'true': 'h'}}}}, "column 'true'", id='a-column'
+            ),
+            pytest.param(
+                {'relations': {'ends': {'key': 'g', 'values': {'to bus': 'h'}}}},
+                "column 'to bus'",
+                id='a-column-of-two-words',
+            ),
+        ],
+    )
+    def test_a_formal_and_a_column_are_names_too(self, patch, refused):
+        """A macro's formal and a relation's column are written into an expression as an entry's name is.
+
+        Neither was held to anything, so a formal `x-y` loaded and no call
+        could bind it, since its template reads `x - y`.
+        """
+        message = _refusal(**patch)
+        assert f'{refused} is not a name.' in message, 'what was named, and how the file wrote it'
+        assert 'Start it with a letter or an underscore' in message, 'and what to write instead'
+
+    @pytest.mark.parametrize('name', ['android', 'not_before', 'x_or_y', 'true_flag', 'inflow', 'Inf', 'falsetto'])
+    def test_a_name_that_only_contains_a_word_loads(self, name: str):
+        assert name in to_spec(self._named('parameters', name)).parameters
 
     def test_the_message_names_the_rewrite(self):
         model = copy.deepcopy(SMALL_MODEL)
