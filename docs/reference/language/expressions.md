@@ -13,15 +13,50 @@ load.
 
 ## The grammar
 
-An expression and a [condition](#conditions) have one grammar: every
-`expression:` in a [constraint](parameters-variables-constraints.md#constraints),
-in the [objective](parameters-variables-constraints.md#objective), in a
-[named expression](named.md#expressions) and in a
-[macro template](named.md#macros), and every condition. The grammar below
-states every form that mathspec reads, in the
-[EBNF notation of XML 1.0](https://www.w3.org/TR/xml/#sec-notation): `x?` is
-optional, `x*` repeats any number of times, none included, and `[a-z]` is one
-character of a class.
+An expression and a [condition](#conditions) are each written as one line of
+text, such as `dispatch * cost` or `capacity > 0`. Both follow one grammar: a set
+of rules for the names, numbers and symbols a line may contain, and their
+order. The grammar applies to every `expression:`, in a
+[constraint](parameters-variables-constraints.md#constraints), the
+[objective](parameters-variables-constraints.md#objective), a
+[named expression](named.md#expressions) and a
+[macro template](named.md#macros), and to every condition.
+
+Where you leave out parentheses, mathspec groups the parts of a line as Python
+does:
+
+| You write                      | mathspec reads                     |
+| ------------------------------ | ---------------------------------- |
+| `fuel + heat_rate * dispatch`  | `fuel + (heat_rate * dispatch)`    |
+| `-dispatch ** 2`               | `-(dispatch ** 2)`                 |
+| `cost / 2 / hours`             | `(cost / 2) / hours`               |
+| `base ** 2 ** 3`               | `base ** (2 ** 3)`                 |
+| `capacity > 0 AND NOT retired` | `(capacity > 0) AND (NOT retired)` |
+| `wind OR solar AND built`      | `wind OR (solar AND built)`        |
+
+mathspec applies `**` first, then a leading `+` or `-`, then `*` and `/`, then
+`+` and `-`. A comparison comes next, then `NOT`, then `AND`, and `OR` last.
+Operators of one level apply from left to right, except `**`, which applies
+from right to left.
+
+The full grammar below is written in
+[EBNF](https://www.w3.org/TR/xml/#sec-notation), a standard notation for
+grammars. Each line defines one part of a line of text. The part is named on
+the left of `::=`, and what it consists of is on the right. Read it from the
+top: an `expression` is one or more `conjunction` parts joined by `OR`. Each
+part is defined further down, until an `atom`, such as a name or a number.
+
+| Notation         | Means                                                            |
+| ---------------- | ---------------------------------------------------------------- |
+| `"+"`            | the characters between the quotes, as you type them              |
+| `a b`            | `a`, then `b`                                                    |
+| `a \| b`         | `a` or `b`                                                       |
+| `x?`             | `x`, or nothing                                                  |
+| `x*`             | `x` any number of times, or not at all                           |
+| `( … )`          | the notation inside it, as one unit                              |
+| `[a-z]`          | one character from `a` to `z`                                    |
+| `[^'#xA]`        | one character other than `'` and a line break (`#xA`)            |
+| `NAME`, `NUMBER` | a name or a number written as one piece, defined below the rules |
 
 <!-- grammar:begin -->
 
@@ -57,11 +92,11 @@ COMPARATOR ::= "<=" | ">=" | "==" | "!=" | "<" | ">"
 
 <!-- grammar:end -->
 
-Six rules complete the grammar:
+In this grammar, `capacity > 0` is an `expression` with one `comparison`: the
+name `capacity`, the `COMPARATOR` `>` and the number `0`.
 
-- mathspec applies `**` first, then unary `+` and `-`,
-  then `*` and `/`, then binary `+` and `-`. So, as in Python, `-x ** 2` is
-  `-(x ** 2)`.
+Five rules complete the grammar:
+
 - A float may have an exponent, as in `1e5` or `2.5e-3`.
 - The same keyword twice in one call is refused, and for
   `sum(p, over=g, over=g)` mathspec prints `The objective: sum(over=) is given twice. Delete one of them.`
