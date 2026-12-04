@@ -23,12 +23,13 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 from mathspec._dimensions import aliased, keyed, overlaps, shared_refusal, spreads
-from mathspec._expression_parser import FunctionCallNode, NameNode, parse_expression
-from mathspec._operators import BUILTIN_NAMES
+from mathspec._grammar import parse
+from mathspec._operators import OPERATOR_NAMES
 from mathspec._piecewise import Emitted as EmittedCurve
 from mathspec._piecewise import gate_of
 from mathspec._sos import Emitted as EmittedSet
 from mathspec._sos import coefficients
+from mathspec._syntax import FunctionCallNode, NameNode
 from mathspec._yaml import read_spec
 from mathspec.errors import SchemaError, did_you_mean, listed, unordered
 from mathspec.spec import NUMERIC_DTYPES, Spec, implied_relations, labels_of, side_columns
@@ -144,7 +145,7 @@ def _flat_namespace(spec: Spec) -> list[tuple[str, Iterable[str]]]:
 
 
 def _name_collisions(spec: Spec) -> Iterator[str]:
-    """A name is declared once, and never as a built-in operator.
+    """A name is declared once, and never as an operator, of an expression or of a where string.
 
     A relation that a dimension implies is not declared, so it collides with
     nothing. A relation the file declares under the name of such a dimension,
@@ -155,7 +156,7 @@ def _name_collisions(spec: Spec) -> Iterator[str]:
     seen: dict[str, str] = {}
     for kind, group in _flat_namespace(spec):
         for name in group:
-            if name in BUILTIN_NAMES:
+            if name in OPERATOR_NAMES:
                 yield f"{kind.capitalize()} '{name}' collides with the built-in operator '{name}'. Rename the {kind}."
             if kind == 'relation' and name in implied and _restates(spec.relations[name], implied[name]):
                 reads = ', '.join(f'{name}[{column}]' for column in implied[name].values)
@@ -372,7 +373,7 @@ def _bound_names(spec: Spec) -> Iterator[str]:
 
 def _bound_parameter(text: str) -> str | None:
     """The name a bound reads, bare or as the operand of ``at``; ``None`` for any other expression it parses to."""
-    node = parse_expression(text)
+    node = parse(text)
     if isinstance(node, FunctionCallNode) and node.name == 'at' and node.args:
         node = node.args[0]
     return node.name if isinstance(node, NameNode) else None
