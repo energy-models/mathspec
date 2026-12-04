@@ -817,10 +817,17 @@ class GivenConditionSpec(_GivenEntrySpec):
 
 
 class GivenSpec(_StrictSpec):
-    """What this file reads and does not build, by kind. Closed at the five kinds."""
+    """What this file reads and does not build, by kind. Closed at the seven kinds."""
 
     _label: ClassVar[str] = "the 'given:' section"
 
+    dimensions: ByName[DimensionSpec] = Frozen({})
+    """The dimensions another file declares ([`DimensionSpec`][]), each with the fields this file reads of it. A field
+    left out is no claim: the file loads alone with its default, and [`merge`][mathspec.merge] holds every field written
+    to the declaring file's. A ``one_of`` left out leaves a label this file compares unchecked until then.
+    """
+    relations: ByName[RelationSpec] = Frozen({})
+    """The relations another file declares ([`RelationSpec`][]), with the columns this file reads, as the dimensions."""
     parameters: ByName[GivenParameterSpec] = Frozen({})
     """The parameters another file declares ([`GivenParameterSpec`][])."""
     variables: ByName[GivenVariableSpec] = Frozen({})
@@ -834,7 +841,7 @@ class GivenSpec(_StrictSpec):
 
     def __bool__(self) -> bool:
         """Whether the file reads anything it does not build."""
-        return bool(self.parameters or self.variables or self.constraints or self.expressions or self.conditions)
+        return any(group for _, group in self)
 
 
 class ConstraintSpec(_StrictSpec):

@@ -15,7 +15,8 @@ also takes `description:`, free text that the
 
 ## `given`
 
-`given:` lists what this file uses and another file declares. It takes five keys: data under `parameters:`, named conditions under
+`given:` lists what this file uses and another file declares. It takes seven keys: axes under `dimensions:` and
+`relations:`, data under `parameters:`, named conditions under
 `conditions:`, variables under `variables:`, named expressions under
 `expressions:`, and families of rows under `constraints:`. A file with a
 `given:` section loads and prints on its own, and
@@ -43,6 +44,38 @@ Given constraint 'c' is also declared under 'constraints:'. Delete one of the tw
 ```
 
 The typeset legend lists every given entry under _Given_.
+
+### `given: dimensions` and `given: relations`
+
+A given dimension or relation is an axis that this file uses and another file
+declares. Its entry takes the keys of a [dimension](dimensions.md) or a
+[relation](relations.md), and writes only those this file reads.
+
+```yaml
+given:
+  dimensions:
+    entity: {}
+    ctype: {}
+    snapshot: { ordered: true }
+  relations:
+    entity_ctype: { key: entity, values: ctype }
+variables:
+  energy:
+    dims: [snapshot, entity]
+    where: entity_ctype == 'Store'
+constraints:
+  steady:
+    dims: [snapshot, entity]
+    where: entity_ctype == 'Store'
+    expression: energy == shift(energy, along=snapshot, offset=1, edge='wrap')
+```
+
+The file loads on its own and reads a key it leaves out at its default.
+`steady` steps along `snapshot`, so the file writes `ordered: true`. It lists
+no `one_of` for `ctype`, so mathspec checks the label `'Store'` only when
+`merge` composes the file with the one that declares `ctype`. `merge` refuses a
+key that this file writes differently from the declaring file, except
+`ordered: true`, which makes the merged dimension ordered.
 
 ### `given: parameters`
 

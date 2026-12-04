@@ -176,6 +176,21 @@ def _name_collisions(spec: Spec) -> Iterator[str]:
                 seen[name] = kind
 
 
+def given_axis_collisions(spec: Spec) -> Iterator[str]:
+    """A dimension or a relation is declared here or given, never both.
+
+    Read off the file before its given dimensions and relations join the
+    declared ones, after which the two cannot be told apart.
+    """
+    declared = {name: kind for kind, group in _flat_namespace(spec) for name in group}
+    for kind, group in (('dimension', spec.given.dimensions), ('relation', spec.given.relations)):
+        yield from (
+            f"Given {kind} '{name}' collides with the {declared[name]} of the same name. Delete one of the two."
+            for name in group
+            if name in declared
+        )
+
+
 def _restates(declared: RelationSpec, implied: Relation) -> bool:
     """Whether *declared* has the columns and key of *implied*, whatever else it says."""
     return (declared.pairs, declared.key_roles) == (implied.columns, implied.key)

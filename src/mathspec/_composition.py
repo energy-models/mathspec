@@ -56,7 +56,11 @@ What that means for each section:
   reader's description fills an entry its owner left undescribed.
   Two fragments that both read a name have to read it over one frame, as a
   set. What no fragment introduces stays under ``given:`` until a host model
-  provides it.
+  provides it. A given dimension or relation says what its reader reads of
+  it, such as the members of a dimension or the columns of a relation, and
+  every field it writes is the introducer's, but ``ordered``: a reader that
+  steps along a dimension makes it ordered. A label the reader compares is
+  checked against the introducer's ``one_of`` when the composed spec loads.
 
 A patch says only what it changes, because entries are laid over a field
 at a time::
@@ -130,6 +134,8 @@ OWNED_SECTIONS = tuple(
 )
 
 GIVEN_KINDS = {
+    'dimensions': 'given dimension',
+    'relations': 'given relation',
     'parameters': 'given parameter',
     'variables': 'given variable',
     'constraints': 'given constraint',
@@ -574,6 +580,7 @@ def _folded(
             _same_kind(read, merged, kind, key)
             if key in introduced:
                 _fits(read, loaded, kind, key, entry, introduced[key])
+                introduced[key] = _ordered(kind, introduced[key], entry)
             if key in introduced and (said := _mapping(entry).get('description')):
                 owned = _as_mapping(introduced[key])
                 if not owned.get('description'):
@@ -600,13 +607,17 @@ def _fits(
     """Refuse a reading that says more than the entry it folds into.
 
     A reading states the frame its introducer declares, and every other field
-    it writes is the introducer's. A named condition declares no frame, so its reader
+    it writes is the introducer's. A dimension and a relation have no frame, so
+    a reading of one is every field it writes, but ``ordered``, which
+    [`_ordered`][] folds as it does between peers. A named condition declares no frame, so its reader
     states the dims the condition reads. A given expression is the one kind
     whose frame may be wider than the composed body: a body over fewer
     dimensions broadcasts, and the composed load refuses a row it would repeat.
     """
-    stated = set(cast('list[str]', _mapping(reading)['dims']))
-    if kind == 'expressions':
+    stated = set(cast('list[str]', _mapping(reading).get('dims', [])))
+    if kind in SHARED_SECTIONS:
+        frame, fits = stated, True
+    elif kind == 'expressions':
         frame = set(_definer_frame(loaded, key))
         fits = frame <= stated
     elif kind == 'conditions':
@@ -618,14 +629,15 @@ def _fits(
         frame = set(cast('list[str]', _mapping(introduced)['dims']))
         fits = frame == stated
     said, owned = _read(GivenSpec, kind, reading), _read(Spec, kind, introduced)
-    written = said.model_fields_set - {'dims', 'description'}
+    written = said.model_fields_set - {'dims', 'description', 'ordered'}
     if fits and all(getattr(said, f) == getattr(owned, f) for f in written):
         return
     how = f'over {sorted(frame)}' if kind in ('expressions', 'conditions') else f'as {introduced!r}'
     author = _author_of(read, kind, key)
+    restate = 'each field as' if kind in SHARED_SECTIONS else 'the dims as'
     raise LanguageError(
         f"fragment '{_reader_of(read, kind, key)}' reads the {GIVEN_KINDS[kind]} {key!r} as {reading!r}, where "
-        f"'{author}' introduces it {how}. Restate the dims as '{author}' declares them, or leave the "
+        f"'{author}' introduces it {how}. Restate {restate} '{author}' declares them, or leave the "
         f'field out.'
     )
 
