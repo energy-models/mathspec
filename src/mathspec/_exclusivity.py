@@ -107,10 +107,36 @@ def _witness(
             f'Split this into fewer, wider cases, or into named expressions of its own'
         )
         raise Undecidable(msg)
-    for cell in grid.cells():
-        if all(_evaluate(mask.root, cell, grid) for mask in masks):
-            return grid.witness(cell)
-    return None
+    cell = _first_shared_cell(masks, grid)
+    return None if cell is None else grid.witness(cell)
+
+
+def _first_shared_cell(masks: tuple[Mask, Mask], grid: _Grid) -> dict[Subject, Cell] | None:
+    """The first cell in product order where both masks hold, or ``None``.
+
+    The grid holds up to ``CELL_BUDGET`` cells, and a pair is usually told
+    apart by its first few subjects. So the search fixes one subject at a time
+    and drops a branch once either mask is false on the subjects fixed so far.
+    A mask false there is false in every cell below, so no witness is lost and
+    the first one found is the first in product order.
+    """
+    subjects = list(grid.domains)
+    cell: dict[Subject, Cell] = {}
+
+    def below(depth: int) -> dict[Subject, Cell] | None:
+        if depth == len(subjects):
+            return dict(cell)
+        subject = subjects[depth]
+        for value in grid.domains[subject]:
+            cell[subject] = value
+            if all(_evaluate(mask.root, cell, grid) is not False for mask in masks):
+                found = below(depth + 1)
+                if found is not None:
+                    return found
+        del cell[subject]
+        return None
+
+    return below(0)
 
 
 # ---------------------------------------------------------------------------
@@ -193,10 +219,6 @@ class _Grid:
     @property
     def size(self) -> int:
         return math.prod(len(cells) for cells in self.domains.values())
-
-    def cells(self) -> Iterator[dict[Subject, Cell]]:
-        for combination in itertools.product(*self.domains.values()):
-            yield dict(zip(self.domains, combination, strict=True))
 
     def witness(self, cell: dict[Subject, Cell]) -> str:
         """*cell* in words. A column names a value only where its row exists, and a value says the row exists."""
@@ -513,29 +535,41 @@ def _shown(subject: Subject, value: Cell) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _evaluate(node: Condition, cell: dict[Subject, Cell], grid: _Grid) -> bool:
-    """Is *node* true in this cell?"""
+def _evaluate(node: Condition, cell: dict[Subject, Cell], grid: _Grid) -> bool | None:
+    """Is *node* true in this cell? ``None`` where the subjects *cell* leaves out decide it."""
     if isinstance(node, TypedCondition):
         return _atom(node, cell, grid)
     match node:
         case BooleanLiteral(value=value):
             return value
         case Not(operand=operand):
-            return not _evaluate(operand, cell, grid)
+            value = _evaluate(operand, cell, grid)
+            return None if value is None else not value
         case And(left=left, right=right):
-            return _evaluate(left, cell, grid) and _evaluate(right, cell, grid)
+            if (first := _evaluate(left, cell, grid)) is False:
+                return False
+            if (second := _evaluate(right, cell, grid)) is False:
+                return False
+            return True if first and second else None
         case Or(left=left, right=right):
-            return _evaluate(left, cell, grid) or _evaluate(right, cell, grid)
+            if (first := _evaluate(left, cell, grid)) is True:
+                return True
+            if (second := _evaluate(right, cell, grid)) is True:
+                return True
+            return False if first is False and second is False else None
         case ConditionReference(body=body):
             return _evaluate(body, cell, grid)
         case _:
             assert_never(node)
 
 
-def _atom(node: TypedCondition, cell: dict[Subject, Cell], grid: _Grid) -> bool:
-    if not all(_has_row(relation, cell) for relation in _rows_read(node)):
+def _atom(node: TypedCondition, cell: dict[Subject, Cell], grid: _Grid) -> bool | None:
+    rows = [cell.get(Subject('relation', relation)) for relation in _rows_read(node)]
+    if Special.NULL in rows:
         return False
     subject = grid.subjects[id(node)]
+    if None in rows or subject not in cell:
+        return None
     value = _read(node, cell[subject], grid)
     match node:
         case ParameterDefined() | RelationDefined():
