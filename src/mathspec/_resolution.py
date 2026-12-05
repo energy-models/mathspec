@@ -22,7 +22,7 @@ import mathspec._degree as degree
 from mathspec._condition_resolver import ConditionResolver
 from mathspec._dimensions import sorted_dims
 from mathspec._exclusivity import overlapping
-from mathspec._expression_resolver import ExpressionResolver
+from mathspec._expression_resolver import ExpressionResolver, resolved_depth
 from mathspec._grammar import parse
 from mathspec._syntax import AndNode, ComparisonNode, NameNode, NotNode, OrNode, nodes
 from mathspec.errors import DimensionError, LanguageError, SchemaError, case_context, prefixed
@@ -63,10 +63,12 @@ class Namespace:
         '_conditions',
         '_loading',
         '_named',
+        'admitted',
         'bodies',
         'conditions',
         'constraints',
         'defaults',
+        'depths',
         'dimension_refusals',
         'dimensions',
         'dtypes',
@@ -116,6 +118,8 @@ class Namespace:
         self._conditions: dict[str, tuple[ConditionReference | None, tuple[str, ...]]] = {}
         self.dimension_refusals: set[str] = set()
         self.follow_ons: set[str] = set()
+        self.depths: dict[str, int] = {}
+        self.admitted: dict[int, set[str]] = {1: set(), 2: set()}
 
     def refused_dims(self, refusal: DimensionError) -> str:
         """*refusal*'s text, recorded as a dim rule's."""
@@ -209,6 +213,8 @@ class Namespace:
                 continue
             errors: list[str] = []
             node = _named(top, self.spec.expressions[top], self, errors)
+            if node is not None:
+                self.depths[top] = resolved_depth(node, self.depths)
             self._named[top] = (node, tuple(errors))
             self._loading.pop()
         return self._named[name]
@@ -410,7 +416,7 @@ def resolve_expression_text(
     resolved = resolve_expression(ast, ns, context, errors)
     if resolved is None or ceiling is None:
         return resolved
-    return None if _over_the_ceiling(resolved, context, errors, ceiling=ceiling) else resolved
+    return None if _over_the_ceiling(resolved, ns, context, errors, ceiling=ceiling) else resolved
 
 
 def resolve_constraint_text(
@@ -444,7 +450,7 @@ def resolve_constraint_text(
     left, right = resolver.build(ast.left), resolver.build(ast.right)
     if len(errors) > found or left is None or right is None:
         return None
-    if any(_over_the_ceiling(side, context, errors, ceiling=2) for side in (left, right)):
+    if any(_over_the_ceiling(side, ns, context, errors, ceiling=2) for side in (left, right)):
         return None
     if not (carries_variable(left) or carries_variable(right)):
         errors.append(
@@ -477,10 +483,10 @@ def _parsed(text: str, ns: Namespace, context: str, errors: list[str]) -> Parsed
         return None
 
 
-def _over_the_ceiling(node: Expression, context: str, errors: list[str], *, ceiling: int) -> bool:
-    """Whether *node* breaks the degree rules at *ceiling*, the refusal appended."""
+def _over_the_ceiling(node: Expression, ns: Namespace, context: str, errors: list[str], *, ceiling: int) -> bool:
+    """Whether *node* breaks the degree rules at *ceiling*, the refusal appended. An entry admitted there once is admitted."""
     try:
-        degree.check_expression(node, context, ceiling=ceiling)
+        degree.check_expression(node, context, ceiling=ceiling, admitted=ns.admitted[ceiling])
     except LanguageError as e:
         errors.append(str(e))
         return True

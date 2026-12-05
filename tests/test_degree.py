@@ -13,7 +13,7 @@ from __future__ import annotations
 import pytest
 
 from mathspec._degree import calls_dual, check_binary, check_expression
-from mathspec._resolution import Namespace
+from mathspec._resolution import Namespace, resolve_expression_text
 from mathspec.errors import LanguageError
 from mathspec.program import carries_variable
 from tests.fixtures import SMALL_MODEL, expression_of, spec_of
@@ -104,6 +104,16 @@ def test_degree_two_is_one_term_against_one_term_and_no_higher(text, fragment):
 def test_the_context_prefixes_the_sentence_and_an_empty_one_leaves_it_bare(context, opening):
     with pytest.raises(LanguageError, match=opening):
         check_binary(_ast('p * q'), context, ceiling=1)
+
+
+def test_an_entry_admitted_at_degree_two_is_still_refused_at_degree_one():
+    """An entry is walked once per ceiling, so passing where degree 2 stands admits it nowhere else."""
+    ns = Namespace(spec_of(SMALL_MODEL, **{'expressions.both': {'expression': 'p * q'}}))
+    errors: list[str] = []
+    assert resolve_expression_text('both', ns, 'two', errors, ceiling=2) is not None, errors
+    assert resolve_expression_text('both', ns, 'one', errors, ceiling=1) is None
+    assert len(errors) == 1, f'only the read at degree 1 is refused: {errors}'
+    assert errors[0].startswith('one: both factors of a product contain variables'), errors
 
 
 def _dual_ast(text: str):

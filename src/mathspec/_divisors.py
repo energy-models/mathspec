@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 
 from mathspec.program import (
     Add,
+    And,
     Cases,
     ConditionReference,
     Divide,
@@ -50,17 +51,17 @@ def zero_divisor_refusals(
     expression: Expression,
     context: str,
     parameters: Mapping[str, ParameterSpec],
-    masks: Mapping[str, Mask | None],
+    guards: Mapping[str, frozenset[str]],
     where: Mask | None = None,
 ) -> list[str]:
     """A refusal for each ``missing: 0`` parameter or ``edge=0`` shift that can make a divisor under *expression* 0.
 
-    *masks* are the ``where`` masks of the variables that are absent outside
-    them, and *where* is the mask of the
+    *guards* holds what [`spared_by`][] reads off the ``where`` mask of each
+    variable that is absent outside it, and *where* is the mask of the
     declaration that holds *expression*. A named expression is not entered:
     it is read over its own frame, so it is checked as its own entry.
     """
-    causes = dict.fromkeys(_zero_divisors(expression, parameters, masks, _spared(where)))
+    causes = dict.fromkeys(_zero_divisors(expression, parameters, guards, spared_by(where)))
     return [f'{context}: the divisor {cause}' for cause in causes]
 
 
@@ -79,26 +80,26 @@ def _edge_zero(along: str) -> str:
 
 
 def _zero_divisors(
-    e: Expression, parameters: Mapping[str, ParameterSpec], masks: Mapping[str, Mask | None], spared: frozenset[str]
+    e: Expression, parameters: Mapping[str, ParameterSpec], guards: Mapping[str, frozenset[str]], spared: frozenset[str]
 ) -> Iterator[str]:
     """Why each divisor under *e* can be 0, for each cause *spared* does not leave out."""
     match e:
         case Multiply() | Divide():
             for factor in _factors(e):
                 if isinstance(factor, VariableReference):
-                    spared |= _spared(masks.get(factor.name))
+                    spared |= guards.get(factor.name, frozenset())
             if isinstance(e, Divide) and (cause := _zero_in(e.divisor, parameters, spared)) is not None:
                 yield cause
         case Cases(regions=regions):
             for region in regions:
-                yield from _zero_divisors(region.value, parameters, masks, spared | _spared(region.when))
+                yield from _zero_divisors(region.value, parameters, guards, spared | spared_by(region.when))
             return
         case Sum() | WindowSum() | Translate() | Join():
             spared = frozenset()
         case ExpressionReference():
             return
     for child in children(e):
-        yield from _zero_divisors(child, parameters, masks, spared)
+        yield from _zero_divisors(child, parameters, guards, spared)
 
 
 def _factors(e: Expression) -> tuple[Expression, ...]:
@@ -144,28 +145,32 @@ def _zero_in(e: Expression, parameters: Mapping[str, ParameterSpec], spared: fro
             return cause if cause is not None and _zero_in(right, parameters, spared) is not None else None
         case Cases(regions=regions):
             return next(
-                (c for r in regions if (c := _zero_in(r.value, parameters, spared | _spared(r.when)))),
+                (c for r in regions if (c := _zero_in(r.value, parameters, spared | spared_by(r.when)))),
                 None,
             )
     return None
 
 
-def _spared(mask: Mask | None) -> frozenset[str]:
+def spared_by(mask: Mask | None) -> frozenset[str]:
     """The parameters whose every missing row *mask* leaves out, read off its ``AND`` spine."""
-    if mask is None:
-        return frozenset()
-    return frozenset(name for conjunct in mask.conjuncts for name in _left_out(conjunct))
+    return frozenset() if mask is None else _left_out(mask.root)
 
 
-def _left_out(conjunct: Condition) -> frozenset[str]:
-    """The parameter a conjunct is false at wherever its row is missing and it reads as 0."""
-    match conjunct:
+def _left_out(condition: Condition) -> frozenset[str]:
+    """The parameters *condition* is false at wherever their row is missing and reads as 0, down its ``AND`` spine.
+
+    A named condition's body was folded when the entry was read, so its spine
+    is read as it stands.
+    """
+    match condition:
+        case And(left=left, right=right):
+            return _left_out(left) | _left_out(right)
         case ParameterDefined(name=name):
             return frozenset({name})
         case ParameterComparison(name=name, op=op, value=float() | int() as value) if not _holds(0.0, op, value):
             return frozenset({name})
         case ConditionReference(body=body):
-            return _spared(Mask(body))
+            return _left_out(body)
     return frozenset()
 
 

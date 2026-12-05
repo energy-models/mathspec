@@ -18,7 +18,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from mathspec._dimensions import check_spec
-from mathspec._divisors import zero_divisor_refusals
+from mathspec._divisors import spared_by, zero_divisor_refusals
 from mathspec._expansion import parse_template
 from mathspec._piecewise import (
     assumptions_of,
@@ -60,8 +60,8 @@ from mathspec.program import (
     Sos,
     Variable,
     VariableDefined,
+    children,
     variables_of,
-    walk,
 )
 from mathspec.spec import labels_of
 
@@ -212,7 +212,7 @@ def lower(spec: Spec) -> Program:
         roots.append(objective.expression)
     roots.extend(link for links in linked.values() for link in links)
     roots.extend(terms)
-    in_math = frozenset(node.name for node in walk(*roots) if isinstance(node, ExpressionReference))
+    in_math = _entries_read(roots)
 
     piecewise = {}
     for pname, (links, walks, where, gate) in curves.items():
@@ -273,6 +273,24 @@ def lower(spec: Spec) -> Program:
         raise SchemaError('\n'.join(errors))
     check_spec(spec, program)
     return program
+
+
+def _entries_read(roots: Iterable[Expression]) -> frozenset[str]:
+    """The named expressions read under *roots*, directly or through one another.
+
+    Every use of an entry holds the one node resolution built for it, so an
+    entry's body is walked once however many uses it has.
+    """
+    found: set[str] = set()
+    pending = list(roots)
+    while pending:
+        node = pending.pop()
+        if isinstance(node, ExpressionReference):
+            if node.name in found:
+                continue
+            found.add(node.name)
+        pending.extend(children(node))
+    return frozenset(found)
 
 
 def _terms(entries: Iterable[str], spec: Spec, ns: Namespace, errors: list[str]) -> list[ExpressionReference]:
@@ -367,18 +385,18 @@ def _zero_divisor_refusals(
     is absent outside its mask spares one: a ``missing:`` number stands for it
     there, and the quotient is read.
     """
-    masks = {name: v.where for name, v in variables.items() if v.missing == 'absent'}
+    guards = {name: spared_by(v.where) for name, v in variables.items() if v.missing == 'absent'}
     found: list[str] = []
     for name, entry in entries.items():
-        found += zero_divisor_refusals(entry.body, f"Named expression '{name}'", spec.parameters, masks)
+        found += zero_divisor_refusals(entry.body, f"Named expression '{name}'", spec.parameters, guards)
     for name, c in constraints.items():
         for side in (c.lhs, c.rhs):
-            found += zero_divisor_refusals(side, f"Constraint '{name}'", spec.parameters, masks, c.where)
+            found += zero_divisor_refusals(side, f"Constraint '{name}'", spec.parameters, guards, c.where)
     if objective is not None:
-        found += zero_divisor_refusals(objective.expression, 'The objective', spec.parameters, masks)
+        found += zero_divisor_refusals(objective.expression, 'The objective', spec.parameters, guards)
     for name, links in curves.items():
         for link in links:
-            found += zero_divisor_refusals(link, f"piecewise '{name}'", spec.parameters, masks)
+            found += zero_divisor_refusals(link, f"piecewise '{name}'", spec.parameters, guards)
     return list(dict.fromkeys(found))
 
 

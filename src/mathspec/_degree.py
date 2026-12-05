@@ -25,6 +25,7 @@ from mathspec.program import (
     Divide,
     Dual,
     Expression,
+    ExpressionReference,
     Multiply,
     Power,
     Sum,
@@ -148,18 +149,30 @@ def _joins_terms(node: Expression) -> bool:
     return isinstance(node, Add) and carries_variable(node.left) and carries_variable(node.right)
 
 
-def check_expression(node: Expression, context: str, *, ceiling: int = 1) -> None:
+def check_expression(node: Expression, context: str, *, ceiling: int = 1, admitted: set[str] | None = None) -> None:
     """What the math admits at one position: no dual anywhere under *node*, then [`check_binary`][] everywhere in it.
 
     Asked of the resolved tree, so a dual or a product reached through a
     macro or a named expression is caught alongside one written in place.
     What a plan node can represent is the consumer's question, not this one's.
 
+    *admitted* names the named expressions already admitted at *ceiling*.
+    Their bodies are not walked again, and each one this check admits is
+    added once it passes.
+
     Raises:
         LanguageError: A dual, which exists only after a solve; or what
             [`check_binary`][] refuses.
     """
-    for found in walk(node):
+    seen = set() if admitted is None else admitted
+    met: list[str] = []
+    pending = [node]
+    while pending:
+        found = pending.pop()
+        if isinstance(found, ExpressionReference):
+            if found.name in seen:
+                continue
+            met.append(found.name)
         if isinstance(found, Dual):
             raise LanguageError(
                 f'{context}: a dual exists only after a solve, so it cannot stand here. Keep the entry '
@@ -167,6 +180,8 @@ def check_expression(node: Expression, context: str, *, ceiling: int = 1) -> Non
             )
         if isinstance(found, Multiply | Divide | Power):
             check_binary(found, context, ceiling=ceiling)
+        pending.extend(reversed(children(found)))
+    seen.update(met)
 
 
 def calls_dual(node: Expression) -> bool:

@@ -37,6 +37,8 @@ def expand(node: ParsedNode, ns: Namespace, context: str) -> ParsedNode:
         ns: Where the macros are declared.
         context: What an error names.
     """
+    if not ns.spec.macros:
+        return node
     return _expand(node, ns, context, ())
 
 
