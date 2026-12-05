@@ -18,7 +18,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from mathspec._dimensions import check_spec
-from mathspec._divisors import zero_divisor_refusals
+from mathspec._divisors import spared_by, zero_divisor_refusals
 from mathspec._expansion import parse_template
 from mathspec._piecewise import (
     assumptions_of,
@@ -385,18 +385,18 @@ def _zero_divisor_refusals(
     is absent outside its mask spares one: a ``missing:`` number stands for it
     there, and the quotient is read.
     """
-    masks = {name: v.where for name, v in variables.items() if v.missing == 'absent'}
+    guards = {name: spared_by(v.where) for name, v in variables.items() if v.missing == 'absent'}
     found: list[str] = []
     for name, entry in entries.items():
-        found += zero_divisor_refusals(entry.body, f"Named expression '{name}'", spec.parameters, masks)
+        found += zero_divisor_refusals(entry.body, f"Named expression '{name}'", spec.parameters, guards)
     for name, c in constraints.items():
         for side in (c.lhs, c.rhs):
-            found += zero_divisor_refusals(side, f"Constraint '{name}'", spec.parameters, masks, c.where)
+            found += zero_divisor_refusals(side, f"Constraint '{name}'", spec.parameters, guards, c.where)
     if objective is not None:
-        found += zero_divisor_refusals(objective.expression, 'The objective', spec.parameters, masks)
+        found += zero_divisor_refusals(objective.expression, 'The objective', spec.parameters, guards)
     for name, links in curves.items():
         for link in links:
-            found += zero_divisor_refusals(link, f"piecewise '{name}'", spec.parameters, masks)
+            found += zero_divisor_refusals(link, f"piecewise '{name}'", spec.parameters, guards)
     return list(dict.fromkeys(found))
 
 
