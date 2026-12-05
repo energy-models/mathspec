@@ -42,7 +42,6 @@ from mathspec._syntax import (
     OrNode,
     ParsedNode,
     UnaryOperatorNode,
-    depth,
     literal_number,
     names_in,
     shown,
@@ -55,6 +54,7 @@ from mathspec.program import (
     Divide,
     Dual,
     Expression,
+    ExpressionReference,
     Join,
     JoinColumns,
     Multiply,
@@ -81,6 +81,24 @@ if TYPE_CHECKING:
 _Edge = tuple[bool, float | None]
 
 MAX_RESOLVED_DEPTH = 3 * MAX_DEPTH
+
+
+def resolved_depth(node: Expression, entries: Mapping[str, int]) -> int:
+    """How many nodes deep *node* is with its named expressions written in, walked with an explicit stack.
+
+    A named expression in *entries* counts at the depth recorded there rather
+    than being walked again. Every use of an entry holds the one node
+    resolution built for it, so its depth is measured once, when it resolves.
+    """
+    deepest, pending = 0, [(node, 0)]
+    while pending:
+        current, above = pending.pop()
+        if isinstance(current, ExpressionReference) and (own := entries.get(current.name)) is not None:
+            deepest = max(deepest, above + own)
+            continue
+        deepest = max(deepest, above + 1)
+        pending.extend((child, above + 1) for child in children(current))
+    return deepest
 
 
 @dataclass(frozen=True)
@@ -119,7 +137,7 @@ class ExpressionResolver:
             self.errors.append(prefixed(self.context, e))
             return None
         resolved = self.arith(expanded)
-        if resolved is None or (found := depth(resolved, children)) <= MAX_RESOLVED_DEPTH:
+        if resolved is None or (found := resolved_depth(resolved, self.ns.depths)) <= MAX_RESOLVED_DEPTH:
             return resolved
         self.errors.append(
             f'{self.context}: the expression nests {found} levels deep, with its named expressions written in, '

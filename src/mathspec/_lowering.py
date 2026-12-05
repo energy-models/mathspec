@@ -60,8 +60,8 @@ from mathspec.program import (
     Sos,
     Variable,
     VariableDefined,
+    children,
     variables_of,
-    walk,
 )
 from mathspec.spec import labels_of
 
@@ -212,7 +212,7 @@ def lower(spec: Spec) -> Program:
         roots.append(objective.expression)
     roots.extend(link for links in linked.values() for link in links)
     roots.extend(terms)
-    in_math = frozenset(node.name for node in walk(*roots) if isinstance(node, ExpressionReference))
+    in_math = _entries_read(roots)
 
     piecewise = {}
     for pname, (links, walks, where, gate) in curves.items():
@@ -273,6 +273,24 @@ def lower(spec: Spec) -> Program:
         raise SchemaError('\n'.join(errors))
     check_spec(spec, program)
     return program
+
+
+def _entries_read(roots: Iterable[Expression]) -> frozenset[str]:
+    """The named expressions read under *roots*, directly or through one another.
+
+    Every use of an entry holds the one node resolution built for it, so an
+    entry's body is walked once however many uses it has.
+    """
+    found: set[str] = set()
+    pending = list(roots)
+    while pending:
+        node = pending.pop()
+        if isinstance(node, ExpressionReference):
+            if node.name in found:
+                continue
+            found.add(node.name)
+        pending.extend(children(node))
+    return frozenset(found)
 
 
 def _terms(entries: Iterable[str], spec: Spec, ns: Namespace, errors: list[str]) -> list[ExpressionReference]:
