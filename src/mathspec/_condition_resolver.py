@@ -37,7 +37,7 @@ from mathspec._syntax import (
     literal_number,
     nodes,
 )
-from mathspec.errors import DimensionError, LanguageError, SchemaError, did_you_mean, unordered
+from mathspec.errors import DimensionError, LanguageError, SchemaError, did_you_mean, listed
 from mathspec.program import (
     Add,
     And,
@@ -181,10 +181,12 @@ class ConditionResolver:
                     return None
                 return ParameterDefined(node.name, ns.leaf_dims[node.name])
             case 'dimension':
+                members = ns.spec.dimensions[node.name].members
+                compared = f"{node.name}[{members[0]}] == '...'" if members else f'{node.name} > 0'
                 self.errors.append(
                     f"{context}: '{node.name}' is a dimension, and a bare dimension "
                     f'name is true at every coordinate. '
-                    f'Remove it, or compare it: where: "{node.name} > 0".'
+                    f'Remove it, or compare it: where: "{compared}".'
                 )
             case 'relation':
                 shape = ns.relations[node.name]
@@ -226,12 +228,12 @@ class ConditionResolver:
             return None
         keys = [f'{key}=' for key in required]
         if missing := [f'{key}=' for key in required if key not in call.kwargs]:
-            self.errors.append(f'{self.context}: {name}(<condition>) needs {_listed(missing)}.')
+            self.errors.append(f'{self.context}: {name}(<condition>) needs {listed(missing)}.')
             return None
         if extra := sorted(set(call.kwargs) - set(required)):
             self.errors.append(
-                f'{self.context}: {name}(<condition>) does not take {_listed([f"{key}=" for key in extra])}. '
-                f'It takes only {_listed(keys)}.'
+                f'{self.context}: {name}(<condition>) does not take {listed([f"{key}=" for key in extra])}. '
+                f'It takes only {listed(keys)}.'
             )
             return None
         return Mask(condition)
@@ -275,12 +277,12 @@ class ConditionResolver:
         if along.name not in mask.dims:
             self.errors.append(
                 f"{context}: shift(<condition>, along='{along.name}') steps along a dimension the condition does "
-                f'not read. Step along one of {_listed(list(mask.dims))}.'
+                f'not read. Step along one of {listed(list(mask.dims))}.'
             )
             return None
         if self.ns.unordered(along.name):
             self.errors.append(
-                unordered(context, f'shift(<condition>, along={along.name})', along.name, self.ns.alias_of(along.name))
+                self.ns.unordered_refusal(context, f'shift(<condition>, along={along.name})', along.name)
             )
             return None
         return TranslatedCondition(mask, along.name, int(offset.value), mask.dims)
@@ -297,7 +299,7 @@ class ConditionResolver:
         if by is None:
             return None
         try:
-            dims = join_dims(by, frozenset(mask.dims), self.context, 'the condition')
+            dims = join_dims(by, frozenset(mask.dims), self.context, 'the condition', self.ns.spec)
         except DimensionError as refusal:
             self.errors.append(self.ns.refused_dims(refusal))
             return None
@@ -335,7 +337,7 @@ class ConditionResolver:
         if over.name not in mask.dims:
             self.errors.append(
                 f"{context}: count(<condition>, over='{over.name}') counts along a dimension the condition does "
-                f'not read. Count along one of {_listed(list(mask.dims))}.'
+                f'not read. Count along one of {listed(list(mask.dims))}.'
             )
             return None
         dims = tuple(d for d in mask.dims if d != over.name)
@@ -449,6 +451,8 @@ class ConditionResolver:
         if len(self.errors) > found:
             return None
         left, right = sides
+        if self._expressions.met(left, right, f'{node.left} {node.op} {node.right}'):
+            return None
         if all(_is_number(side) for side in sides):
             self.errors.append(
                 f"{context}: '{node.left} {node.op} {node.right}' compares two numbers. Name the parameter one "
@@ -484,7 +488,7 @@ class ConditionResolver:
             )
             return None
         if ns.unordered(dimension):
-            self.errors.append(unordered(context, f'position({dimension})', dimension, ns.alias_of(dimension)))
+            self.errors.append(ns.unordered_refusal(context, f'position({dimension})', dimension))
             return None
         if within is None:
             return DimensionPosition(dimension, node.op, position)
@@ -540,6 +544,13 @@ class ConditionResolver:
         elif kind in ('parameter', 'dimension'):
             dtype = ns.dtypes[left.name]
             labelled = left.name if kind == 'dimension' else None
+        if labelled is not None and (members := ns.spec.dimensions[labelled].members):
+            self.errors.append(
+                f"{context}: '{left}' compares a label of '{labelled}', and '{labelled}' lists its members, "
+                f"so it has no label to compare. In an entry over '{labelled}', compare a member: "
+                f'{labelled}[{members[0]}] {op} {value!r}.'
+            )
+            return None
         typed: float | str | datetime.date = value
         if dtype is not None:
             checked = self._typed_literal(left, op, value, dtype)
@@ -706,7 +717,7 @@ def _declared_as(ns: Namespace, name: str) -> str:
 
 
 def _side_kind(ns: Namespace, side: _Entry) -> str | None:
-    """What a side names: a relation where it reads a column of one, so an alias's ``from_region[region]`` reads its implied relation."""
+    """What a side names: a relation where it reads a column of one, so ``connection[unit]`` or an alias's ``from_region[region]`` reads the implied relation."""
     return 'relation' if side.column is not None and side.name in ns.relations else ns.kind(side.name)
 
 
@@ -757,14 +768,6 @@ def _decided_count(op: str, value: float) -> str | None:
     if value == 0 and op in ('>=', '<'):
         return 'every' if op == '>=' else 'no'
     return None
-
-
-def _listed(items: list[str]) -> str:
-    """``'a'``, ``'a' and 'b'``, ``'a', 'b' and 'c'`` — one rule, so every message reads the same."""
-    quoted = [f"'{item}'" for item in items]
-    if len(quoted) <= 1:
-        return quoted[0] if quoted else 'nothing'
-    return f'{", ".join(quoted[:-1])} and {quoted[-1]}'
 
 
 def _is_number(side: Expression) -> bool:
