@@ -6,8 +6,10 @@ SPDX-License-Identifier: CC-BY-4.0
 # Spec API
 
 `mathspec.spec` contains the file as written: `Spec`, the class of each entry
-in its sections, and the operator names that an expression may call. This page
-lists every name that the module exports, in alphabetical order.
+in its sections, and the operator names that an expression may call. The
+module also exports `is_name`, which returns whether `to_spec` accepts a string
+as an entry's name in every section. This page lists every name that the module exports, in
+alphabetical order.
 
 <!-- prettier-ignore-start -->
 

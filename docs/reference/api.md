@@ -8,13 +8,13 @@ SPDX-License-Identifier: CC-BY-4.0
 The `mathspec` package provides the functions that load, compose, print and
 check the specification of an optimisation model ([a spec](glossary.md#spec)).
 This page lists each of them with its signature, its arguments and the errors
-it raises, grouped by task. The functions you call are at the top level, and
-the classes, constants and errors are in three modules:
+it raises, grouped by task. The functions you call are at the top level. The
+classes, constants, errors and two helpers are in three modules:
 
 | What it is                                                                                                                                     | It lives in        | Such as                                        | Documented on             |
 | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | ---------------------------------------------- | ------------------------- |
 | a function you call                                                                                                                            | `mathspec`         | `to_spec`, `merge`, `typeset`, `advice`        | this page                 |
-| the `Spec` that `to_spec` returns, the entries of a `Spec`, and the operators an expression may call                                           | `mathspec.spec`    | `Spec`, `VariableSpec`, `BUILTIN_NAMES`        | [Spec API](spec.md)       |
+| the `Spec` that `to_spec` returns, the entries of a `Spec`, the operators an expression may call, and the function that checks an entry's name | `mathspec.spec`    | `Spec`, `VariableSpec`, `BUILTIN_NAMES`        | [Spec API](spec.md)       |
 | the `Program` that `spec.program` returns, the nodes of a `Program`, and what mathspec reports without refusing ([advice](glossary.md#advice)) | `mathspec.program` | `Program`, `Sum`, `Mask`, `Advice`             | [Program API](program.md) |
 | an error you catch, and the helper that suggests a name                                                                                        | `mathspec.errors`  | `LanguageError`, `SchemaError`, `did_you_mean` | [Errors](#errors) below   |
 

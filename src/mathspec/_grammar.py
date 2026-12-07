@@ -259,13 +259,8 @@ def _parser() -> Lark:
     )
 
 
-def is_name(text: str) -> bool:
-    """Whether the grammar reads *text* as one name, which is what an entry, a macro's formal and a relation's column are keyed by.
-
-    The ``NAME`` terminal, less the spellings the grammar reads as its own: a
-    reserved word, in any case, and ``inf``. Answered without the parser,
-    which a spec would otherwise run once for every name it declares.
-    """
+def is_lexical_name(text: str) -> bool:
+    """Whether the parser reads *text* as one name, answered without the parser, so a load can check every key."""
     return re.fullmatch(NAME, text) is not None and text.upper() not in _RESERVED_UPPER and text != INFINITY
 
 

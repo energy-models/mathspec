@@ -16,7 +16,9 @@ from pathlib import Path
 import pytest
 
 import mathspec.program as program_module
-from mathspec._grammar import is_name, parse
+from mathspec import to_spec
+from mathspec._grammar import is_lexical_name, parse
+from mathspec._operators import OPERATOR_NAMES
 from mathspec._syntax import (
     MAX_DEPTH,
     AndNode,
@@ -38,6 +40,7 @@ from mathspec._syntax import (
 )
 from mathspec.errors import SchemaError
 from mathspec.program import And, Not, Or, ParameterDefined, _conjuncts
+from mathspec.spec import is_name
 from tests.grammar.generate import NAMES, NUMBERS, ODD
 
 
@@ -78,11 +81,47 @@ def _reads_as_one_name(text: str) -> bool:
 
 
 @pytest.mark.parametrize(
-    'text', sorted({*NAMES, *NUMBERS, *ODD, '', ' ', ' x', 'x ', '(x)', 'a b', 'a-b', 'a.b', '1x', "'x'", 'f(x)'})
+    'text',
+    sorted(
+        {*NAMES, *NUMBERS, *ODD, '', ' ', ' x', 'x ', '(x)', 'a b', 'a-b', 'a.b', '1x', "'x'", 'f(x)', 'Inf', 'INF'}
+    ),
 )
 def test_a_name_is_what_the_parser_reads_as_one_name(text):
-    """`is_name` answers without the parser, so this holds its answer to the parser's over the fuzzer's vocabulary."""
-    assert is_name(text) == _reads_as_one_name(text), f'{text!r}: is_name and the parser part'
+    """`is_lexical_name` answers without the parser, so this holds its answer to the parser's over the fuzzer's vocabulary."""
+    assert is_lexical_name(text) == _reads_as_one_name(text), f'{text!r}: is_lexical_name and the parser part'
+
+
+def _loads_as_a_dimension(name: str) -> bool:
+    try:
+        to_spec({'dimensions': {name: {}}})
+    except SchemaError:
+        return False
+    return True
+
+
+ENTRY_NAMES: dict[str, bool] = {
+    'p_max': True,
+    '_x1': True,
+    'Inf': True,
+    'Sum': True,
+    'COUNT': True,
+    'and': False,
+    'And': False,
+    'inf': False,
+    '1x': False,
+} | dict.fromkeys(sorted(OPERATOR_NAMES), False)
+
+
+@pytest.mark.parametrize(('text', 'expected'), ENTRY_NAMES.items(), ids=list(ENTRY_NAMES))
+def test_is_name_agrees_with_to_spec_on_an_entry_name(text, expected):
+    """`is_name('count')` was True, yet `to_spec` refuses a dimension named `count`, which is an operator (#1084).
+
+    `count` and `position` are operators but not in `BUILTIN_NAMES`, so a tool
+    that checked `BUILTIN_NAMES` beside `is_name` still named an entry that
+    could not load.
+    """
+    assert is_name(text) is expected
+    assert _loads_as_a_dimension(text) is expected, f'{text!r}: is_name and to_spec part'
 
 
 @pytest.mark.parametrize(
