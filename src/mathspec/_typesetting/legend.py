@@ -149,7 +149,7 @@ class Legend:
             self._item(
                 self.symbols.set[d],
                 f'index {fmt.math(self.symbols.index[d])} {fmt.dash} {fmt.mono(d)}{self._alias_of(d)}'
-                f'{self._coords(d, noticed)}',
+                f'{" (declared by another file)" if d in program.given.dimensions else ""}{self._coords(d, noticed)}',
                 entry.description,
             )
             for d, entry in program.dimensions.items()
@@ -289,7 +289,7 @@ class Legend:
         return '' if alias is None else f', an alias of {self.format.mono(alias)}'
 
     def _coords(self, dim: str, noticed: Noticed) -> str:
-        """The dimension's carried structure: the labels its ``one_of`` allows, the product of its members, each relation with a column over it, as the map or relation it is, and each map that may leave a key out.
+        """The dimension's carried structure: the labels its ``one_of`` allows, the product of its members, each relation with a column over it, as the map or relation it is, each map that may leave a key out, and each relation another file declares.
 
         The dtype is named only where an equation compared the index against a
         number, the one place "position 3" and "the coordinate 3" are both
@@ -313,6 +313,11 @@ class Legend:
                 f', {self.format.mono(c)} is {self.format.mono("absent")} {_NO_ROW}'
                 for c, lk in carried.items()
                 if lk.missing == 'absent'
+            )
+            clauses.extend(
+                f', {self.format.mono(c)} is declared by another file'
+                for c in carried
+                if c in self.program.given.relations
             )
         return ''.join(clauses)
 

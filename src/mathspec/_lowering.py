@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 from mathspec._dimensions import check_spec
 from mathspec._divisors import zero_divisor_refusals
 from mathspec._expansion import parse_template
+from mathspec._frozen import Frozen
 from mathspec._grammar import columns_of
 from mathspec._piecewise import (
     assumptions_of,
@@ -39,7 +40,7 @@ from mathspec._resolution import (
     resolve_expression_text,
     self_existence,
 )
-from mathspec._validation import emitted_name_errors, reference_errors
+from mathspec._validation import emitted_name_errors, given_axis_collisions, reference_errors
 from mathspec.errors import SchemaError, did_you_mean, prefixed
 from mathspec.program import (
     Assumption,
@@ -64,7 +65,7 @@ from mathspec.program import (
     variables_of,
     walk,
 )
-from mathspec.spec import MissingBySpec, labels_of
+from mathspec.spec import MissingBySpec, RelationSpec, labels_of
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -111,7 +112,8 @@ def lower(spec: Spec) -> Program:
             nothing else is wrong; else the first rule an entry breaks, once
             every name resolves.
     """
-    errors = reference_errors(spec)
+    given = spec.given
+    errors = [*given_axis_collisions(spec), *reference_errors(spec := with_given_axes(spec))]
     if errors:
         raise SchemaError('\n'.join(errors))
 
@@ -236,18 +238,20 @@ def lower(spec: Spec) -> Program:
         variables=variables,
         constraints=constraints,
         objective=objective,
-        dimensions={
-            name: Dimension(
-                dtype=(labels := labels_of(spec, name)).dtype,
-                one_of=labels.one_of,
-                ordered=labels.ordered,
-                alias=ddef.alias,
-                over=ddef.members,
-                missing=ddef.missing,
-                description=ddef.description,
-            )
-            for name, ddef in spec.dimensions.items()
-        },
+        dimensions=(
+            dimensions := {
+                name: Dimension(
+                    dtype=(labels := labels_of(spec, name)).dtype,
+                    one_of=labels.one_of,
+                    ordered=labels.ordered,
+                    alias=ddef.alias,
+                    over=ddef.members,
+                    missing=ddef.missing,
+                    description=ddef.description,
+                )
+                for name, ddef in spec.dimensions.items()
+            }
+        ),
         relations=ns.relations,
         sos={
             name: Sos(sdef.variable, sdef.along, sos_type=sdef.type, description=sdef.description)
@@ -267,6 +271,8 @@ def lower(spec: Spec) -> Program:
         },
         conditions=conditions,
         given=GivenTargets(
+            dimensions={name: dimensions[name] for name in given.dimensions},
+            relations={name: ns.relations[name] for name in given.relations},
             parameters={
                 name: GivenParameter(g.dims, g.dtype, g.description) for name, g in spec.given.parameters.items()
             },
@@ -281,6 +287,31 @@ def lower(spec: Spec) -> Program:
         raise SchemaError('\n'.join(errors))
     check_spec(spec, program, declared)
     return program
+
+
+def with_given_axes(spec: Spec) -> Spec:
+    """*spec* with each dimension and relation it reads under ``given:`` declared as it reads it.
+
+    What the file writes of one is all it knows of it alone, and every rule
+    reads a dimension or a relation the same way wherever it is declared. A
+    given relation states no ``missing:``, so it is declared ``absent``, which
+    does not claim a row for every key. The copy is not validated again, so it skips the
+    collision a given name and a declared one of the same name would make;
+    [`given_axis_collisions`][] reads that off the file itself.
+    """
+    if not (spec.given.dimensions or spec.given.relations):
+        return spec
+    read = {
+        name: RelationSpec(key=g.key, values=g.values, missing='absent', description=g.description)
+        for name, g in spec.given.relations.items()
+    }
+    return spec.model_copy(
+        update={
+            'dimensions': Frozen(dict(sorted({**spec.given.dimensions, **spec.dimensions}.items()))),
+            'relations': Frozen(dict(sorted({**read, **spec.relations}.items()))),
+            'given': spec.given.model_copy(update={'dimensions': Frozen({}), 'relations': Frozen({})}),
+        }
+    )
 
 
 def _terms(entries: Iterable[str], spec: Spec, ns: Namespace, errors: list[str]) -> list[ExpressionReference]:

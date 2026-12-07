@@ -842,6 +842,12 @@ class GivenTargets:
     is frozen at construction, like every group of [`Program`][].
     """
 
+    dimensions: Mapping[str, Dimension] = Frozen({})
+    """The dimensions another file declares, by name, as this file reads them. Each is under ``Program.dimensions`` too,
+    so every frame over one resolves.
+    """
+    relations: Mapping[str, Relation] = Frozen({})
+    """The relations another file declares, by name, as this file reads them. Each is under ``Program.relations`` too."""
     parameters: Mapping[str, GivenParameter] = Frozen({})
     """The parameters another file declares, by name, with the dtype that a comparison in a condition tests."""
     variables: Mapping[str, Given] = Frozen({})
@@ -861,7 +867,7 @@ class GivenTargets:
 
     def __bool__(self) -> bool:
         """Whether the program reads anything it does not build."""
-        return bool(self.parameters or self.variables or self.constraints or self.expressions or self.conditions)
+        return any(getattr(self, f.name) for f in fields(self))
 
 
 @dataclass(frozen=True)

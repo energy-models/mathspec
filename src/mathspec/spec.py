@@ -74,6 +74,7 @@ __all__ = [
     'GivenConstraintSpec',
     'GivenExpressionSpec',
     'GivenParameterSpec',
+    'GivenRelationSpec',
     'GivenSpec',
     'GivenVariableSpec',
     'MacroSpec',
@@ -738,6 +739,22 @@ class _GivenEntrySpec(_StrictSpec):
     """
 
 
+class GivenRelationSpec(_GivenEntrySpec):
+    """A relation this file reads and another file declares.
+
+    It says the columns of a [`RelationSpec`][], which are what this file
+    reads. What a missing row means is the declaring file's ``missing:``, so
+    alone the file reads the relation as ``missing: absent``, which does not
+    claim a row for every key.
+    """
+
+    _label: ClassVar[str] = 'a given relation entry'
+
+    key: str | Dims | ByName[str]
+    values: str | Dims | ByName[str] | None = None
+    description: str | None = None
+
+
 class GivenParameterSpec(_GivenEntrySpec):
     """Data this file reads and another file declares.
 
@@ -817,10 +834,18 @@ class GivenConditionSpec(_GivenEntrySpec):
 
 
 class GivenSpec(_StrictSpec):
-    """What this file reads and does not build, by kind. Closed at the five kinds."""
+    """What this file reads and does not build, by kind. Closed at the seven kinds."""
 
     _label: ClassVar[str] = "the 'given:' section"
 
+    dimensions: ByName[DimensionSpec] = Frozen({})
+    """The dimensions another file declares ([`DimensionSpec`][]), each with the fields this file reads of it. Alone,
+    the file is checked with each field it leaves out at its default, so it writes ``dtype: int`` to compare by size.
+    [`merge`][mathspec.merge] holds every field written to the declaring file's and compares no other. A ``one_of`` left
+    out leaves a label this file compares unchecked until then.
+    """
+    relations: ByName[GivenRelationSpec] = Frozen({})
+    """The relations another file declares ([`GivenRelationSpec`][]), with the columns this file reads."""
     parameters: ByName[GivenParameterSpec] = Frozen({})
     """The parameters another file declares ([`GivenParameterSpec`][])."""
     variables: ByName[GivenVariableSpec] = Frozen({})
@@ -834,7 +859,7 @@ class GivenSpec(_StrictSpec):
 
     def __bool__(self) -> bool:
         """Whether the file reads anything it does not build."""
-        return bool(self.parameters or self.variables or self.constraints or self.expressions or self.conditions)
+        return any(group for _, group in self)
 
 
 class ConstraintSpec(_StrictSpec):

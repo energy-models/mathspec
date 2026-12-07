@@ -505,9 +505,76 @@
       "title": "GivenParameterSpec",
       "type": "object"
     },
+    "GivenRelationSpec": {
+      "additionalProperties": false,
+      "description": "A relation this file reads and another file declares.\n\nIt says the columns of a [`RelationSpec`][], which are what this file\nreads. What a missing row means is the declaring file's ``missing:``, so\nalone the file reads the relation as ``missing: absent``, which does not\nclaim a row for every key.",
+      "properties": {
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            }
+          ],
+          "title": "Key"
+        },
+        "values": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Values"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "title": "GivenRelationSpec",
+      "type": "object"
+    },
     "GivenSpec": {
       "additionalProperties": false,
-      "description": "What this file reads and does not build, by kind. Closed at the five kinds.",
+      "description": "What this file reads and does not build, by kind. Closed at the seven kinds.",
       "properties": {
         "conditions": {
           "additionalProperties": {
@@ -525,6 +592,14 @@
           "title": "Constraints",
           "type": "object"
         },
+        "dimensions": {
+          "additionalProperties": {
+            "$ref": "#/$defs/DimensionSpec"
+          },
+          "default": {},
+          "title": "Dimensions",
+          "type": "object"
+        },
         "expressions": {
           "additionalProperties": {
             "$ref": "#/$defs/GivenExpressionSpec"
@@ -539,6 +614,14 @@
           },
           "default": {},
           "title": "Parameters",
+          "type": "object"
+        },
+        "relations": {
+          "additionalProperties": {
+            "$ref": "#/$defs/GivenRelationSpec"
+          },
+          "default": {},
+          "title": "Relations",
           "type": "object"
         },
         "variables": {

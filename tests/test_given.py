@@ -50,13 +50,12 @@ SURFACE = {
 }
 
 
-def test_given_holds_five_kinds_and_refuses_a_sixth():
+def test_given_holds_seven_kinds_and_refuses_an_eighth():
     """The section is closed, so a kind nobody has admitted yet is the schema's own refusal."""
     with pytest.raises(LanguageError) as raised:
         to_spec({**SUPPLY, 'given': {'macros': {'twice': {'params': ['x'], 'template': '2 * x'}}}})
-    assert 'Valid keys: conditions, constraints, expressions, parameters, variables' in str(raised.value), (
-        'the refusal names what the section takes'
-    )
+    valid = 'Valid keys: conditions, constraints, dimensions, expressions, parameters, relations, variables'
+    assert valid in str(raised.value), 'the refusal names what the section takes'
 
 
 def test_a_fragment_that_says_what_it_reads_loads_on_its_own():
@@ -602,3 +601,126 @@ def test_the_composed_model_holds_a_definition_to_the_rules_of_where_it_is_read(
 def test_the_advice_names_a_given_expression():
     notes = {note.subject: note.text for note in advice(BALANCE) if note.kind == 'given'}
     assert 'injection' in notes and 'expression' in notes['injection']
+
+
+#: A file that reads the dimensions and the relation another file declares, and
+#: compares a label of one. It states what it reads of each and no more.
+STORES = {
+    'given': {
+        'dimensions': {'entity': {}, 'ctype': {}, 'snapshot': {'ordered': True}},
+        'relations': {'entity_ctype': {'key': 'entity', 'values': 'ctype'}},
+    },
+    'variables': {'energy': {'dims': ['snapshot', 'entity'], 'where': "entity_ctype == 'Store'"}},
+    'constraints': {
+        'steady': {
+            'dims': ['snapshot', 'entity'],
+            'where': "entity_ctype == 'Store'",
+            'expression': "energy == shift(energy, along=snapshot, offset=1, edge='wrap')",
+        }
+    },
+}
+
+#: The file that declares them whole, as a record's fragment does.
+RECORD = {
+    'dimensions': {
+        'entity': {},
+        'ctype': {'one_of': ['Generator', 'Store']},
+        'snapshot': {'dtype': 'int', 'ordered': True},
+    },
+    'relations': {'entity_ctype': {'key': 'entity', 'values': 'ctype', 'missing': 'absent'}},
+}
+
+
+def stores(**given: dict) -> dict:
+    """*STORES* with each given dimension or relation in *given* written over its own."""
+    dims = {k: v for k, v in given.items() if k in STORES['given']['dimensions']}
+    relations = {k: v for k, v in given.items() if k in STORES['given']['relations']}
+    return {
+        **STORES,
+        'given': {
+            'dimensions': {**STORES['given']['dimensions'], **dims},
+            'relations': {**STORES['given']['relations'], **relations},
+        },
+    }
+
+
+def test_a_file_reads_a_dimension_and_a_relation_it_does_not_declare():
+    program = to_spec(STORES).program
+    assert sorted(program.given.dimensions) == ['ctype', 'entity', 'snapshot'], 'each is read, not declared'
+    assert sorted(program.given.relations) == ['entity_ctype']
+    assert {'ctype', 'entity', 'snapshot'} <= set(program.dimensions), 'every frame over one resolves'
+
+
+@pytest.mark.parametrize('fmt', sorted(FORMATS))
+def test_a_file_reading_a_dimension_prints_in_every_format(fmt):
+    assert typeset(STORES, fmt), f'{fmt} rendered nothing'
+
+
+def test_a_given_dimension_and_relation_print_as_read_from_another_file():
+    """They print under Sets, where a reader looks up an index, so the row itself says another file declares them."""
+    sets = section(to_markdown(STORES), 'Sets')
+    assert sets.count('` (declared by another file)') == 3, 'each given dimension says so'
+    assert '`entity_ctype` is declared by another file' in sets, 'and so does the given relation'
+
+
+def test_a_given_dimension_states_what_its_reader_reads():
+    """A step reads the order of the labels, so the reader states it even where the declaring file does too."""
+    with pytest.raises(LanguageError, match='ordered'):
+        to_spec(stores(snapshot={}))
+
+
+def test_a_dimension_both_declared_and_given_is_refused():
+    both = {**STORES, 'dimensions': {'entity': {}}}
+    with pytest.raises(LanguageError, match=r"Given dimension 'entity' collides with the dimension"):
+        to_spec(both)
+
+
+def test_a_label_is_checked_against_the_labels_of_the_declaring_file_once_merged():
+    """A reader that lists no `one_of` has no labels to check alone, so the composed load checks them."""
+    typo = {**STORES, 'variables': {'energy': {**STORES['variables']['energy'], 'where': "entity_ctype == 'Stor'"}}}
+    assert to_spec(typo), 'alone, the file knows no label of ctype'
+    with pytest.raises(LanguageError, match=r"'Stor' is not a label of 'ctype'"):
+        merge([RECORD, typo])
+
+
+def test_merging_folds_a_given_dimension_and_relation_into_the_declaring_file():
+    spec = merge([RECORD, STORES])
+    assert not spec.given, 'the readings are spent once the declaring file is in the composition'
+    assert spec.dimensions['ctype'].one_of == ('Generator', 'Store'), "the declaring file's labels survive"
+    assert spec.relations['entity_ctype'].missing == 'absent', 'and so does what a missing row means'
+
+
+def test_a_reader_that_steps_along_a_dimension_makes_it_ordered():
+    """As between peers, order is a claim about the labels the declaring file gives, not about which labels there are."""
+    unordered = {**RECORD, 'dimensions': {**RECORD['dimensions'], 'snapshot': {'dtype': 'int'}}}
+    assert merge([unordered, STORES]).dimensions['snapshot'].ordered, 'the reader adds the order it steps along'
+
+
+def test_a_given_dimension_that_disagrees_with_the_declaring_file_is_refused():
+    with pytest.raises(LanguageError, match=r"Restate each field as '#1' declares them"):
+        merge([RECORD, stores(snapshot={'dtype': 'str', 'ordered': True})])
+
+
+def test_a_reader_leaves_what_a_missing_row_means_to_the_declaring_file():
+    """Read as a total map alone, the relation claimed a row for every key that the reader never wrote."""
+    assert to_spec(STORES).program.given.relations['entity_ctype'].missing == 'absent', 'alone, no row is claimed'
+    total = {**RECORD, 'relations': {'entity_ctype': {**RECORD['relations']['entity_ctype'], 'missing': 'refused'}}}
+    assert merge([total, STORES]).relations['entity_ctype'].missing == 'refused', "merged, the declarer's holds"
+    with pytest.raises(LanguageError, match=r"unknown key 'missing'"):
+        to_spec(stores(entity_ctype={'key': 'entity', 'values': 'ctype', 'missing': 'absent'}))
+
+
+def test_two_readers_of_a_dimension_are_told_to_write_the_same_fields():
+    """A dimension has no dims, so the advice to read it over the same dims named nothing to do."""
+    other = {'given': {'dimensions': {'ctype': {'dtype': 'int'}}}, 'variables': {'q': {'dims': ['ctype']}}}
+    with pytest.raises(LanguageError, match=r'Make the two identical, or leave the field out of both\.$'):
+        merge([STORES, other])
+
+
+def test_a_given_dimension_nothing_declares_stays_for_a_consumer_to_bind():
+    spec = merge([{'dimensions': {'entity': {}, 'snapshot': {'dtype': 'int', 'ordered': True}}}, STORES])
+    assert sorted(spec.given.dimensions) == ['ctype'], 'only what no fragment declares is left'
+    assert sorted(spec.given.relations) == ['entity_ctype']
+    notes = {note.subject: note.text for note in advice(spec) if note.kind == 'given'}
+    assert sorted(notes) == ['ctype', 'entity_ctype'], 'a consumer is told what it has to bind'
+    assert 'over the same dims' not in notes['ctype'], 'a dimension has no dims to match'

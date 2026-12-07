@@ -57,6 +57,8 @@ def _given(program: Program) -> list[Advice]:
     given = program.given
     written = {entry.adds_to for entry in program.expressions.values()}
     return [
+        *(Advice('given', name, _given_note('dimension', name)) for name in given.dimensions),
+        *(Advice('given', name, _given_note('relation', name)) for name in given.relations),
         *(Advice('given', name, _given_note('parameter', name)) for name in given.parameters),
         *(Advice('given', name, _given_note('variable', name)) for name in given.variables),
         *(
@@ -75,7 +77,8 @@ def _given(program: Program) -> list[Advice]:
 def _given_note(kind: str, name: str) -> str:
     return (
         f"{kind} '{name}' is read here and declared elsewhere: the model this one is layered onto provides it. "
-        f'A tool refuses the spec where that model does not, over the same dims. merge() replaces this '
+        f'A tool refuses the spec where that model does not'
+        f'{"" if kind in ("dimension", "relation") else ", over the same dims"}. merge() replaces this '
         f'entry with the one another file '
         f'declares{", or builds it from the terms other files add" if kind == "expression" else ""}.'
     )
