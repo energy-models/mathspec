@@ -656,6 +656,13 @@ def test_a_file_reading_a_dimension_prints_in_every_format(fmt):
     assert typeset(STORES, fmt), f'{fmt} rendered nothing'
 
 
+def test_a_given_dimension_and_relation_print_as_read_from_another_file():
+    """They print under Sets, where a reader looks up an index, so the row itself says another file declares them."""
+    sets = section(to_markdown(STORES), 'Sets')
+    assert sets.count('` (declared by another file)') == 3, 'each given dimension says so'
+    assert '`entity_ctype` is declared by another file' in sets, 'and so does the given relation'
+
+
 def test_a_given_dimension_states_what_its_reader_reads():
     """A step reads the order of the labels, so the reader states it even where the declaring file does too."""
     with pytest.raises(LanguageError, match='ordered'):

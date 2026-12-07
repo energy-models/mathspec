@@ -43,7 +43,8 @@ different message, with one rewrite:
 Given constraint 'c' is also declared under 'constraints:'. Delete one of the two.
 ```
 
-The typeset legend lists every given entry under _Given_.
+The typeset legend lists every given entry under _Given_, but a given dimension
+or relation, which it lists under _Sets_ as declared by another file.
 
 ### `given: dimensions` and `given: relations`
 
