@@ -25,18 +25,21 @@ from mathspec._composition import merge, override
 from mathspec._renaming import rename
 from mathspec._typesetting import (
     FormatName,
+    Symbols,
     SymbolTable,
     to_latex,
     to_markdown,
     to_typst,
     typeset,
     typeset_line,
+    typeset_symbols,
 )
 from mathspec._validation import to_spec
 
 __all__ = [
     'FormatName',
     'SymbolTable',
+    'Symbols',
     'advice',
     'errors',
     'merge',
@@ -50,6 +53,7 @@ __all__ = [
     'to_typst',
     'typeset',
     'typeset_line',
+    'typeset_symbols',
 ]
 
 import warnings as _warnings

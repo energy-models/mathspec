@@ -11,11 +11,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from mathspec._typesetting import SymbolTable, to_latex, to_markdown, to_typst, typeset
+from mathspec._typesetting import SymbolTable, to_latex, to_markdown, to_typst, typeset, typeset_symbols
 from mathspec._typesetting.format import number
 from mathspec._validation import to_spec
 from mathspec.errors import SchemaError
 from tests.fixtures import DISPATCH_MODEL, varied
+from tests.typesetting import golden
 from tests.typesetting.fixtures import EVERY_FORMAT, TYPST_SYMBOLS
 
 if TYPE_CHECKING:
@@ -307,3 +308,13 @@ def test_an_empty_override_is_used_not_fallen_through():
 
 def test_a_model_renders_identically_with_an_empty_table():
     assert to_latex(DISPATCH_MODEL) == to_latex(DISPATCH_MODEL, symbols=SymbolTable('latex'))
+
+
+@EVERY_FORMAT
+def test_typeset_symbols_returns_the_symbols_the_document_prints(name: FormatName, fmt: Format):
+    """A tool that lays out its own legend reads each symbol as `typeset` prints it, a relation's included."""
+    symbols = typeset_symbols(golden.MODEL, name)
+    printed = typeset(golden.MODEL, name)
+    returned = [*symbols.name.values(), *symbols.index.values(), *symbols.set.values(), *symbols.relation.values()]
+    assert symbols.relation, 'the golden spec declares relations, so the relation symbols are checked too'
+    assert [s for s in returned if s not in printed] == [], 'every returned symbol appears in the typeset document'
