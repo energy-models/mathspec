@@ -191,7 +191,13 @@ def merge(fragments: Sequence[Source], description: str | None = None) -> Spec:
             merged[section] = agreed
     asked = {name: spec.given.model_dump(exclude_unset=True) for name, spec in loaded.items()}
     readings = {
-        kind: _agreed(asked, kind, label, 'read it over the same dims', owner=GivenSpec)
+        kind: _agreed(
+            asked,
+            kind,
+            label,
+            'leave the field out of both' if kind in SHARED_SECTIONS else 'read it over the same dims',
+            owner=GivenSpec,
+        )
         for kind, label in GIVEN_KINDS.items()
     }
     for section in OWNED_SECTIONS:

@@ -74,6 +74,7 @@ __all__ = [
     'GivenConstraintSpec',
     'GivenExpressionSpec',
     'GivenParameterSpec',
+    'GivenRelationSpec',
     'GivenSpec',
     'GivenVariableSpec',
     'MacroSpec',
@@ -738,6 +739,22 @@ class _GivenEntrySpec(_StrictSpec):
     """
 
 
+class GivenRelationSpec(_GivenEntrySpec):
+    """A relation this file reads and another file declares.
+
+    It says the columns of a [`RelationSpec`][], which are what this file
+    reads. What a missing row means is the declaring file's ``missing:``, so
+    alone the file reads the relation as ``missing: absent``, which does not
+    claim a row for every key.
+    """
+
+    _label: ClassVar[str] = 'a given relation entry'
+
+    key: str | Dims | ByName[str]
+    values: str | Dims | ByName[str] | None = None
+    description: str | None = None
+
+
 class GivenParameterSpec(_GivenEntrySpec):
     """Data this file reads and another file declares.
 
@@ -822,12 +839,13 @@ class GivenSpec(_StrictSpec):
     _label: ClassVar[str] = "the 'given:' section"
 
     dimensions: ByName[DimensionSpec] = Frozen({})
-    """The dimensions another file declares ([`DimensionSpec`][]), each with the fields this file reads of it. A field
-    left out is no claim: the file loads alone with its default, and [`merge`][mathspec.merge] holds every field written
-    to the declaring file's. A ``one_of`` left out leaves a label this file compares unchecked until then.
+    """The dimensions another file declares ([`DimensionSpec`][]), each with the fields this file reads of it. Alone,
+    the file is checked with each field it leaves out at its default, so it writes ``dtype: int`` to compare by size.
+    [`merge`][mathspec.merge] holds every field written to the declaring file's and compares no other. A ``one_of`` left
+    out leaves a label this file compares unchecked until then.
     """
-    relations: ByName[RelationSpec] = Frozen({})
-    """The relations another file declares ([`RelationSpec`][]), with the columns this file reads, as the dimensions."""
+    relations: ByName[GivenRelationSpec] = Frozen({})
+    """The relations another file declares ([`GivenRelationSpec`][]), with the columns this file reads."""
     parameters: ByName[GivenParameterSpec] = Frozen({})
     """The parameters another file declares ([`GivenParameterSpec`][])."""
     variables: ByName[GivenVariableSpec] = Frozen({})

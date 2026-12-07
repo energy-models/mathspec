@@ -65,7 +65,7 @@ from mathspec.program import (
     variables_of,
     walk,
 )
-from mathspec.spec import MissingBySpec, labels_of
+from mathspec.spec import MissingBySpec, RelationSpec, labels_of
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -293,17 +293,22 @@ def with_given_axes(spec: Spec) -> Spec:
     """*spec* with each dimension and relation it reads under ``given:`` declared as it reads it.
 
     What the file writes of one is all it knows of it alone, and every rule
-    reads a dimension or a relation the same way wherever it is declared. The
-    copy is not validated again, so it skips the collision a given name and a
-    declared one of the same name would make; [`given_axis_collisions`][] reads
-    that off the file itself.
+    reads a dimension or a relation the same way wherever it is declared. A
+    given relation states no ``missing:``, so it is declared ``absent``, which
+    does not claim a row for every key. The copy is not validated again, so it skips the
+    collision a given name and a declared one of the same name would make;
+    [`given_axis_collisions`][] reads that off the file itself.
     """
     if not (spec.given.dimensions or spec.given.relations):
         return spec
+    read = {
+        name: RelationSpec(key=g.key, values=g.values, missing='absent', description=g.description)
+        for name, g in spec.given.relations.items()
+    }
     return spec.model_copy(
         update={
             'dimensions': Frozen(dict(sorted({**spec.given.dimensions, **spec.dimensions}.items()))),
-            'relations': Frozen(dict(sorted({**spec.given.relations, **spec.relations}.items()))),
+            'relations': Frozen(dict(sorted({**read, **spec.relations}.items()))),
             'given': spec.given.model_copy(update={'dimensions': Frozen({}), 'relations': Frozen({})}),
         }
     )

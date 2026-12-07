@@ -49,8 +49,10 @@ or relation, which it lists under _Sets_ as declared by another file.
 ### `given: dimensions` and `given: relations`
 
 A given dimension or relation is an axis that this file uses and another file
-declares. Its entry takes the keys of a [dimension](dimensions.md) or a
-[relation](relations.md), and writes only those this file reads.
+declares. A given dimension takes the keys of a [dimension](dimensions.md) and
+writes only those this file reads. A given relation takes `key:`, `values:` and
+`description:` of a [relation](relations.md). What a missing row means is the
+declaring file's `missing:`.
 
 ```yaml
 given:
@@ -71,7 +73,10 @@ constraints:
     expression: energy == shift(energy, along=snapshot, offset=1, edge='wrap')
 ```
 
-The file loads on its own and reads a key it leaves out at its default.
+The file loads on its own. Alone, mathspec checks it with each key of a given
+dimension that it leaves out at its default, such as `dtype: str`, so a file
+that compares `snapshot < 3` writes `dtype: int`. Alone, it reads a given
+relation as `missing: absent`, which does not claim a row for every key.
 `steady` steps along `snapshot`, so the file writes `ordered: true`. It lists
 no `one_of` for `ctype`, so mathspec checks the label `'Store'` only when
 `merge` composes the file with the one that declares `ctype`. `merge` refuses a

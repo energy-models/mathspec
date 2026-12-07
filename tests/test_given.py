@@ -696,18 +696,25 @@ def test_a_reader_that_steps_along_a_dimension_makes_it_ordered():
     assert merge([unordered, STORES]).dimensions['snapshot'].ordered, 'the reader adds the order it steps along'
 
 
-@pytest.mark.parametrize(
-    'misread',
-    [
-        pytest.param(stores(snapshot={'dtype': 'str', 'ordered': True}), id='another-dtype'),
-        pytest.param(
-            stores(entity_ctype={'key': 'entity', 'values': 'ctype', 'missing': 'refused'}), id='another-missing'
-        ),
-    ],
-)
-def test_a_given_dimension_or_relation_that_disagrees_with_the_declaring_file_is_refused(misread):
+def test_a_given_dimension_that_disagrees_with_the_declaring_file_is_refused():
     with pytest.raises(LanguageError, match=r"Restate each field as '#1' declares them"):
-        merge([RECORD, misread])
+        merge([RECORD, stores(snapshot={'dtype': 'str', 'ordered': True})])
+
+
+def test_a_reader_leaves_what_a_missing_row_means_to_the_declaring_file():
+    """Read as a total map alone, the relation claimed a row for every key that the reader never wrote."""
+    assert to_spec(STORES).program.given.relations['entity_ctype'].missing == 'absent', 'alone, no row is claimed'
+    total = {**RECORD, 'relations': {'entity_ctype': {**RECORD['relations']['entity_ctype'], 'missing': 'refused'}}}
+    assert merge([total, STORES]).relations['entity_ctype'].missing == 'refused', "merged, the declarer's holds"
+    with pytest.raises(LanguageError, match=r"unknown key 'missing'"):
+        to_spec(stores(entity_ctype={'key': 'entity', 'values': 'ctype', 'missing': 'absent'}))
+
+
+def test_two_readers_of_a_dimension_are_told_to_write_the_same_fields():
+    """A dimension has no dims, so the advice to read it over the same dims named nothing to do."""
+    other = {'given': {'dimensions': {'ctype': {'dtype': 'int'}}}, 'variables': {'q': {'dims': ['ctype']}}}
+    with pytest.raises(LanguageError, match=r'Make the two identical, or leave the field out of both\.$'):
+        merge([STORES, other])
 
 
 def test_a_given_dimension_nothing_declares_stays_for_a_consumer_to_bind():
