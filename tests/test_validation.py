@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 import pytest
 from pydantic import ValidationError
 
+from mathspec._exclusivity import CELL_BUDGET
 from mathspec._resolution import Namespace
 from mathspec._typesetting import FORMATS, to_markdown, typeset, typeset_line
 from mathspec._validation import to_spec
@@ -3629,6 +3630,73 @@ def test_cases_apart_under_every_reading_of_a_missing_row_load(missing):
     reading lets both claim.
     """
     _spec(**_LABELS, **_NOT_ABOVE_NOR_BELOW, **{'parameters.c.missing': missing})
+
+
+_UP = {
+    'dimensions': {'kind': {'one_of': ['x', 'y']}, 'tech': {}},
+    'relations': {'kind_of': {'key': 'tech', 'values': 'kind'}, 'up': {'key': 'tech', 'values': {'parent': 'tech'}}},
+    'variables': {'p': {'dims': ['tech']}},
+    'constraints': {'c': {'dims': ['tech'], 'expression': 'p >= e'}},
+}
+
+
+@pytest.mark.parametrize(
+    ('otherwise', 'here', 'there'),
+    [
+        pytest.param(1, 'not cap and cap == 0', 'not cap and cap == 1', id='two-values'),
+        pytest.param(
+            'absent',
+            'not cap and not cap == 0 and not cap > 0 and not cap < 0',
+            'not cap and cap == 0',
+            id='absent-and-a-value',
+        ),
+    ],
+)
+def test_cases_that_a_reading_at_another_coordinate_lets_both_claim_are_refused(otherwise, here, there):
+    """`at(..., by=up[parent])` reads `cap` at the parent, whose label may give another reading than this row's.
+
+    The case check chose one reading per parameter for every read of it, so it never read this row under the reading
+    of one label and its parent under that of the other, and both cases loaded though both claim such a `tech`.
+    """
+    cases = {'a': {'when': here, 'expression': 1}, 'b': {'when': f'at({there}, by=up[parent])', 'expression': 2}}
+    message = _refusal(
+        _UP,
+        **{
+            'parameters.cap': {
+                'dims': ['tech'],
+                'missing': {'by': 'kind_of[kind]', 'fill': {'x': 0}, 'otherwise': otherwise},
+            },
+            'expressions.e': {'dims': ['tech'], 'cases': cases, 'otherwise': 0},
+        },
+    )
+    assert "cases 'a' and 'b' both claim the value where" in message
+
+
+def test_cases_with_more_regions_than_the_budget_under_every_reading_are_refused():
+    """Each combination of readings repeats every region, so the budget counts both.
+
+    The budget counted the regions once, and the check then ran through them once per combination of readings, so
+    this pair loaded after 43200 regions, and three parameters with 30 labels each ran for minutes.
+    """
+    fill = {label: float(i) for i, label in enumerate(['l0', 'l1', 'l2', 'l3'])}
+    names = ['p1', 'p2', 'p3']
+    cases = {
+        'a': {'when': ' and '.join(f'{n} > 0.5 and {n} < 1.5' for n in names), 'expression': 1},
+        'b': {'when': ' and '.join(f'{n} > 2.5 and {n} < 3.5' for n in names), 'expression': 2},
+    }
+    missing = {'by': 'kind_of[kind]', 'fill': fill, 'otherwise': 99}
+    message = _refusal(
+        _UP,
+        **{
+            'dimensions.kind.one_of': list(fill),
+            'parameters': {n: {'dims': ['tech'], 'missing': missing if n != 'p3' else 0} for n in names},
+            'expressions.e': {'dims': ['tech'], 'cases': cases, 'otherwise': 0},
+        },
+    )
+    assert (
+        f'43200 regions (1728 for each of 25 combinations of readings of a missing row) to check exceeds the budget '
+        f'of {CELL_BUDGET}'
+    ) in message
 
 
 def test_cases_that_an_absent_reading_lets_both_claim_are_refused():

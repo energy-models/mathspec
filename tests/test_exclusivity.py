@@ -437,10 +437,10 @@ class TestSoundness:
                 continue
             proved += 1
             for choice in itertools.product(*defaults.values()):
-                reading = dict(zip(defaults, choice, strict=True))
+                reading = {subjects[name]: r for name, r in zip(defaults, choice, strict=True)}
                 cells = _Grid.of([Mask(first), Mask(second)], dtypes, reading)
                 for point in grid:
-                    if any(point[subjects[name]] is Special.NULL for name, r in reading.items() if r == 'refused'):
+                    if any(point[subject] is Special.NULL for subject, r in reading.items() if r == 'refused'):
                         continue
                     both = _evaluate(first, point, cells) and _evaluate(second, point, cells)
                     assert not both, f'both cases claim {point} under {reading} — the cells hid a witness'
