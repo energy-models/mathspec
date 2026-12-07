@@ -13,7 +13,7 @@ import pytest
 
 from mathspec._typesetting import FORMATS, SymbolTable, to_latex, to_markdown, typeset, typeset_line
 from mathspec._typesetting.format import OPERATOR_NAMES
-from mathspec._typesetting.symbols import _derive_name_symbol, chosen_expressions, symbols_for
+from mathspec._typesetting.symbols import _derive_name_symbol, chosen_expressions, resolve
 from mathspec._validation import to_spec
 from mathspec.errors import LanguageError
 from tests.fixtures import DISPATCH_MODEL, EXAMPLES, OPERATOR_PROBES, SPECS, entries_reversed, sets_reversed, varied
@@ -561,7 +561,7 @@ def test_nothing_the_model_is_given_prints_italic():
         f'solution — upright is what the model is given, italic what it computes'
     )
 
-    symbols = symbols_for(spec.program, LATEX, SymbolTable('latex'))
+    symbols = resolve(spec.program, LATEX, SymbolTable('latex'))
     given = {name: symbols.name[name] for name in spec.parameters}
     assert all(symbol.startswith(r'\mathrm{') for symbol in given.values()), (
         f'derived upright for every parameter, but got {sorted(s for s in given.values() if "mathrm" not in s)}'

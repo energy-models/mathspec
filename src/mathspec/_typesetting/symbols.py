@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from mathspec._typesetting.format import Format, Notation
     from mathspec.program import Program
 
-__all__ = ['SymbolTable', 'Symbols', 'symbols_for']
+__all__ = ['SymbolTable', 'Symbols', 'resolve']
 
 _INDEX_ALIASES = {'snapshot': 't', 'snapshots': 't', 'time': 't', 'timestep': 't', 'timesteps': 't'}
 
@@ -90,7 +90,7 @@ def chosen_expressions(program: Program) -> frozenset[str]:
 class Symbols:
     r"""How every declared name prints: overrides first, derivation for the rest.
 
-    Built by [`symbols_for`][]. Name symbols settle *before* dimension
+    Built by [`typeset_symbols`][mathspec.typeset_symbols]. Name symbols settle *before* dimension
     indices, so an index is kept off a single letter a variable owns — a
     dimension ``plant`` beside a variable ``p`` would otherwise render
     ``p_{t,p}``. A parameter is upright, so ``\mathrm{p}`` beside an index
@@ -106,15 +106,18 @@ class Symbols:
             upright unless a table overrides it.
         index: Each dimension's index letter.
         set: Each dimension's set symbol.
+        relation: Each relation's symbol, upright, being read off the data. A relation that a dimension's
+            members or alias implies prints as that dimension, so it has no entry.
     """
 
     name: Mapping[str, str]
     constraint: Mapping[str, str]
     index: Mapping[str, str]
     set: Mapping[str, str]
+    relation: Mapping[str, str]
 
 
-def symbols_for(program: Program, fmt: Format, table: SymbolTable) -> Symbols:
+def resolve(program: Program, fmt: Format, table: SymbolTable) -> Symbols:
     """The [`Symbols`][] *program* prints with in *fmt*, *table* overriding the derivation.
 
     Raises:
@@ -172,7 +175,8 @@ def symbols_for(program: Program, fmt: Format, table: SymbolTable) -> Symbols:
         target = aliases[dim]
         index[dim] = table.indices.get(dim, index[target] + primes)
         sets[dim] = table.sets.get(dim, sets[target])
-    return Symbols(name, constraint, index, sets)
+    relation = {n: fmt.upright(n) for n in program.relations if n not in program.dimensions}
+    return Symbols(name, constraint, index, sets, relation)
 
 
 def _primed(aliases: dict[str, str]) -> dict[str, str]:

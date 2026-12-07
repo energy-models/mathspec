@@ -22,6 +22,8 @@ the classes, constants and errors are in three modules:
 `SymbolTable` as the `symbols` argument of a function that prints math
 ([a typesetting function](typeset.md)). You pass a `FormatName`, such as
 `'latex'`, as the `fmt` argument of `typeset` or `typeset_line`.
+`typeset_symbols` returns the `Symbols` those functions print with, for a legend
+you lay out yourself.
 
 A module whose name starts with an underscore is private
 ([what counts as public API](../about/what-counts-as-public-api.md)).
@@ -108,6 +110,12 @@ lists the steps.
       show_root_toc_entry: true
       heading_level: 3
 
+::: mathspec.typeset_symbols
+    options:
+      show_root_heading: true
+      show_root_toc_entry: true
+      heading_level: 3
+
 ::: mathspec.FormatName
     options:
       show_root_heading: true
@@ -115,6 +123,12 @@ lists the steps.
       heading_level: 3
 
 ::: mathspec.SymbolTable
+    options:
+      show_root_heading: true
+      show_root_toc_entry: true
+      heading_level: 3
+
+::: mathspec.Symbols
     options:
       show_root_heading: true
       show_root_toc_entry: true

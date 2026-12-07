@@ -10,7 +10,8 @@ The typesetting functions `to_latex`, `to_typst` and `to_markdown`
 ([a spec](glossary.md#spec)) as equations. They print LaTeX, Markdown, or a
 typesetting language without TeX (Typst). They read the file alone, so
 they need no data and no solver. This page describes the document they print,
-what each format adds to it, and the line they print for one entry.
+what each format adds to it, the line they print for one entry, and the
+symbols they print with.
 
 Here `spec.yaml` declares the variable `dispatch` over `snapshot` and
 `generator`, the named piece of math
@@ -303,6 +304,28 @@ the legend:
 ```text
 'Bus_injection' is a given expression, which prints no line of its own. Call typeset() for the whole spec, and find it in the legend under 'Given'.
 ```
+
+## `typeset_symbols`
+
+`typeset_symbols(spec, fmt, *, symbols=None)` returns the symbols that
+`typeset` prints for `spec` in `fmt`, as a
+[`Symbols`](api.md#mathspec.Symbols) object. A tool that lays out its own
+legend or table reads the symbols from it, not from the printed document.
+`spec`, `fmt` and `symbols` are as for `typeset`. Here `typeset_symbols`
+returns the symbols of `spec.yaml`:
+
+```python
+symbols = ms.typeset_symbols('spec.yaml', 'latex')
+symbols.name['dispatch']  # \mathit{dispatch}
+symbols.name['cost']  # \mathrm{cost}
+symbols.index['snapshot']  # t
+symbols.set['snapshot']  # \mathcal{T}
+```
+
+The variable `dispatch` is italic and the parameter `cost` is upright, as in
+the document. Each map of `Symbols` is keyed by the name in the file. `name`
+covers parameters, variables, named expressions and named conditions.
+`constraint`, `index`, `set` and `relation` cover the rest.
 
 !!! info "See also"
 
