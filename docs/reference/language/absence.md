@@ -173,7 +173,10 @@ missing `p_max[gas]` leaves the upper bound of `dispatch[gas]` open.
 
 A guard is a condition that is false at every missing row of a parameter, such
 as `c > 0`, `c != 0` or the bare name `c`. At load, mathspec refuses a divisor
-that a `missing: 0` parameter can make `0`, unless a guard covers the quotient.
+that a missing row can make `0`, unless a guard covers the quotient. A missing
+row is `0` under `missing: 0`, or under a `fill:` label or an `otherwise:` of
+`0` in a
+[reading per label](parameters-variables-constraints.md#a-reading-per-label).
 A guard covers the quotient when it is one of the conditions joined by `AND` in
 one of these places:
 

@@ -489,26 +489,41 @@ def _on_dtype(v: object, dtype: object) -> object:
     return float(v) if dtype == 'float' and isinstance(v, int) and not isinstance(v, bool) else v
 
 
-def _misfit(v: ParameterReading, dtype: ParameterDtype) -> str | None:
-    """Why *v* cannot fill a row of a *dtype* column, or ``None`` where it can: a label has no value to fill."""
+def _misfit(v: ParameterReading, dtype: ParameterDtype, key: str | None) -> str | None:
+    """Why *v* cannot fill a row of a *dtype* column, or ``None`` where it can: a label has no value to fill.
+
+    *key* is the ``fill:`` label or the ``otherwise:`` that sets *v* in a reading
+    per label, and ``None`` for a plain ``missing:``.
+    """
+    shown = f'missing: {_as_yaml(v)}' if key is None else f'missing: {_as_yaml(v)} under {key}'
     if dtype == 'str' and not isinstance(v, str):
-        return (
-            f'missing: {_as_yaml(v)} on a str parameter, which takes refused or absent. A label has no value to fill.'
-        )
+        return f'{shown} on a str parameter, which takes refused or absent. A label has no value to fill.'
     if isinstance(v, str):
         return None
     if dtype == 'bool' and not isinstance(v, bool):
-        return f'missing: {_as_yaml(v)} on a bool parameter, which takes true or false.'
+        return f'{shown} on a bool parameter, which takes true or false.'
     if dtype != 'bool' and isinstance(v, bool):
-        return f'missing: {_as_yaml(v)} on a {dtype} parameter, which takes a number. Write 1 or 0.'
+        return f'{shown} on a {dtype} parameter, which takes a number. Write 1 or 0.'
     if dtype == 'int' and isinstance(v, float):
-        return (
-            f'missing: {_as_yaml(v)} on an int parameter, which takes an integer. Write one, or declare dtype: float.'
-        )
+        return f'{shown} on an int parameter, which takes an integer. Write one, or declare dtype: float.'
     return None
 
 
+def _a_label_reading(v: object) -> object:
+    """``null`` at a label reads as ``refused`` or as ``otherwise:``, which a label left out takes, so it is refused."""
+    if v is None:
+        msg = (
+            'fill: null at a label says nothing. Write absent for a row that is not there, refused for a row the '
+            'data must have, or delete the label to take the reading of otherwise:.'
+        )
+        raise ValueError(msg)
+    return _a_reading(v)
+
+
 _Reading = Annotated[RelationMissing | bool | int | float, BeforeValidator(_a_reading), WithJsonSchema(_MISSING_SCHEMA)]
+_LabelReading = Annotated[
+    RelationMissing | bool | int | float, BeforeValidator(_a_label_reading), WithJsonSchema(_MISSING_SCHEMA)
+]
 
 
 class MissingBySpec(_StrictSpec):
@@ -534,7 +549,7 @@ class MissingBySpec(_StrictSpec):
     _label: ClassVar[str] = "a parameter's 'missing:'"
 
     by: str
-    fill: ByName[_Reading]
+    fill: ByName[_LabelReading]
     otherwise: _Reading = 'refused'
 
     @field_validator('fill', mode='before')
@@ -549,6 +564,15 @@ class MissingBySpec(_StrictSpec):
     def readings(self) -> tuple[ParameterReading, ...]:
         """Every reading a missing row may take, by label, ``otherwise`` last."""
         return (*self.fill.values(), self.otherwise)
+
+    @property
+    def keyed(self) -> list[tuple[str, ParameterReading]]:
+        """Each reading with the key that sets it, as the file spells it: ``fill: <label>`` by label, ``otherwise:`` last."""
+        return [*((f'fill: {label}', r) for label, r in self.fill.items()), ('otherwise:', self.otherwise)]
+
+    def keys_reading(self, reading: ParameterReading) -> list[str]:
+        """The keys that set *reading*. A flag and a number are two readings, though ``True == 1``."""
+        return [key for key, r in self.keyed if r == reading and isinstance(r, bool) == isinstance(reading, bool)]
 
 
 class ParameterSpec(_StrictSpec):
@@ -586,7 +610,8 @@ class ParameterSpec(_StrictSpec):
     @model_validator(mode='after')
     def _a_value_fits_the_dtype(self) -> ParameterSpec:
         """A value fills rows of the column, so it has the column's dtype, and a label has none."""
-        if msg := next(filter(None, (_misfit(v, self.dtype) for v in self.readings)), None):
+        keyed = self.missing.keyed if isinstance(self.missing, MissingBySpec) else [(None, self.missing)]
+        if msg := next(filter(None, (_misfit(v, self.dtype, key) for key, v in keyed)), None):
             raise ValueError(msg)
         return self
 

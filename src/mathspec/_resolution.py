@@ -46,7 +46,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from mathspec._syntax import ParsedNode
-    from mathspec.program import DeclaredDtype
+    from mathspec.program import DeclaredDtype, ParameterReading
     from mathspec.spec import ConditionSpec, ExpressionSpec, Spec
 
 
@@ -99,10 +99,8 @@ class Namespace:
         self.one_of: dict[str, tuple[str, ...]] = {
             d: one_of for d in spec.dimensions if (one_of := labels_of(spec, d).one_of) is not None
         }
-        self.defaults: dict[str, bool | float] = {
-            p: pd.missing
-            for p, pd in spec.parameters.items()
-            if isinstance(pd.missing, bool | int | float) and pd.where is None
+        self.defaults: dict[str, tuple[ParameterReading, ...]] = {
+            p: pd.readings for p, pd in spec.parameters.items() if not isinstance(pd.missing, str) and pd.where is None
         }
         self.relations: dict[str, Relation] = {
             **{n: Relation(lk.pairs, lk.key_roles, lk.missing, lk.description) for n, lk in spec.relations.items()},

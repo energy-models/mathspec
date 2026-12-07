@@ -409,17 +409,22 @@ every other entity.
 | `fill`      | a reading for each of one or more labels of that column                                 | required  |
 | `otherwise` | the reading at every other label, and at a key with no row in the relation              | `refused` |
 
-Each reading is one that a plain `missing:` takes. As in
-[`at(x, by=)`](relations.md#lookups), `by:` names the column, so the relation
-may hold other value columns. The column's dimension declares
+Each reading is one that a plain `missing:` takes. `by:` reads the relations
+that [`at(x, by=)`](relations.md#lookups) reads: one under `relations:`, or the
+relation that an [alias](dimensions.md#the-relation-of-the-alias) or a
+[dimension with members](dimensions.md#the-relation-of-the-dimension) implies.
+As in `at`, `by:` names the column, so the relation may hold other value
+columns. The column's dimension declares
 [`one_of`](dimensions.md#one_of), so mathspec checks each `fill:` label at load.
 In a flow mapping, quote it:
 `missing: { by: "component_of[component]", fill: { Load: -1 } }`.
 
 mathspec refuses at load a `by:` that names a relation and no column, a key
 column, more than one column, a column the relation does not have, or a column
-over a dimension with no `one_of`. It also refuses a `fill:` label that the
-`one_of` does not list. For `by: component_of`, it prints:
+over a dimension with no `one_of`. A dimension with members, or of a dtype
+other than `str`, takes no `one_of`, so `by:` names a column over a `str`
+dimension. mathspec also refuses a `fill:` label that the `one_of` does not
+list. For `by: component_of`, it prints:
 
 ```text
 Parameter 'sign': missing: by: component_of names the relation and none of its columns. Write by: component_of[<column>], with a value column of 'component_of': ['component'].

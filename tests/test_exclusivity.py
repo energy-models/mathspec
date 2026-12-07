@@ -393,11 +393,13 @@ class TestSoundness:
         'storage': [0, 1, 2],
     }
 
-    #: The value a missing row reads as, drawn per pair: `None` is a reading
-    #: with no value, and a value sits on a literal, between two, or past them.
+    #: The readings a missing row takes, up to two drawn per pair, as a
+    #: `missing: {by: ...}` reads one per label: a value sits on a literal,
+    #: between two, or past them, `absent` has no value, and under `refused`
+    #: the data has every row.
     READINGS: ClassVar[dict[str, list[Any]]] = {
-        'capacity': [None, 0.0, 7.0, 10.0, float('inf')],
-        'cyclic': [None, True, False],
+        'capacity': [0.0, 7.0, 10.0, float('inf'), 'absent', 'refused'],
+        'cyclic': [True, False, 'absent', 'refused'],
     }
 
     def _random_mask(self, rng: random.Random, atoms: list[Any], depth: int = 0) -> Any:
@@ -429,15 +431,19 @@ class TestSoundness:
         proved = 0
         for _ in range(2000):
             first, second = self._random_mask(rng, atoms), self._random_mask(rng, atoms)
-            drawn = {name: rng.choice(values) for name, values in self.READINGS.items()}
-            defaults = {name: value for name, value in drawn.items() if value is not None}
+            drawn = {name: tuple(rng.sample(values, rng.randint(0, 2))) for name, values in self.READINGS.items()}
+            defaults = {name: readings for name, readings in drawn.items() if readings}
             if list(overlapping({'a': first, 'b': second}, dtypes, defaults)):
                 continue
             proved += 1
-            cells = _Grid.of([Mask(first), Mask(second)], dtypes, defaults)
-            for point in grid:
-                both = _evaluate(first, point, cells) and _evaluate(second, point, cells)
-                assert not both, f'both cases claim {point} — the cells hid a witness'
+            for choice in itertools.product(*defaults.values()):
+                reading = dict(zip(defaults, choice, strict=True))
+                cells = _Grid.of([Mask(first), Mask(second)], dtypes, reading)
+                for point in grid:
+                    if any(point[subjects[name]] is Special.NULL for name, r in reading.items() if r == 'refused'):
+                        continue
+                    both = _evaluate(first, point, cells) and _evaluate(second, point, cells)
+                    assert not both, f'both cases claim {point} under {reading} — the cells hid a witness'
         assert proved > 150, f'only {proved} pairs proved apart; the fuzz is not exercising the check'
 
     RELATION_ATOMS: ClassVar[tuple[str, ...]] = (
@@ -479,7 +485,7 @@ class TestSoundness:
             if list(overlapping({'a': first, 'b': second}, namespace.dtypes, namespace.defaults)):
                 continue
             proved += 1
-            cells = _Grid.of([Mask(first), Mask(second)], namespace.dtypes, namespace.defaults)
+            cells = _Grid.of([Mask(first), Mask(second)], namespace.dtypes, {})
             for point in grid:
                 both = _evaluate(first, point, cells) and _evaluate(second, point, cells)
                 assert not both, f'both cases claim {point} — the cells hid a witness'

@@ -352,20 +352,37 @@ def test_a_name_that_is_also_a_column_of_a_relation_is_refused():
         rename(spec, {'bus0': 'price'})
 
 
-def test_a_missing_row_read_by_a_relation_column_follows_the_rename():
+@pytest.mark.parametrize(
+    ('dimensions', 'relations', 'parameter', 'names', 'by'),
+    [
+        pytest.param(
+            {'g': {}, 'h': {'one_of': ['north', 'south']}, 'north': {}},
+            {'lk': {'key': 'g', 'values': 'h'}},
+            {'dims': ['g'], 'missing': {'by': 'lk[h]', 'fill': {'north': 0}, 'otherwise': 'absent'}},
+            {'lk': 'zone_of', 'h': 'zone', 'north': 'n'},
+            'zone_of[zone]',
+            id='a-declared-relation',
+        ),
+        pytest.param(
+            {'g': {}, 'b': {'one_of': ['north', 'south']}, 'pair': {'over': ['g', 'b']}},
+            {},
+            {'dims': ['pair'], 'missing': {'by': 'pair[b]', 'fill': {'north': 0}, 'otherwise': 'absent'}},
+            {'pair': 'site', 'b': 'zone'},
+            'site[zone]',
+            id='a-relation-a-dimension-implies',
+        ),
+    ],
+)
+def test_a_missing_row_read_by_a_relation_column_follows_the_rename(dimensions, relations, parameter, names, by):
     """`by:` names a relation and its column, and `fill:` names labels of the data.
 
     The rename kept the whole `missing:`, since a reading may be a fixed word,
     so `by: lk[h]` named a relation the renamed spec no longer had.
     """
-    spec = {
-        'dimensions': {'g': {}, 'h': {'one_of': ['north', 'south']}, 'north': {}},
-        'relations': {'lk': {'key': 'g', 'values': 'h'}},
-        'parameters': {'c': {'dims': ['g'], 'missing': {'by': 'lk[h]', 'fill': {'north': 0}, 'otherwise': 'absent'}}},
-    }
-    renamed = rename(spec, {'lk': 'zone_of', 'h': 'zone', 'north': 'n'})
+    spec = {'dimensions': dimensions, 'relations': relations, 'parameters': {'c': parameter}}
+    renamed = rename(spec, names)
     assert renamed.to_dict()['parameters']['c']['missing'] == {
-        'by': 'zone_of[zone]',
+        'by': by,
         'fill': {'north': 0.0},
         'otherwise': 'absent',
     }, 'the relation and its column are renamed, and the label stays'

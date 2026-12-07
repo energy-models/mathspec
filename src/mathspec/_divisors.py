@@ -38,6 +38,7 @@ from mathspec.program import (
     WindowSum,
     children,
 )
+from mathspec.spec import MissingBySpec
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
@@ -64,12 +65,22 @@ def zero_divisor_refusals(
     return [f'{context}: the divisor {cause}' for cause in causes]
 
 
-def _missing_zero(name: str) -> str:
-    """Why a missing row of *name* makes the divisor 0, and the three rewrites that remove it."""
+def _missing_zero(name: str, declared: ParameterSpec) -> str:
+    """Why a missing row of *name* makes the divisor 0, and the three rewrites that remove it.
+
+    Under a reading per label, the 0 comes from the keys that read 0, so the rewrite changes those.
+    """
+    guard = f'or guard the quotient with a where such as "{name} > 0".'
+    if not isinstance(declared.missing, MissingBySpec):
+        return (
+            f"contains '{name}', which is declared missing: 0, so a missing row of '{name}' makes the divisor 0. "
+            f'Declare missing: refused, absent, or a value other than 0, {guard}'
+        )
+    keys = declared.missing.keys_reading(0)
+    which = 'the reading' if len(keys) == 1 else 'each reading'
     return (
-        f"contains '{name}', which is declared missing: 0, so a missing row of '{name}' makes the divisor 0. "
-        f'Declare missing: refused, absent, or a value other than 0, or guard the quotient '
-        f'with a where such as "{name} > 0".'
+        f"contains '{name}', whose missing: reads 0 under {' and '.join(keys)}, so a missing row of '{name}' there "
+        f'makes the divisor 0. Change {which} to refused, absent, or a value other than 0, {guard}'
     )
 
 
@@ -125,8 +136,9 @@ def _zero_in(e: Expression, parameters: Mapping[str, ParameterSpec], spared: fro
     match e:
         case ParameterReference(name=name):
             declared = parameters.get(name)
-            zero = declared is not None and 0 in declared.readings and name not in spared
-            return _missing_zero(name) if zero else None
+            if declared is None or 0 not in declared.readings or name in spared:
+                return None
+            return _missing_zero(name, declared)
         case Translate(along=along, fill=fill) if fill == 0:
             return _edge_zero(along)
         case Sum(operand=operand) | WindowSum(operand=operand) | Translate(operand=operand) | Join(operand=operand):

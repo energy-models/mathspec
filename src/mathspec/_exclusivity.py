@@ -49,7 +49,14 @@ from mathspec.program import (
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping
 
-    from mathspec.program import ComparisonOperator, Condition, DeclaredDtype, Expression, JoinColumns
+    from mathspec.program import (
+        ComparisonOperator,
+        Condition,
+        DeclaredDtype,
+        Expression,
+        JoinColumns,
+        ParameterReading,
+    )
 
 CELL_BUDGET = 8192
 
@@ -61,7 +68,7 @@ class Undecidable(Exception):  # noqa: N818
 def overlapping(
     cases: Mapping[str, Condition],
     dtypes: Mapping[str, DeclaredDtype],
-    defaults: Mapping[str, bool | float],
+    defaults: Mapping[str, tuple[ParameterReading, ...]],
 ) -> Iterator[str]:
     """One refusal per pair of cases that could both claim a coordinate.
 
@@ -70,8 +77,9 @@ def overlapping(
             entry's ``otherwise`` is not among them: it claims what the rest
             leave, so it overlaps nothing by construction.
         dtypes: The declared dtype of every name a mask compares against.
-        defaults: The value a missing row reads as, for every parameter whose
-            ``missing:`` names one.
+        defaults: The readings a missing row takes, for every parameter whose
+            ``missing:`` names a value or reads one per label. Two cases
+            overlap where they overlap under one of the readings.
 
     Yields:
         A sentence per pair, naming both cases and either a coordinate they
@@ -96,20 +104,23 @@ def _witness(
     first: Condition,
     second: Condition,
     dtypes: Mapping[str, DeclaredDtype],
-    defaults: Mapping[str, bool | float],
+    defaults: Mapping[str, tuple[ParameterReading, ...]],
 ) -> str | None:
-    """A coordinate both masks claim, rendered — ``None`` where no cell holds both."""
+    """A coordinate both masks claim under one choice of readings, rendered — ``None`` where no cell holds both."""
     masks = (Mask(first), Mask(second))
-    grid = _Grid.of(masks, dtypes, defaults)
+    grid = _Grid.of(masks, dtypes, {})
     if grid.size > CELL_BUDGET:
         msg = (
             f'{grid.size} regions to check exceeds the budget of {CELL_BUDGET}. '
             f'Split this into fewer, wider cases, or into named expressions of its own'
         )
         raise Undecidable(msg)
-    for cell in grid.cells():
-        if all(_evaluate(mask.root, cell, grid) for mask in masks):
-            return grid.witness(cell)
+    names = [n for n in dict.fromkeys(s.name for s in grid.domains if s.kind == 'param') if n in defaults]
+    for choice in itertools.product(*(dict.fromkeys(defaults[n]) for n in names)):
+        read = replace(grid, defaults=dict(zip(names, choice, strict=True)))
+        for cell in read.cells():
+            if all(_evaluate(mask.root, cell, read) for mask in masks):
+                return read.witness(cell)
     return None
 
 
@@ -202,11 +213,11 @@ class _Grid:
 
     domains: dict[Subject, list[Cell]]
     subjects: dict[tuple[tuple[Lookup, ...], int], Subject]
-    defaults: Mapping[str, bool | float]
+    defaults: Mapping[str, ParameterReading]
 
     @classmethod
     def of(
-        cls, masks: Iterable[Mask], dtypes: Mapping[str, DeclaredDtype], defaults: Mapping[str, bool | float]
+        cls, masks: Iterable[Mask], dtypes: Mapping[str, DeclaredDtype], defaults: Mapping[str, ParameterReading]
     ) -> _Grid:
         values: dict[Subject, set[_Literal]] = {}
         subjects: dict[tuple[tuple[Lookup, ...], int], Subject] = {}
@@ -224,8 +235,14 @@ class _Grid:
         return math.prod(len(cells) for cells in self.domains.values())
 
     def cells(self) -> Iterator[dict[Subject, Cell]]:
+        """Every cell, except one where a parameter has no row and ``refused`` is the reading: the data has that row."""
         for combination in itertools.product(*self.domains.values()):
-            yield dict(zip(self.domains, combination, strict=True))
+            cell = dict(zip(self.domains, combination, strict=True))
+            if not any(
+                v is Special.NULL and s.kind == 'param' and self.defaults.get(s.name) == 'refused'
+                for s, v in cell.items()
+            ):
+                yield cell
 
     def witness(self, cell: dict[Subject, Cell]) -> str:
         """*cell* in words. A column names a value only where its row exists, and a value says the row exists."""
@@ -606,15 +623,16 @@ def _atom(node: TypedCondition, cell: dict[Subject, Cell], grid: _Grid, through:
 
 
 def _read(node: TypedCondition, value: Cell, grid: _Grid) -> Cell:
-    """What *node* reads in a cell where its parameter has no row: in a comparison, the value ``missing:`` names.
+    """What *node* reads in a cell where its parameter has no row: in a comparison, the value the reading names.
 
-    A bare name keeps the null. A numeric one asks whether the data has a row.
-    A ``bool`` one reads that value there, and the cell holding that value is
-    already in the grid, so the null cell adds no witness either way.
+    Under ``absent``, or with no reading, the row has no value. A bare name
+    keeps the null. A numeric one asks whether the data has a row. A ``bool``
+    one reads that value there, and the cell holding that value is already in
+    the grid, so the null cell adds no witness either way.
     """
     if value is Special.NULL and isinstance(node, ParameterComparison):
         default = grid.defaults.get(node.name)
-        if default is not None:
+        if default is not None and not isinstance(default, str):
             return default
     return value
 
