@@ -3640,62 +3640,140 @@ _UP = {
 }
 
 
-@pytest.mark.parametrize(
-    ('otherwise', 'here', 'there'),
-    [
-        pytest.param(1, 'not cap and cap == 0', 'not cap and cap == 1', id='two-values'),
-        pytest.param(
-            'absent',
-            'not cap and not cap == 0 and not cap > 0 and not cap < 0',
-            'not cap and cap == 0',
-            id='absent-and-a-value',
-        ),
-    ],
-)
-def test_cases_that_a_reading_at_another_coordinate_lets_both_claim_are_refused(otherwise, here, there):
-    """`at(..., by=up[parent])` reads `cap` at the parent, whose label may give another reading than this row's.
-
-    The case check chose one reading per parameter for every read of it, so it never read this row under the reading
-    of one label and its parent under that of the other, and both cases loaded though both claim such a `tech`.
-    """
-    cases = {'a': {'when': here, 'expression': 1}, 'b': {'when': f'at({there}, by=up[parent])', 'expression': 2}}
-    message = _refusal(
+def _up(fill: dict[str, Any], otherwise: Any, a: str, b: str) -> dict[str, Any]:
+    """`_UP` with `cap` read per label of `kind_of[kind]`, and cases `a` and `b` over `tech`."""
+    cases = {'a': {'when': a, 'expression': 1}, 'b': {'when': b, 'expression': 2}}
+    return varied(
         _UP,
         **{
             'parameters.cap': {
                 'dims': ['tech'],
-                'missing': {'by': 'kind_of[kind]', 'fill': {'x': 0}, 'otherwise': otherwise},
+                'missing': {'by': 'kind_of[kind]', 'fill': fill, 'otherwise': otherwise},
             },
             'expressions.e': {'dims': ['tech'], 'cases': cases, 'otherwise': 0},
         },
     )
-    assert "cases 'a' and 'b' both claim the value where" in message
 
 
-def test_cases_with_more_regions_than_the_budget_under_every_reading_are_refused():
-    """Each combination of readings repeats every region, so the budget counts both.
+@pytest.mark.parametrize(
+    ('fill', 'otherwise', 'a', 'b', 'witness'),
+    [
+        pytest.param(
+            {'x': 0},
+            1,
+            'not cap and cap == 0',
+            'at(not cap and cap == 1, by=up[parent])',
+            'cap has no row and reads 0, cap through up[parent] has no row and reads 1',
+            id='two-values',
+        ),
+        pytest.param(
+            {'x': 0},
+            'absent',
+            'not cap and not cap == 0 and not cap > 0 and not cap < 0',
+            'at(not cap and cap == 0, by=up[parent])',
+            'cap has no row, cap through up[parent] has no row and reads 0',
+            id='absent-and-a-value',
+        ),
+        pytest.param(
+            {'x': 'refused'},
+            'absent',
+            'not cap and not cap > 0 and not cap < 0',
+            'at(not cap and not cap > 0 and not cap < 0, by=up[parent])',
+            'cap has no row, cap through up[parent] has no row',
+            id='refused-and-absent',
+        ),
+        pytest.param(
+            {'x': 0},
+            1,
+            'at(not cap and cap == 0, by=up[parent])',
+            'at(at(not cap and cap == 1, by=up[parent]), by=up[parent])',
+            'cap through up[parent] has no row and reads 0, cap through up[parent] through up[parent] has no row and '
+            'reads 1',
+            id='a-parent-and-its-parent',
+        ),
+    ],
+)
+def test_cases_that_a_reading_at_another_coordinate_lets_both_claim_are_refused(fill, otherwise, a, b, witness):
+    """`at(..., by=up[parent])` reads `cap` at the parent, whose label may give another reading than this row's.
 
-    The budget counted the regions once, and the check then ran through them once per combination of readings, so
-    this pair loaded after 43200 regions, and three parameters with 30 labels each ran for minutes.
+    The case check chose one reading per parameter for every read of it, so it never read this row under the reading
+    of one label and its parent under that of the other, and both cases loaded though both claim such a `tech`. Its
+    witness named no reading.
     """
-    fill = {label: float(i) for i, label in enumerate(['l0', 'l1', 'l2', 'l3'])}
+    with pytest.raises(LanguageError) as caught:
+        to_spec(_up(fill, otherwise, a, b))
+    assert f"cases 'a' and 'b' both claim the value where {witness}." in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    ('a', 'b'),
+    [
+        pytest.param(
+            'at(not cap and cap == 0, by=up[parent])', 'at(not cap and cap == 1, by=up[parent])', id='one-parent'
+        ),
+        pytest.param(
+            'at(not cap, by=up[parent]) and at(cap == 0, by=up[parent])',
+            'at(not cap, by=up[parent]) and at(cap == 1, by=up[parent])',
+            id='one-parent-read-twice',
+        ),
+    ],
+)
+def test_cases_apart_at_one_other_coordinate_load(a, b):
+    """Two reads through the same rows reach one coordinate, which has one label and so one reading."""
+    to_spec(_up({'x': 0}, 1, a, b))
+
+
+def test_cases_apart_under_readings_of_several_parameters_load():
+    """A missing row of each parameter reads as each of its readings, which adds to the regions and does not multiply.
+
+    The budget counted every region once for each combination of the readings of `p_nom_max`, `p_nom_min` and
+    `cost`, 9216 in all, and refused the pair, which the readings cannot make overlap.
+    """
+    by = 'carrier_of[carrier]'
+    parameters = {
+        'p_nom_max': {'by': by, 'fill': {'solar': 100, 'wind': 200, 'gas': 'absent'}, 'otherwise': 0},
+        'p_nom_min': {'by': by, 'fill': {'solar': 0, 'wind': 0}, 'otherwise': 'absent'},
+        'cost': {'by': by, 'fill': {'solar': 0, 'wind': 0, 'gas': 50}},
+    }
+    cases = {
+        'a': {'when': 'p_nom_max > 0 and p_nom_max < 1000 and p_nom_min > 0 and cost < 10', 'expression': 1},
+        'b': {'when': 'p_nom_max > 0 and p_nom_min > 0 and p_nom_min < 5 and cost >= 10', 'expression': 2},
+    }
+    to_spec(
+        {
+            'dimensions': {'carrier': {'one_of': ['solar', 'wind', 'gas', 'hydro']}, 'gen': {}},
+            'relations': {'carrier_of': {'key': 'gen', 'values': 'carrier'}},
+            'parameters': {name: {'dims': ['gen'], 'missing': missing} for name, missing in parameters.items()},
+            'expressions': {'e': {'dims': ['gen'], 'cases': cases, 'otherwise': 0}},
+        }
+    )
+
+
+def test_cases_with_more_regions_than_the_budget_under_the_readings_are_refused():
+    """The readings of a missing row alone put the pair over the budget, so the message names the parameters.
+
+    The budget counted the regions once, and the check then ran through them once per combination of readings, so a
+    pair over the budget loaded after a long check, and three parameters with 30 labels each ran for minutes.
+    """
+    labels = [f'l{i}' for i in range(7)]
     names = ['p1', 'p2', 'p3']
     cases = {
-        'a': {'when': ' and '.join(f'{n} > 0.5 and {n} < 1.5' for n in names), 'expression': 1},
-        'b': {'when': ' and '.join(f'{n} > 2.5 and {n} < 3.5' for n in names), 'expression': 2},
+        'a': {'when': ' and '.join(f'{n} > 0.5 and {n} < 1.5 and {n} != 4.5' for n in names), 'expression': 1},
+        'b': {'when': ' and '.join(f'{n} > 2.5 and {n} < 3.5 and {n} != 5.5' for n in names), 'expression': 2},
     }
-    missing = {'by': 'kind_of[kind]', 'fill': fill, 'otherwise': 99}
+    missing = {'by': 'kind_of[kind]', 'fill': {label: i for i, label in enumerate(labels[:-1])}, 'otherwise': 6}
     message = _refusal(
         _UP,
         **{
-            'dimensions.kind.one_of': list(fill),
-            'parameters': {n: {'dims': ['tech'], 'missing': missing if n != 'p3' else 0} for n in names},
+            'dimensions.kind.one_of': labels,
+            'parameters': {n: {'dims': ['tech'], 'missing': missing} for n in names},
             'expressions.e': {'dims': ['tech'], 'cases': cases, 'otherwise': 0},
         },
     )
     assert (
-        f'43200 regions (1728 for each of 25 combinations of readings of a missing row) to check exceeds the budget '
-        f'of {CELL_BUDGET}'
+        f"10648 regions to check exceeds the budget of {CELL_BUDGET}, because a missing row of 'p1', 'p2' and 'p3' "
+        f'reads as one of several values. Give fewer distinct values under fill: and otherwise:, or split the cases '
+        f'by the label that sets the value.'
     ) in message
 
 
