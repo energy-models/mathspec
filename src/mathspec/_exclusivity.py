@@ -128,9 +128,10 @@ def _over_budget(grid: _Grid) -> str:
     plain = math.prod(len(cells) - readings.get(s, 1) + 1 for s, cells in grid.domains.items())
     if plain > CELL_BUDGET:
         return f'{head}. Split this into fewer, wider cases, or into named expressions of its own'
+    names = listed(sorted({s.name for s in readings}))
     return (
-        f'{head}, because a missing row of {listed(map(str, readings))} reads as one of several values. Give fewer '
-        f'distinct values under fill: and otherwise:, or split the cases by the label that sets the value'
+        f'{head}, because a missing row of {names} reads as one of several values. Give fewer distinct values under '
+        f'fill: and otherwise:, or split the cases by the label that sets the value'
     )
 
 
@@ -588,8 +589,7 @@ def _clause(subject: Subject, value: Cell) -> str:
     if value is Special.NULL:
         return f'{subject} has no value' if subject.kind == 'expression' else f'{subject} has no row'
     if isinstance(value, NoRow):
-        reading = value.reading
-        return f'{subject} has no row and reads {int(reading) if reading.is_integer() else reading}'
+        return f'{subject} has no row and reads {value.reading!r}'
     if subject.kind == 'relation' and subject.qualifier is None:
         return f'{subject} has a row'
     return f'{subject} is {_shown(subject, value)}'

@@ -3663,7 +3663,7 @@ def _up(fill: dict[str, Any], otherwise: Any, a: str, b: str) -> dict[str, Any]:
             1,
             'not cap and cap == 0',
             'at(not cap and cap == 1, by=up[parent])',
-            'cap has no row and reads 0, cap through up[parent] has no row and reads 1',
+            'cap has no row and reads 0.0, cap through up[parent] has no row and reads 1.0',
             id='two-values',
         ),
         pytest.param(
@@ -3671,7 +3671,7 @@ def _up(fill: dict[str, Any], otherwise: Any, a: str, b: str) -> dict[str, Any]:
             'absent',
             'not cap and not cap == 0 and not cap > 0 and not cap < 0',
             'at(not cap and cap == 0, by=up[parent])',
-            'cap has no row, cap through up[parent] has no row and reads 0',
+            'cap has no row, cap through up[parent] has no row and reads 0.0',
             id='absent-and-a-value',
         ),
         pytest.param(
@@ -3687,8 +3687,8 @@ def _up(fill: dict[str, Any], otherwise: Any, a: str, b: str) -> dict[str, Any]:
             1,
             'at(not cap and cap == 0, by=up[parent])',
             'at(at(not cap and cap == 1, by=up[parent]), by=up[parent])',
-            'cap through up[parent] has no row and reads 0, cap through up[parent] through up[parent] has no row and '
-            'reads 1',
+            'cap through up[parent] has no row and reads 0.0, cap through up[parent] through up[parent] has no row '
+            'and reads 1.0',
             id='a-parent-and-its-parent',
         ),
     ],
@@ -3749,6 +3749,40 @@ def test_cases_apart_under_readings_of_several_parameters_load():
     )
 
 
+def test_a_reading_on_a_literal_and_a_reading_past_it_are_told_apart():
+    """A reading equal to a literal compares unlike one past it, so the two readings need a cell each.
+
+    With 0 and 0.5 in one cell, the check read the row as 0 only, where `cap > 0` fails, and missed 0.5, where both
+    cases hold.
+    """
+    with pytest.raises(LanguageError) as caught:
+        to_spec(_up({'x': 0}, 0.5, 'not cap and cap > 0', 'not cap and cap < 1'))
+    assert "cases 'a' and 'b' both claim the value where cap has no row and reads 0.5." in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    ('fill', 'otherwise'),
+    [pytest.param({'x': 0}, 1, id='per-label'), pytest.param(None, 0, id='plain')],
+)
+def test_cases_over_the_budget_without_the_readings_get_the_plain_message(fill, otherwise):
+    """Where the pair is over the budget with one cell per missing row, the readings are not why, and go unnamed."""
+    names = ['q0', 'q1', 'q2', 'q3']
+    when = ' and '.join(f'{n} != {v}' for n in names for v in range(5))
+    cases = {
+        'a': {'when': f'{when} and cap > 0.5', 'expression': 1},
+        'b': {'when': f'{when} and cap < 0.5', 'expression': 2},
+    }
+    missing = otherwise if fill is None else {'by': 'kind_of[kind]', 'fill': fill, 'otherwise': otherwise}
+    message = _refusal(
+        _UP,
+        **{
+            'parameters': {**{n: {'dims': ['tech']} for n in names}, 'cap': {'dims': ['tech'], 'missing': missing}},
+            'expressions.e': {'dims': ['tech'], 'cases': cases, 'otherwise': 0},
+        },
+    )
+    assert f'exceeds the budget of {CELL_BUDGET}. Split this into fewer, wider cases' in message, 'the plain message'
+
+
 def test_cases_with_more_regions_than_the_budget_under_the_readings_are_refused():
     """The readings of a missing row alone put the pair over the budget, so the message names the parameters.
 
@@ -3775,6 +3809,20 @@ def test_cases_with_more_regions_than_the_budget_under_the_readings_are_refused(
         f'reads as one of several values. Give fewer distinct values under fill: and otherwise:, or split the cases '
         f'by the label that sets the value.'
     ) in message
+
+
+def test_a_budget_message_names_a_parameter_read_at_two_coordinates_once():
+    """The message named `cap` and `cap through up[parent]`, a parameter twice and in the form of a path."""
+    labels = [f'l{i}' for i in range(8)]
+    unequal = ' and '.join(f'cap != {i}.5' for i in range(7))
+    a = f'at({unequal}, by=up[parent]) and {unequal} and q > 0'
+    b = f'at({unequal} and cap > 100, by=up[parent]) and {unequal} and cap > 100 and q < 0'
+    spec = varied(
+        _up({label: i for i, label in enumerate(labels[:-1])}, 7, a, b),
+        **{'dimensions.kind.one_of': labels, 'parameters.q': {'dims': ['tech']}},
+    )
+    message = _refusal(spec)
+    assert "because a missing row of 'cap' reads as one of several values" in message
 
 
 def test_cases_that_an_absent_reading_lets_both_claim_are_refused():
