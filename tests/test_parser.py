@@ -99,16 +99,20 @@ def _loads_as_a_dimension(name: str) -> bool:
     return True
 
 
-@pytest.mark.parametrize(
-    ('text', 'expected'),
-    [
-        pytest.param(text, expected, id=text)
-        for text, expected in {
-            **dict.fromkeys(('p_max', '_x1', 'Inf', 'Sum', 'COUNT'), True),
-            **dict.fromkeys(('and', 'And', 'inf', '1x', *sorted(OPERATOR_NAMES)), False),
-        }.items()
-    ],
-)
+ENTRY_NAMES: dict[str, bool] = {
+    'p_max': True,
+    '_x1': True,
+    'Inf': True,
+    'Sum': True,
+    'COUNT': True,
+    'and': False,
+    'And': False,
+    'inf': False,
+    '1x': False,
+} | dict.fromkeys(sorted(OPERATOR_NAMES), False)
+
+
+@pytest.mark.parametrize(('text', 'expected'), ENTRY_NAMES.items(), ids=list(ENTRY_NAMES))
 def test_is_name_agrees_with_to_spec_on_an_entry_name(text, expected):
     """`is_name('count')` was True, yet `to_spec` refuses a dimension named `count`, which is an operator (#1084).
 
