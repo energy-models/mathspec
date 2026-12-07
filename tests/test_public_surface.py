@@ -33,16 +33,17 @@ SURFACE = frozenset(
         'to_spec', 'spec', 'program', 'errors',
         # the verdicts a consumer asks for rather than re-deriving
         'advice',
-        # typesetting, and the two inputs it takes
+        # typesetting, the two inputs it takes, and the symbols it prints with
         'typeset', 'typeset_line', 'to_latex', 'to_typst', 'to_markdown', 'FormatName', 'SymbolTable',
+        'typeset_symbols', 'Symbols',
         # the three file-level verbs: peers composed, patches laid over a base, and names changed
         'merge', 'override', 'rename',
     }
 )  # fmt: skip
 
-#: What the top level holds besides functions: the three modules, and the two
-#: things a consumer builds or names to pass to `typeset`.
-NOT_CALLED = frozenset({'spec', 'program', 'errors', 'FormatName', 'SymbolTable'})
+#: What the top level holds besides functions: the three modules, the two
+#: things a consumer builds or names to pass to `typeset`, and what `typeset_symbols` returns.
+NOT_CALLED = frozenset({'spec', 'program', 'errors', 'FormatName', 'SymbolTable', 'Symbols'})
 
 #: The names `mathspec.spec` exports without defining them.
 SPEC_REEXPORTS = frozenset({'BUILTIN_NAMES'})
