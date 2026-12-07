@@ -23,12 +23,20 @@ from typing import TYPE_CHECKING, Literal
 
 import mathspec._sos as sos
 from mathspec._expression_resolver import ExpressionResolver
-from mathspec._grammar import NAME, parse
+from mathspec._grammar import NAME, columns_of, parse
 from mathspec._resolution import mask_of, resolve_condition_text, resolve_expression_text
 from mathspec._syntax import ColumnsNode, FunctionCallNode, NameNode
 from mathspec.errors import DimensionError, SchemaError
 from mathspec.program import Gate, Join, Link, Piecewise, PiecewiseMethod, Variable, carries_variable
-from mathspec.spec import AssumptionSpec, Curvature, PiecewiseLinkSpec, PiecewiseSpec, Spec, VariableSpec
+from mathspec.spec import (
+    AssumptionSpec,
+    Curvature,
+    MissingBySpec,
+    PiecewiseLinkSpec,
+    PiecewiseSpec,
+    Spec,
+    VariableSpec,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping
@@ -536,22 +544,13 @@ def walked_columns(by: str, resolver: ExpressionResolver) -> ColumnsNode | None:
     ``relation[column, ...]`` is refused before the text is read, and the
     columns are then held to every rule ``at`` holds them to.
     """
-    if (columns := _columns_of(by)) is None:
+    if (columns := columns_of(by)) is None:
         resolver.errors.append(
             f'{resolver.context}: by: {by!r} is not a relation with its columns in brackets. Write '
             f'by: <relation>[<column>], as in at(..., by=).'
         )
         return None
     return resolver.columns_ref(columns, 'at', 'by')
-
-
-def _columns_of(text: str) -> ColumnsNode | None:
-    """``relation[column, ...]`` as the grammar reads it, or ``None`` where *text* is not that."""
-    try:
-        node = parse(text)
-    except SchemaError:
-        return None
-    return node if isinstance(node, ColumnsNode) else None
 
 
 def resolve_gate(
@@ -1037,12 +1036,25 @@ def refused_under_where(program: Program, spec: Spec) -> Iterator[str]:
         if not curve.ragged:
             continue
         for name in dict.fromkeys(link.values for link in curve.links):
-            if spec.parameters[name].missing == 'refused':
+            if 'refused' not in spec.parameters[name].readings:
+                continue
+            missing = spec.parameters[name].missing
+            curve_text = (
+                f"it is a values parameter of piecewise '{entry_name}' under where: "
+                f"'{spec.piecewise[entry_name].where}', which sets where each curve ends."
+            )
+            if not isinstance(missing, MissingBySpec):
                 yield (
-                    f"parameter '{name}' is refused where a row is missing, and it is a values parameter of "
-                    f"piecewise '{entry_name}' under where: '{spec.piecewise[entry_name].where}', which sets where "
-                    f'each curve ends. Declare missing: absent, or a value of its dtype.'
+                    f"parameter '{name}' is refused where a row is missing, and {curve_text} "
+                    f'Declare missing: absent, or a value of its dtype.'
                 )
+                continue
+            keys = missing.keys_reading('refused')
+            which = 'that key' if len(keys) == 1 else 'each of them'
+            yield (
+                f"parameter '{name}' reads a missing row as refused under {' and '.join(keys)}, and {curve_text} "
+                f'Write absent, or a value of its dtype, under {which}.'
+            )
 
 
 def expand_piecewise(spec: Spec) -> Spec:

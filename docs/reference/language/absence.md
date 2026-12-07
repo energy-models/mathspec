@@ -89,13 +89,14 @@ with no row means.
 ### `missing` on a parameter
 
 The [`missing:`](parameters-variables-constraints.md#missing) key of a
-parameter takes one of three values:
+parameter takes one of four values:
 
-| `missing:`            | Result                                                                                     |
-| --------------------- | ------------------------------------------------------------------------------------------ |
-| `refused`, by default | a tool refuses the parameter if any row of its data is missing, and names the coordinate   |
-| `absent`              | a missing row is absent: a term that uses the row is absent, and a sum leaves the term out |
-| a value               | a missing row takes that value, wherever an expression uses the parameter                  |
+| `missing:`              | Result                                                                                                                                                             |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `refused`, by default   | a tool refuses the parameter if any row of its data is missing, and names the coordinate                                                                           |
+| `absent`                | a missing row is absent: a term that uses the row is absent, and a sum leaves the term out                                                                         |
+| a value                 | a missing row takes that value, wherever an expression uses the parameter                                                                                          |
+| `{by, fill, otherwise}` | a missing row takes the reading of the label that a relation gives its coordinate ([a reading per label](parameters-variables-constraints.md#a-reading-per-label)) |
 
 <figure class="diagram">
 --8<-- "docs/static/absence-missing-parameter.svg"
@@ -172,7 +173,10 @@ missing `p_max[gas]` leaves the upper bound of `dispatch[gas]` open.
 
 A guard is a condition that is false at every missing row of a parameter, such
 as `c > 0`, `c != 0` or the bare name `c`. At load, mathspec refuses a divisor
-that a `missing: 0` parameter can make `0`, unless a guard covers the quotient.
+that a missing row can make `0`, unless a guard covers the quotient. A missing
+row is `0` under `missing: 0`, or under a `fill:` label or an `otherwise:` of
+`0` in a
+[reading per label](parameters-variables-constraints.md#a-reading-per-label).
 A guard covers the quotient when it is one of the conditions joined by `AND` in
 one of these places:
 

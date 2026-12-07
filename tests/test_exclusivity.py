@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
 
-from mathspec._exclusivity import CELL_BUDGET, Special, Subject, _evaluate, _Grid, overlapping
+from mathspec._exclusivity import CELL_BUDGET, NoRow, Special, Subject, _evaluate, _Grid, overlapping
 from mathspec._grammar import parse
 from mathspec._resolution import Namespace, resolve_condition
 from mathspec._validation import to_spec
@@ -393,12 +393,29 @@ class TestSoundness:
         'storage': [0, 1, 2],
     }
 
-    #: The value a missing row reads as, drawn per pair: `None` is a reading
-    #: with no value, and a value sits on a literal, between two, or past them.
+    #: What a missing row reads as, drawn per pair: one of these as a plain
+    #: `missing:`, up to two as a reading per label, or none, which has no
+    #: value. A value sits on a literal, between two, or past them. `absent`
+    #: has no value, and under `refused` the data has the row.
     READINGS: ClassVar[dict[str, list[Any]]] = {
-        'capacity': [None, 0.0, 7.0, 10.0, float('inf')],
-        'cyclic': [None, True, False],
+        'capacity': [0.0, 7.0, 10.0, float('inf'), 'absent', 'refused'],
+        'cyclic': [True, False, 'absent', 'refused'],
     }
+
+    def _drawn(self, rng: random.Random, values: list[Any]) -> Any:
+        """A plain value, a reading per label, or `None` for no value."""
+        form = rng.choice(['none', 'plain', 'by'])
+        if form == 'plain':
+            return rng.choice([v for v in values if not isinstance(v, str)])
+        return tuple(rng.sample(values, rng.randint(1, 2))) if form == 'by' else None
+
+    @staticmethod
+    def _no_row(default: Any) -> list[Any]:
+        """The points where the parameter has no row: one per reading of a reading per label."""
+        if not isinstance(default, tuple):
+            return [Special.NULL]
+        values = [r if isinstance(r, bool) else NoRow(r) for r in default if not isinstance(r, str)]
+        return [Special.NULL] * ('absent' in default) + values
 
     def _random_mask(self, rng: random.Random, atoms: list[Any], depth: int = 0) -> Any:
         if depth >= 2 or rng.random() < 0.45:
@@ -419,25 +436,27 @@ class TestSoundness:
             'kind': Subject('param', 'kind'),
             'storage': Subject('rank', 'storage'),
         }
-        grid = [
-            {subjects[name]: value for name, value in zip(self.GRID, combination, strict=True)}
-            for combination in itertools.product(*self.GRID.values())
-        ]
-
         rng = random.Random(seed)
         dtypes = namespace.dtypes
         proved = 0
         for _ in range(2000):
             first, second = self._random_mask(rng, atoms), self._random_mask(rng, atoms)
-            drawn = {name: rng.choice(values) for name, values in self.READINGS.items()}
+            drawn = {name: self._drawn(rng, values) for name, values in self.READINGS.items()}
             defaults = {name: value for name, value in drawn.items() if value is not None}
             if list(overlapping({'a': first, 'b': second}, dtypes, defaults)):
                 continue
             proved += 1
             cells = _Grid.of([Mask(first), Mask(second)], dtypes, defaults)
-            for point in grid:
+            points = {
+                name: [v for v in values if v is not Special.NULL] + self._no_row(defaults.get(name))
+                if name in self.READINGS
+                else values
+                for name, values in self.GRID.items()
+            }
+            for combination in itertools.product(*points.values()):
+                point = {subjects[name]: value for name, value in zip(points, combination, strict=True)}
                 both = _evaluate(first, point, cells) and _evaluate(second, point, cells)
-                assert not both, f'both cases claim {point} — the cells hid a witness'
+                assert not both, f'both cases claim {point} under {defaults} — the cells hid a witness'
         assert proved > 150, f'only {proved} pairs proved apart; the fuzz is not exercising the check'
 
     RELATION_ATOMS: ClassVar[tuple[str, ...]] = (

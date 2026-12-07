@@ -308,6 +308,15 @@ def parse(text: str) -> ParsedNode:
     return node
 
 
+def columns_of(text: str) -> ColumnsNode | None:
+    """``relation[column, ...]`` as the grammar reads it, or ``None`` where *text* is not that."""
+    try:
+        node = parse(text)
+    except SchemaError:
+        return None
+    return node if isinstance(node, ColumnsNode) else None
+
+
 def _position(error: UnexpectedInput, text: str) -> int:
     """Where the parser gave up, as an index into *text*; the end of the text where the text ran out."""
     if isinstance(error, UnexpectedToken) and error.token.type != '$END':

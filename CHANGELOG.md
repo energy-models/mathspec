@@ -13,6 +13,7 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 ## Upcoming version
 
 - feat(api): a tool imports is_name from mathspec.spec ([#1086](https://github.com/energy-models/mathspec/pull/1086))
+- feat(language): a missing row reads per relation label ([#1008](https://github.com/energy-models/mathspec/pull/1008))
 - feat(language): at spreads a tuple over its members ([#1025](https://github.com/energy-models/mathspec/pull/1025))
 - feat(language): a dimension lists its members ([#1014](https://github.com/energy-models/mathspec/pull/1014))
 - feat(language): a bound reads a member's parameter ([#1013](https://github.com/energy-models/mathspec/pull/1013))
