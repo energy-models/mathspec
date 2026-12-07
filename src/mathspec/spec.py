@@ -6,8 +6,8 @@
 
 The first public state. A [`Spec`][] holds one file's sections as the entries
 below, and [`BUILTIN_NAMES`][] is the closed set of operators an expression in
-one may call. [`is_name`][] returns whether an entry can take a string as its
-name. Nothing here has seen data; what the file means is its
+one may call. [`is_name`][] returns whether `to_spec` accepts a string as an
+entry's name in every section. Nothing here has seen data; what the file means is its
 [`program`][mathspec.spec.Spec.program].
 """
 
@@ -119,7 +119,7 @@ ByName = Annotated[Frozen[str, _T], AfterValidator(_by_name)]
 
 
 def is_name(text: str) -> bool:
-    """Whether an entry in any section can take *text* as its name.
+    """Whether `to_spec` accepts *text* as an entry's name in every section.
 
     A name starts with a letter or an underscore, and contains only letters,
     digits and underscores after it. It is not a reserved word (``AND``,
@@ -128,11 +128,11 @@ def is_name(text: str) -> bool:
     operator, such as ``sum``, ``count`` or ``position``. Operators are
     spelled in lower case, so ``Sum`` is a name.
 
-    For an entry that an expression can refer to, such as a dimension or a
-    variable, the function agrees with the name checks of
-    [`to_spec`][mathspec.to_spec]. A constraint may also take the name of an
-    operator. The function does not load a file, so a tool can call it for
-    every name it writes. True does not promise that the entry loads:
+    For an entry of the [flat namespace][name-resolution], such as a dimension
+    or a variable, the function agrees with the name checks of
+    [`to_spec`][mathspec.to_spec]. An entry of ``constraints:``,
+    ``given: constraints:``, ``assumptions:``, ``sos:`` or ``piecewise:`` may
+    also take an operator's name. True does not promise that the entry loads:
     [`to_spec`][mathspec.to_spec] also refuses two entries with one name,
     which only the whole file shows.
     """
