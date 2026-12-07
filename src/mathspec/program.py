@@ -26,7 +26,6 @@ from dataclasses import dataclass, field, fields, replace
 from functools import cached_property
 from typing import TYPE_CHECKING, Literal, assert_never
 
-from mathspec._expression_parser import Sense
 from mathspec._frozen import Frozen
 from mathspec.errors import did_you_mean
 
@@ -127,7 +126,7 @@ __all__ = [
 ]
 
 
-ConstraintSense = Sense
+ConstraintSense = Literal['<=', '>=', '==']
 
 QuadraticPosition = Literal['objective', 'constraint']
 """Where the math may contain a product of two variables: the objective or a constraint. A bound and a ``piecewise:`` link
@@ -358,6 +357,12 @@ class Join:
     by=relation[a])``: one value per row of the result, fanned out where
     several key tuples share the values joined on.
 
+    Where ``columns.spreads``, the bare ``Join`` spreads an operand over a
+    dimension with members onto the members: the dimension goes and its
+    members arrive. The result is absent at a combination of member
+    labels that is no label of the dimension, where the ``Sum`` over the same
+    join is 0.
+
     An axis is never a dim: a join that opens axes states the ``dims`` of the
     sum that closes them, and that sum removes only the dims its plain axes
     name.
@@ -586,12 +591,20 @@ class JoinColumns:
     and not grouped by is [`dropped`][], and one grouped by and not joined
     on is [`added`][], so the frame after the call is the operand's dims,
     less the dims joined on, plus the dims grouped by.
+
+    A call that [`spreads`][] is the exception: it joins on the key column,
+    which is the dimension, groups by every member, and keeps no key column.
     """
 
     name: str
     relation: Relation
     joined: tuple[str, ...]
     grouped: tuple[str, ...]
+    spreads: bool = False
+    """Whether the call is ``at(x, by=connection[unit, port])`` on an operand over ``connection``, a dimension with members.
+    The call joins on the dimension and groups by every member. A tuple of member labels is at most one label of the
+    dimension, so each group is at most one row, and the result is absent where the dimension has no such label.
+    """
 
     def dim(self, role: str) -> str:
         """The dimension *role* ranges over."""
@@ -630,8 +643,12 @@ class JoinColumns:
 
     @property
     def one_row_per_group(self) -> bool:
-        """Whether the grouped columns hold the relation's whole key, so each group is one row: a lookup, not a sum."""
-        return set(self.relation.key) <= set(self.grouped)
+        """Whether each group is one row: a lookup, not a sum.
+
+        The grouped columns then hold the relation's whole key, or the call
+        ``spreads``.
+        """
+        return self.spreads or set(self.relation.key) <= set(self.grouped)
 
     @property
     def axes(self) -> tuple[Axis, ...]:
@@ -703,6 +720,15 @@ class Dimension:
     [`Program.relations`][mathspec.program.Program.relations] sends each label to itself.
     """
     description: str | None = None
+    over: tuple[str, ...] = ()
+    """The members of the dimension, sorted by name, or empty when the file lists none. A label is then one tuple of
+    member labels, which ``dtype`` does not describe. The relation of the same name in
+    [`Program.relations`][mathspec.program.Program.relations] has one value column per member.
+    """
+    missing: RelationMissing = 'absent'
+    """Whether every combination of member labels needs a tuple: ``absent`` or ``refused``. It has no meaning for a
+    dimension without members.
+    """
 
 
 @dataclass(frozen=True)
@@ -773,7 +799,8 @@ class Variable:
     dims: tuple[str, ...]
     where: Mask | None = None
     lower: Expression | None = None
-    """A number, a parameter, or ``None`` when that side is open. An engine decides how an open side enters the model.
+    """A number, a parameter, a [`Join`][] of a parameter that ``at`` reads through a relation, or ``None`` when that
+    side is open. An engine decides how an open side enters the model.
     """
     upper: Expression | None = None
     """As [`lower`][], for the upper side."""
@@ -1030,13 +1057,18 @@ class Footprint:
             stands in; empty is affine throughout.
         domains: Every domain declared.
         sos_types: The order of each special-ordered set declared.
-        kinds: Every expression node kind that appears.
+        kinds: Every expression node kind that appears in a row or a variable bound.
+        spreads: Every dimension a row or a variable bound spreads onto its
+            members, as ``at(x, by=connection[unit, port])`` does. A spread is
+            a [`Join`][] among ``kinds``, and only this field tells it from a
+            lookup or a sum.
     """
 
     quadratic: frozenset[QuadraticPosition]
     domains: frozenset[VariableDomain]
     sos_types: frozenset[SosType]
     kinds: frozenset[type[Expression]]
+    spreads: frozenset[str]
 
 
 @dataclass(frozen=True)
@@ -1173,8 +1205,8 @@ class Program:
     """
     dimensions: Mapping[str, Dimension] = Frozen({})
     relations: Mapping[str, Relation] = Frozen({})
-    """Each relation under ``relations:``, and the one each alias implies under the name of the alias. A tool takes the
-    rows of an implied relation from the labels of its dimension and reads no table for it.
+    """Each relation under ``relations:``, and the one each alias or dimension with members implies under the name of that
+    dimension. A tool takes the rows of an implied relation from the labels of its dimension and reads no table for it.
     """
     sos: Mapping[str, Sos] = Frozen({})
     piecewise: Mapping[str, Piecewise] = Frozen({})
@@ -1231,17 +1263,21 @@ class Program:
     def footprint(self) -> Footprint:
         """Which constructs this program uses — walked once, then held.
 
-        It answers for the rows this program holds. A curve still under
-        [`piecewise`][] is not counted, so a ``sos2`` curve adds no set order
-        here; ask the program of ``spec.expand('piecewise')`` for its rows.
+        It answers for the rows and the variable bounds this program holds. A
+        curve still under [`piecewise`][] is not counted, so a ``sos2`` curve
+        adds no set order here; ask the program of
+        ``spec.expand('piecewise')`` for its rows.
         """
+        bounds = [b for v in self.variables.values() for b in (v.lower, v.upper) if b is not None]
+        nodes = list(walk(*self.roots, *bounds))
         return Footprint(
             quadratic=frozenset(
                 position for position, group in self._by_position() if any(is_quadratic(e) for e in group)
             ),
             domains=frozenset(v.domain for v in self.variables.values()),
             sos_types=frozenset(s.sos_type for s in self.sos.values()),
-            kinds=frozenset(type(node) for node in walk(*self.roots)),
+            kinds=frozenset(type(node) for node in nodes),
+            spreads=frozenset(n.columns.name for n in nodes if isinstance(n, Join) and n.columns.spreads),
         )
 
     @cached_property
@@ -1530,7 +1566,8 @@ class JoinedCondition:
     the coordinate that row reads. False where the relation has no row, which
     is what a missing row already means in a mask. The dims ``columns``
     joins on go and the dims it groups by arrive, as a lookup
-    [`Join`][]'s do.
+    [`Join`][]'s do. Where ``columns.spreads``, the condition is false at a
+    combination of member labels that is no label of the dimension.
     """
 
     operand: Mask
@@ -1591,7 +1628,7 @@ nodes, so a walk over a condition recurses only into these.
 """
 
 Condition = BooleanLiteral | TypedCondition | Connective | ConditionReference
-"""The union of every condition node in a program. The parser's ``Unresolved*`` nodes are not part of it, because mathspec
+"""The union of every condition node in a program. The parser's nodes are not part of it, because mathspec
 replaces them at load.
 """
 
@@ -1600,8 +1637,7 @@ def condition_children(condition: Condition) -> tuple[Condition, ...]:
     """The conditions under *condition* — a connective's operands, a named condition's body, and nothing under a leaf.
 
     What every walk over a condition recurses through, as [`children`][] is
-    for an expression. A leaf has nothing under it whether or not it is
-    resolved, so the grammar measures its own output with this too.
+    for an expression.
     """
     if isinstance(condition, Not):
         return (condition.operand,)

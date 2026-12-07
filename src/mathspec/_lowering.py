@@ -19,8 +19,8 @@ from typing import TYPE_CHECKING
 
 from mathspec._dimensions import check_spec
 from mathspec._divisors import zero_divisor_refusals
-from mathspec._expansion import expand, parse_template
-from mathspec._expression_parser import columns_of
+from mathspec._expansion import parse_template
+from mathspec._grammar import columns_of
 from mathspec._piecewise import (
     assumptions_of,
     declaration_of,
@@ -57,7 +57,6 @@ from mathspec.program import (
     NamedExpression,
     Objective,
     Parameter,
-    ParameterReference,
     Program,
     Sos,
     Variable,
@@ -121,7 +120,7 @@ def lower(spec: Spec) -> Program:
         context = f"Macro '{mname}'"
         formals = frozenset((*macro.args, *macro.kwargs))
         try:
-            body_ast = expand(parse_template(mname, macro, context), ns, context)
+            body_ast = parse_template(mname, macro, context)
         except ValueError as e:
             errors.append(prefixed(context, e))
             continue
@@ -151,14 +150,19 @@ def lower(spec: Spec) -> Program:
     parameter_masks = _parameter_masks(spec, ns, errors)
 
     variables = {}
+    declared: dict[str, tuple[Expression | None, Expression | None]] = {}
     for vname, vdef in spec.variables.items():
         where = resolve_condition_text(vdef.where, ns, f"Variable '{vname}'", errors, self_variable=vname)
         if where is not None and (refusal := self_existence(where, vname, f"Variable '{vname}'")) is not None:
             errors.append(refusal)
-        if vdef.domain == 'binary':
-            lower_bound, upper_bound = Constant(0.0, dims=()), Constant(1.0, dims=())
-        else:
-            lower_bound, upper_bound = _bound(vdef.bounds.lower, ns), _bound(vdef.bounds.upper, ns)
+        context = f"Variable '{vname}' bounds"
+        declared[vname] = (
+            _bound(vdef.bounds.lower, ns, f'{context}.lower', errors),
+            _bound(vdef.bounds.upper, ns, f'{context}.upper', errors),
+        )
+        lower_bound, upper_bound = (
+            (Constant(0.0, dims=()), Constant(1.0, dims=())) if vdef.domain == 'binary' else declared[vname]
+        )
         variables[vname] = Variable(
             vdef.dims,
             where=mask_of(where),
@@ -238,6 +242,8 @@ def lower(spec: Spec) -> Program:
                 one_of=labels.one_of,
                 ordered=labels.ordered,
                 alias=ddef.alias,
+                over=ddef.members,
+                missing=ddef.missing,
                 description=ddef.description,
             )
             for name, ddef in spec.dimensions.items()
@@ -273,7 +279,7 @@ def lower(spec: Spec) -> Program:
     )
     if errors := [*emitted_name_errors(spec, program), *refused_under_where(program, spec)]:
         raise SchemaError('\n'.join(errors))
-    check_spec(spec, program)
+    check_spec(spec, program, declared)
     return program
 
 
@@ -384,11 +390,12 @@ def _zero_divisor_refusals(
     return list(dict.fromkeys(found))
 
 
-def _bound(value: float | str | None, ns: Namespace) -> Constant | ParameterReference | None:
+def _bound(value: float | str | None, ns: Namespace, context: str, errors: list[str]) -> Expression | None:
+    """A bound as the program holds it: a number, or the parameter or the lookup of one that the text names."""
     if value is None:
         return None
     if isinstance(value, str):
-        return ParameterReference(value, dims=ns.leaf_dims[value])
+        return resolve_expression_text(value, ns, context, errors, ceiling=None)
     return Constant(value, dims=())
 
 

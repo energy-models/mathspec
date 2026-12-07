@@ -16,8 +16,8 @@ from typing import get_args
 import pytest
 
 from mathspec import to_spec
-from mathspec._condition_parser import parse_condition
 from mathspec._exclusivity import overlapping
+from mathspec._grammar import parse
 from mathspec._resolution import Namespace
 from mathspec.errors import LanguageError
 from mathspec.program import (
@@ -384,7 +384,7 @@ def test_a_held_leaf_walk_is_taken_after_the_fold_absorbed_a_branch():
 def test_a_mask_over_an_unresolved_tree_is_refused_at_construction():
     """A tree whose leaves are unresolved is refused where it is wrapped, not where it is read."""
     with pytest.raises(AssertionError, match='reached a condition walk unresolved'):
-        Mask(parse_condition('a AND b'))
+        Mask(parse('a AND b'))
 
 
 def test_an_unwritten_where_lowers_to_none_not_an_empty_mask():
@@ -972,10 +972,11 @@ def test_a_construct_the_file_does_not_use_is_an_empty_set_rather_than_none():
 
     assert footprint.sos_types == frozenset(), 'a file declaring no sos'
     assert footprint.quadratic == frozenset(), 'a file with no quadratic anywhere'
+    assert footprint.spreads == frozenset(), 'a file with no dimension that lists members'
     assert footprint.domains == {'continuous'}, 'never empty — a program has variables'
-    assert {type(f) for f in (footprint.sos_types, footprint.quadratic, footprint.kinds)} == {frozenset}, (
-        'every field is a set, so one rule reads all of them'
-    )
+    assert {type(f) for f in (footprint.sos_types, footprint.quadratic, footprint.kinds, footprint.spreads)} == {
+        frozenset
+    }, 'every field is a set, so one rule reads all of them'
     assert footprint.quadratic <= set(get_args(QuadraticPosition)), (
         'and the vocabulary a consumer pins its table against'
     )
@@ -997,6 +998,20 @@ def test_a_named_expression_is_not_in_the_footprint():
     assert ParameterReference in {type(n) for n in walk(program.expressions['spend'].expression)}, (
         'though it is in the expression'
     )
+
+
+def test_a_lookup_in_a_bound_alone_is_in_the_footprint():
+    """An engine decides from `kinds` whether it takes a program, and a `Join` only in a bound was not in it."""
+    model = varied(
+        SMALL_MODEL,
+        **{
+            'parameters.ch': {'dims': ['h']},
+            'variables.p.bounds.upper': 'at(ch, by=lk[h])',
+            'constraints': {'k': {'dims': ['g'], 'expression': 'p <= c'}},
+        },
+    )
+
+    assert Join in to_spec(model).program.footprint.kinds, 'the lookup reaches the solver as a bound'
 
 
 def test_a_dimension_carries_the_dtype_its_labels_are_checked_against():

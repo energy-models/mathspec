@@ -15,23 +15,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, assert_never, cast
 
-from mathspec._dimensions import check_node, joined, sorted_dims
-from mathspec._expression_parser import (
-    MAX_DEPTH,
-    ArithmeticNode,
-    BinaryOperatorNode,
-    ColumnsNode,
-    FunctionCallNode,
-    KeywordNode,
-    NameListNode,
-    NameNode,
-    NumberNode,
-    UnaryOperatorNode,
-    depth,
-    literal_number,
-    names_in,
-    shown,
-)
+from mathspec._dimensions import check_meeting, check_node, joined, operand_over, sorted_dims
+from mathspec._expansion import expand
+from mathspec._grammar import RESERVED_WORDS
 from mathspec._operators import (
     AMOUNTS,
     BUILTINS,
@@ -40,7 +26,28 @@ from mathspec._operators import (
     edge_error,
     unknown_operator_message,
 )
-from mathspec.errors import DimensionError, SchemaError, did_you_mean, unordered
+from mathspec._syntax import (
+    MAX_DEPTH,
+    AndNode,
+    BinaryOperatorNode,
+    BooleanNode,
+    ColumnsNode,
+    ComparisonNode,
+    FunctionCallNode,
+    KeywordNode,
+    NameListNode,
+    NameNode,
+    NotNode,
+    NumberNode,
+    OrNode,
+    ParsedNode,
+    UnaryOperatorNode,
+    depth,
+    literal_number,
+    names_in,
+    shown,
+)
+from mathspec.errors import DimensionError, SchemaError, did_you_mean, prefixed
 from mathspec.program import (
     Add,
     Axis,
@@ -92,18 +99,26 @@ class ExpressionResolver:
     errors: list[str]
     formals: frozenset[str] = frozenset()
 
-    def _formal(self, value: ArithmeticNode) -> bool:
+    def _formal(self, value: ParsedNode) -> bool:
         """Whether *value* is a formal, left for the call site to bind."""
         return isinstance(value, NameNode) and value.name in self.formals
 
-    def build(self, node: ArithmeticNode) -> Expression | None:
+    def build(self, node: ParsedNode) -> Expression | None:
         """The program tree *node* stands for, held to [`MAX_RESOLVED_DEPTH`][] before anything walks it.
 
-        The depth is measured with every named expression written in, since
-        that is the tree every later pass recurses over, and measured with an
-        explicit stack, since a recursion would be the crash it prevents.
+        Every macro call under *node* is substituted first, so nothing here
+        reads a macro, and a call may stand wherever what its template
+        expands to may. The depth is measured with every named expression
+        written in, since that is the tree every later pass recurses over,
+        and measured with an explicit stack, since a recursion would be the
+        crash it prevents.
         """
-        resolved = self.arith(node)
+        try:
+            expanded = expand(node, self.ns, self.context)
+        except SchemaError as e:
+            self.errors.append(prefixed(self.context, e))
+            return None
+        resolved = self.arith(expanded)
         if resolved is None or (found := depth(resolved, children)) <= MAX_RESOLVED_DEPTH:
             return resolved
         self.errors.append(
@@ -113,11 +128,11 @@ class ExpressionResolver:
         )
         return None
 
-    def arith(self, node: ArithmeticNode) -> Expression | None:
+    def arith(self, node: ParsedNode) -> Expression | None:
         """The program node *node* stands for, or ``None``.
 
-        A quoted keyword or a name list in arithmetic arrives through a macro
-        formal bound to one.
+        The grammar reads a label, a list, a column selection and a condition
+        wherever a term may stand, so what is not a number is refused here.
         """
         if isinstance(node, NumberNode):
             return Constant(node.value, dims=())
@@ -140,7 +155,7 @@ class ExpressionResolver:
             return None
         if isinstance(node, NameListNode):
             self.errors.append(
-                f'{self.context}: {node} is a list of names, which is allowed only as an operator argument, '
+                f'{self.context}: [{", ".join(node.names)}] is a list of names, which is allowed only as an operator argument, '
                 f'such as over=[snapshot, generator]. Write the terms out and add them.'
             )
             return None
@@ -150,12 +165,23 @@ class ExpressionResolver:
                 f'argument, such as at(x, by={node}). A relation is not a value.'
             )
             return None
+        if isinstance(node, BooleanNode):
+            self.errors.append(
+                f"{self.context}: '{node}' is {RESERVED_WORDS}, and not a number. Write a number or a parameter in its place."
+            )
+            return None
+        if isinstance(node, ComparisonNode | NotNode | AndNode | OrNode):
+            self.errors.append(
+                f"{self.context}: '{node}' is a condition, which is true or false, and not a number. Move it to "
+                f'a where:, or carry its value in a parameter.'
+            )
+            return None
         assert_never(node)
 
     def _binary(self, node: BinaryOperatorNode) -> Expression | None:
         """A subtraction is an addition of the negation, so a program has one additive node."""
         left, right = self.arith(node.left), self.arith(node.right)
-        if left is None or right is None:
+        if left is None or right is None or self.met(left, right, str(node)):
             return None
         dims = sorted_dims(left.dims, right.dims)
         match node.op:
@@ -171,6 +197,22 @@ class ExpressionResolver:
                 return Power(left, right, dims=dims)
             case _:
                 assert_never(node.op)
+
+    def refuse_dims(self, text: str) -> None:
+        """Append *text* as a dim rule's refusal, so the load raises a ``DimensionError`` where nothing else failed."""
+        self.errors.append(self.ns.refused_dims(DimensionError(text)))
+
+    def met(self, left: Expression, right: Expression, text: str) -> bool:
+        """Whether *left* and *right* meet as a cross product that pairs tuples ([`check_meeting`][]), the refusal appended.
+
+        *text* is the expression where the two meet, as the file writes it.
+        """
+        try:
+            check_meeting(left, right, self.ns.spec, self.context, text)
+        except DimensionError as e:
+            self.errors.append(self.ns.refused_dims(e))
+            return True
+        return False
 
     def _name(self, node: NameNode) -> Expression | None:
         """A bare name as the variable, parameter or named expression it declares; a dimension or relation is not a value.
@@ -286,7 +328,7 @@ class ExpressionResolver:
                 return self._bare_sum(operand)
             return self._summed(operand, tuple(Axis(d) for d in over))
         assert over is not None, 'the call shape requires over= beside by='
-        grouping = self._grouping(columns, over)
+        grouping = self._grouping(columns, over, operand)
         if grouping is None:
             return None
         join, plain = grouping
@@ -315,7 +357,7 @@ class ExpressionResolver:
 
     def _at(self, operand: Expression, columns: ColumnsNode) -> Expression | None:
         """``at(x, by=relation[column])``: *operand* read at the value of *columns* each row of the relation holds."""
-        join = self.lookup(columns, frozenset(operand.dims))
+        join = self.lookup(columns, frozenset(operand.dims), operand)
         return None if join is None else self._joined(operand, join)
 
     def _translation(
@@ -329,7 +371,7 @@ class ExpressionResolver:
     ) -> Expression | None:
         """``shift`` or ``sum_back`` from its read arguments, or ``None`` with the refusal appended."""
         if self.ns.unordered(along):
-            self.errors.append(unordered(self.context, f'{operator}(along={along})', along, self.ns.alias_of(along)))
+            self.errors.append(self.ns.unordered_refusal(self.context, f'{operator}(along={along})', along))
             return None
         wrap, fill = edge if edge is not None else (False, None)
         if operator == 'shift':
@@ -386,7 +428,7 @@ class ExpressionResolver:
             return False
         return True
 
-    def _amount(self, value: ArithmeticNode, operator: str, key: str) -> int | str | None:
+    def _amount(self, value: ParsedNode, operator: str, key: str) -> int | str | None:
         """``offset=`` or ``window=``: a whole number in the operator's range, or the name of a parameter.
 
         Closed so that [`mathspec._dimensions._check_named_amount`][] sees
@@ -423,7 +465,7 @@ class ExpressionResolver:
             return None
         return bare.name
 
-    def _edge(self, value: ArithmeticNode, operator: str) -> _Edge | None:
+    def _edge(self, value: ParsedNode, operator: str) -> _Edge | None:
         """``edge=``: the closed keyword ``wrap``, or a number to contribute; a name here is a typo."""
         if self._formal(value):
             return None
@@ -448,7 +490,7 @@ class ExpressionResolver:
             return None
         return False, literal.value
 
-    def _dim_ref(self, value: ArithmeticNode, operator: str, key: str) -> str | None:
+    def _dim_ref(self, value: ParsedNode, operator: str, key: str) -> str | None:
         """An operator kwarg whose *value* must name a declared dimension."""
         if self._formal(value):
             return None
@@ -487,7 +529,7 @@ class ExpressionResolver:
         declared = {**self.ns.spec.constraints, **self.ns.spec.given.constraints}[value.name]
         return Dual(value.name, dims=sorted_dims(declared.dims))
 
-    def _over(self, value: ArithmeticNode, operator: str, *, relation: bool) -> tuple[str, ...] | None:
+    def _over(self, value: ParsedNode, operator: str, *, relation: bool) -> tuple[str, ...] | None:
         """``over=``: a dimension or a list of them, and beside ``by=`` the columns of the relation too, each a bare name.
 
         Beside ``by=`` a name is read against the relation in [`_grouping`][],
@@ -522,7 +564,7 @@ class ExpressionResolver:
             )
         return names if len(self.errors) == found else None
 
-    def columns_ref(self, value: ArithmeticNode, operator: str, key: str) -> ColumnsNode | None:
+    def columns_ref(self, value: ParsedNode, operator: str, key: str) -> ColumnsNode | None:
         """A kwarg naming columns of one relation, ``relation[column, …]``, each a column the relation declares.
 
         The relation is written once and its columns after it, so one call
@@ -552,7 +594,7 @@ class ExpressionResolver:
             return None
         return value
 
-    def _not_columns(self, value: ArithmeticNode, operator: str, key: str) -> str:
+    def _not_columns(self, value: ParsedNode, operator: str, key: str) -> str:
         """Why *value* is not a column selection, with the selection it most likely meant."""
         ns, context = self.ns, self.context
         if isinstance(value, NameNode) and value.name in ns.relations:
@@ -579,7 +621,9 @@ class ExpressionResolver:
             f'relation[column, ...].'
         )
 
-    def _grouping(self, columns: ColumnsNode, over: tuple[str, ...]) -> tuple[JoinColumns, tuple[str, ...]] | None:
+    def _grouping(
+        self, columns: ColumnsNode, over: tuple[str, ...], operand: Expression
+    ) -> tuple[JoinColumns, tuple[str, ...]] | None:
         """How ``sum(x, over=..., by=relation[...])`` joins the relation, and the dims it sums away with no column.
 
         A name in *over* is a column of the relation where it has one, and a
@@ -601,10 +645,27 @@ class ExpressionResolver:
             )
             return None
         if not from_roles:
+            listing = [
+                f"{n!r} is a member of '{r}', which is one dimension here, so write over={r}"
+                for n in plain
+                for r in shape.roles
+                if n in ns.spec.dimensions[shape.dim(r)].members
+            ]
             self.errors.append(
                 f"{self.context}: {call}: over={shown(over)} names no column of '{name}', so the sum reads nothing "
                 f"through '{name}'. Name in over= the column that the operand is joined on: "
-                f'{_columns_over(shape, plain)}.'
+                f'{listing[0] if listing else _columns_over(shape, plain)}.'
+            )
+            return None
+        if name in ns.dimensions and name not in (*from_roles, *into_roles):
+            if name in operand.dims:
+                rewrite = f'sum(..., over={name}, by={columns})'
+            else:
+                read = operand_over((operand,), (shape.dim(r) for r in from_roles), name)
+                rewrite = f'sum(at({read}, by={name}[{", ".join(from_roles)}]), over={name}, by={columns})'
+            self.errors.append(
+                f"{self.context}: {call}: over={shown(from_roles)} names a member of '{name}', which is one "
+                f'dimension here. Write {rewrite}.'
             )
             return None
         join = self._checked_join(name, call, from_roles, into_roles)
@@ -619,13 +680,19 @@ class ExpressionResolver:
             return None
         return join, plain
 
-    def lookup(self, columns: ColumnsNode, inner: frozenset[str]) -> JoinColumns | None:
+    def lookup(
+        self, columns: ColumnsNode, inner: frozenset[str], operand: Expression | None = None
+    ) -> JoinColumns | None:
         """How ``at`` reads the columns *columns* names, at an operand carrying *inner*.
 
         The operand is joined on the named columns, and on each other key
         column over a dim it carries that the named columns do not already
         match. The rest of the key arrives. So a map into its own dimension
         joins on the value column alone, and the key column arrives.
+
+        An operand over a dimension with members, and over none of them, is
+        spread onto the members instead ([`_spread`][]). A refusal names
+        *operand* in its rewrite, where the call reads an expression.
         """
         name, call = columns.relation, f'at(by={columns})'
         shape = self.ns.relations[name]
@@ -641,9 +708,38 @@ class ExpressionResolver:
                 f'at the key. Name one of the value columns, {list(shape.values)}, or sum through the key column.'
             )
             return None
+        if self.spreads(columns, inner):
+            return self._spread(columns, operand)
         matched = inner - {shape.dim(r) for r in columns.columns}
         into = tuple(r for r in shape.key if shape.dim(r) not in matched)
         return self._checked_join(name, call, columns.columns, into)
+
+    def spreads(self, columns: ColumnsNode, inner: frozenset[str]) -> bool:
+        """Whether ``at`` by *columns* spreads an operand carrying *inner*: it is over the dimension and over no member."""
+        shape = self.ns.relations[columns.relation]
+        members = {shape.dim(r) for r in shape.values}
+        return columns.relation in inner and not inner & members and set(columns.columns) <= set(shape.values)
+
+    def _spread(self, columns: ColumnsNode, operand: Expression | None) -> JoinColumns | None:
+        """How ``at`` spreads an operand over the dimension *columns* names onto the members of that dimension.
+
+        The members together identify one tuple, so the call lists every one:
+        a result over some of them has several tuples at a coordinate, which is
+        a sum.
+        """
+        name, call = columns.relation, f'at(by={columns})'
+        shape = self.ns.relations[name]
+        members = shape.values
+        read = '...' if operand is None else operand_over((operand,), (name,), '')
+        if left_out := [r for r in members if r not in columns.columns]:
+            summed = f' To add up over {left_out}, write sum({read}, over={name}, by={columns}).'
+            self.refuse_dims(
+                f"{self.context}: {call} lists {list(columns.columns)} of the members {list(members)} of '{name}', "
+                f"and the operand is over '{name}'. List every member to spread the operand onto them: "
+                f'at({read}, by={name}[{", ".join(members)}]).{"" if operand is None else summed}'
+            )
+            return None
+        return JoinColumns(name, shape, (name,), members, spreads=True)
 
     def _checked_join(
         self, name: str, call: str, from_roles: tuple[str, ...], into_roles: tuple[str, ...]
@@ -677,6 +773,9 @@ class ExpressionResolver:
         name, within_roles = columns.relation, columns.columns
         shape = self.ns.relations[name]
         call = f'{operator}(within={columns})'
+        if name in self.ns.dimensions and self.ns.spec.dimensions[name].members:
+            self.errors.append(self.ns.unordered_refusal(context, call, name))
+            return None
         if not shape.values:
             self.errors.append(
                 f"{context}: {call}: '{name}' has every column in its key, so it makes no groups. Move the group "
@@ -762,7 +861,7 @@ def _or_a_formal(formals: frozenset[str]) -> str:
     return ' or a formal argument of this macro' if formals else ''
 
 
-def _without_sign(value: ArithmeticNode) -> ArithmeticNode:
+def _without_sign(value: ParsedNode) -> ParsedNode:
     """*value* under its sign, if it carries one."""
     return value.operand if isinstance(value, UnaryOperatorNode) else value
 

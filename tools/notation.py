@@ -65,6 +65,8 @@ FAMILIES: dict[str, dict[str, str]] = {
         'p': 'Lower and upper bounds',
         'spill': 'Lower bound only',
         'slack': 'Upper bound only',
+        'bus_out': 'Bound looked up through a relation',
+        'site_out': 'Variable over a dimension with members',
         'theta': 'Unbounded variable',
         'on': 'Binary domain',
         'units': 'Bounded integer domain',
@@ -96,6 +98,7 @@ FAMILIES: dict[str, dict[str, str]] = {
         'zonal_history': 'Sum over the other key of a two-key map',
         'zonal_membership': 'Sum between the two keys of a map',
         'zonal_lookup': '`at` through a two-key map',
+        'site_share': '`at` onto the members of a dimension',
     },
     'Arithmetic and literals': {
         'arithmetic': 'Signs, division and number literals',

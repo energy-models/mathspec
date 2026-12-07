@@ -22,9 +22,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 import mathspec._sos as sos
-from mathspec._expression_parser import NAME, ColumnsNode, FunctionCallNode, NameNode, columns_of, parse_expression
 from mathspec._expression_resolver import ExpressionResolver
+from mathspec._grammar import NAME, columns_of, parse
 from mathspec._resolution import mask_of, resolve_condition_text, resolve_expression_text
+from mathspec._syntax import ColumnsNode, FunctionCallNode, NameNode
 from mathspec.errors import DimensionError, SchemaError
 from mathspec.program import Gate, Join, Link, Piecewise, PiecewiseMethod, Variable, carries_variable
 from mathspec.spec import AssumptionSpec, Curvature, PiecewiseLinkSpec, PiecewiseSpec, Spec, VariableSpec
@@ -453,7 +454,7 @@ def gate_of(text: str) -> str | None:
     the refusals ``at`` gives.
     """
     try:
-        node = parse_expression(text)
+        node = parse(text)
     except SchemaError:
         return None
     match node:
@@ -514,7 +515,14 @@ def resolve_walks(name: str, pw: PiecewiseSpec, ns: Namespace, errors: list[str]
             continue
         resolver = ExpressionResolver(ns, f"piecewise '{name}' link '{key}'", errors)
         columns = walked_columns(link.by, resolver)
-        if columns is None or (walk := resolver.lookup(columns, weights)) is None:
+        if columns is not None and resolver.spreads(columns, weights):
+            failed = True
+            resolver.refuse_dims(
+                f"{resolver.context}: by: {link.by} names members of '{columns.relation}', and the curve is over "
+                f"'{columns.relation}'. Leave by: out, and read the expression at each tuple: "
+                f'at(<expression>, by={link.by}).'
+            )
+        elif columns is None or (walk := resolver.lookup(columns, weights)) is None:
             failed = True
         else:
             walks[key] = walk
