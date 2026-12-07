@@ -43,6 +43,7 @@ from mathspec.program import (
     DimensionDtype,
     ObjectiveSense,
     ParameterDtype,
+    ParameterReading,
     PiecewiseMethod,
     Program,
     Relation,
@@ -75,6 +76,7 @@ __all__ = [
     'GivenSpec',
     'GivenVariableSpec',
     'MacroSpec',
+    'MissingBySpec',
     'ObjectiveSpec',
     'ParameterSpec',
     'PiecewiseLinkSpec',
@@ -465,6 +467,114 @@ class DimensionSpec(_StrictSpec):
         return v
 
 
+def _a_reading(v: object) -> object:
+    """``inf`` is a string to YAML and a number to the expression grammar, so it is taken as the number."""
+    if v is None:
+        raise _missing_null(
+            'a parameter', 'Write absent for a row that is not there, or leave the key out for refused.'
+        )
+    if v in ('inf', '-inf'):
+        return float(cast('str', v))
+    if isinstance(v, str) and v not in get_args(RelationMissing):
+        msg = f'missing is the string {v!r}. It takes {_WORDS}, or a value: a number, true or false.'
+        raise ValueError(msg)
+    if isinstance(v, float) and math.isnan(v):
+        msg = 'missing is nan, and a parameter has no nan value. Write a number, or one of ' + _WORDS + '.'
+        raise ValueError(msg)
+    return v
+
+
+def _on_dtype(v: object, dtype: object) -> object:
+    """*v* as a float where *dtype* is ``float`` and *v* an integer, so a spec holds one number for ``1`` and ``1.0``."""
+    return float(v) if dtype == 'float' and isinstance(v, int) and not isinstance(v, bool) else v
+
+
+def _misfit(v: ParameterReading, dtype: ParameterDtype, key: str | None) -> str | None:
+    """Why *v* cannot fill a row of a *dtype* column, or ``None`` where it can: a label has no value to fill.
+
+    *key* is the ``fill:`` label or the ``otherwise:`` that sets *v* in a reading
+    per label, and ``None`` for a plain ``missing:``.
+    """
+    shown = f'missing: {_as_yaml(v)}' if key is None else f'missing: {_as_yaml(v)} under {key}'
+    if dtype == 'str' and not isinstance(v, str):
+        return f'{shown} on a str parameter, which takes refused or absent. A label has no value to fill.'
+    if isinstance(v, str):
+        return None
+    if dtype == 'bool' and not isinstance(v, bool):
+        return f'{shown} on a bool parameter, which takes true or false.'
+    if dtype != 'bool' and isinstance(v, bool):
+        return f'{shown} on a {dtype} parameter, which takes a number. Write 1 or 0.'
+    if dtype == 'int' and isinstance(v, float):
+        return f'{shown} on an int parameter, which takes an integer. Write one, or declare dtype: float.'
+    return None
+
+
+def _a_label_reading(v: object) -> object:
+    """``null`` at a label reads as ``refused`` or as ``otherwise:``, which a label left out takes, so it is refused."""
+    if v is None:
+        msg = (
+            'fill: null at a label says nothing. Write absent for a row that is not there, refused for a row the '
+            'data must have, or delete the label to take the reading of otherwise:.'
+        )
+        raise ValueError(msg)
+    return _a_reading(v)
+
+
+_Reading = Annotated[RelationMissing | bool | int | float, BeforeValidator(_a_reading), WithJsonSchema(_MISSING_SCHEMA)]
+_LabelReading = Annotated[
+    RelationMissing | bool | int | float, BeforeValidator(_a_label_reading), WithJsonSchema(_MISSING_SCHEMA)
+]
+
+
+class MissingBySpec(_StrictSpec):
+    """A ``missing:`` that reads a missing row by the label a relation gives its coordinate.
+
+    ``by:`` names one value column of a relation keyed by dimensions of the
+    parameter, as ``relation[column]``. ``fill:`` maps labels of that column to
+    a reading each, and ``otherwise:`` reads every other coordinate,
+    ``refused`` where it is left out. Each reading is one that a plain
+    ``missing:`` takes::
+
+        relations:
+          component_of: {key: entity, values: component}
+        parameters:
+          sign:
+            dims: [entity]
+            missing:
+              by: component_of[component]
+              fill: {Load: -1, ShuntImpedance: -1}
+              otherwise: 1
+    """
+
+    _label: ClassVar[str] = "a parameter's 'missing:'"
+
+    by: str
+    fill: ByName[_LabelReading]
+    otherwise: _Reading = 'refused'
+
+    @field_validator('fill', mode='before')
+    @classmethod
+    def _names_a_label(cls, v: object) -> object:
+        """A ``fill:`` with no label reads every missing row as ``otherwise:``, which a plain ``missing:`` says."""
+        if v == {}:
+            raise ValueError('lists no label. Name at least one, or write the reading itself as missing:.')
+        return v
+
+    @property
+    def readings(self) -> tuple[ParameterReading, ...]:
+        """Every reading a missing row may take, by label, ``otherwise`` last."""
+        return (*self.fill.values(), self.otherwise)
+
+    @property
+    def keyed(self) -> list[tuple[str, ParameterReading]]:
+        """Each reading with the key that sets it, as the file spells it: ``fill: <label>`` by label, ``otherwise:`` last."""
+        return [*((f'fill: {label}', r) for label, r in self.fill.items()), ('otherwise:', self.otherwise)]
+
+    def keys_reading(self, reading: ParameterReading) -> list[str]:
+        """The keys that set *reading*. A flag and a number are two readings, though ``True == 1``."""
+        return [key for key, r in self.keyed if r == reading and isinstance(r, bool) == isinstance(reading, bool)]
+
+
 class ParameterSpec(_StrictSpec):
     """A declared parameter with dims and dtype, the coordinates it has, and what a missing row of its data means."""
 
@@ -476,51 +586,39 @@ class ParameterSpec(_StrictSpec):
     """The condition that limits the coordinates of the parameter, in the condition grammar. Where it is false, the
     parameter is absent and a tool drops its rows of data there. ``missing:`` applies where it is true.
     """
-    missing: Annotated[RelationMissing | bool | int | float, WithJsonSchema(_MISSING_SCHEMA)] = 'refused'
+    missing: _Reading | MissingBySpec = 'refused'
     description: str | None = None
 
     @field_validator('missing', mode='before')
     @classmethod
-    def _a_reading_or_a_value(cls, v: object, info: ValidationInfo[object]) -> object:
-        """``inf`` is a string to YAML and a number to the expression grammar, so it is taken as the number.
+    def _a_mapping_is_by(cls, v: object, info: ValidationInfo[object]) -> object:
+        """A mapping is a [`MissingBySpec`][], so a refusal names the form written and not each form ``missing:`` takes.
 
-        A number on a float parameter loads as a float, so ``1`` and ``1.0`` are one spec and write one text.
+        A number on a float parameter loads as a float, in a mapping too, so ``1`` and ``1.0`` are one spec and write one
+        text.
         """
-        if v is None:
-            raise _missing_null(
-                'a parameter', 'Write absent for a row that is not there, or leave the key out for refused.'
-            )
-        if v in ('inf', '-inf'):
-            return float(cast('str', v))
-        if isinstance(v, str) and v not in get_args(RelationMissing):
-            msg = f'missing is the string {v!r}. It takes {_WORDS}, or a value: a number, true or false.'
-            raise ValueError(msg)
-        if isinstance(v, float) and math.isnan(v):
-            msg = 'missing is nan, and a parameter has no nan value. Write a number, or one of ' + _WORDS + '.'
-            raise ValueError(msg)
-        if info.data.get('dtype') == 'float' and isinstance(v, int) and not isinstance(v, bool):
-            return float(v)
-        return v
+        dtype = info.data.get('dtype')
+        if not isinstance(v, dict):
+            return _on_dtype(_a_reading(v), dtype)
+        by = cast('dict[str, object]', v)
+        if isinstance(fill := by.get('fill'), dict):
+            by = {**by, 'fill': {label: _on_dtype(x, dtype) for label, x in cast('dict[str, object]', fill).items()}}
+        if 'otherwise' in by:
+            by = {**by, 'otherwise': _on_dtype(by['otherwise'], dtype)}
+        return MissingBySpec.model_validate(by)
 
     @model_validator(mode='after')
     def _a_value_fits_the_dtype(self) -> ParameterSpec:
         """A value fills rows of the column, so it has the column's dtype, and a label has none."""
-        v = self.missing
-        if self.dtype == 'str' and not isinstance(v, str):
-            msg = f'missing: {_as_yaml(v)} on a str parameter, which takes refused or absent. A label has no value to fill.'
-            raise ValueError(msg)
-        if isinstance(v, str):
-            return self
-        if self.dtype == 'bool' and not isinstance(v, bool):
-            msg = f'missing: {_as_yaml(v)} on a bool parameter, which takes true or false.'
-            raise ValueError(msg)
-        if self.dtype != 'bool' and isinstance(v, bool):
-            msg = f'missing: {_as_yaml(v)} on a {self.dtype} parameter, which takes a number. Write 1 or 0.'
-            raise ValueError(msg)
-        if self.dtype == 'int' and isinstance(v, float):
-            msg = f'missing: {_as_yaml(v)} on an int parameter, which takes an integer. Write one, or declare dtype: float.'
+        keyed = self.missing.keyed if isinstance(self.missing, MissingBySpec) else [(None, self.missing)]
+        if msg := next(filter(None, (_misfit(v, self.dtype, key) for key, v in keyed)), None):
             raise ValueError(msg)
         return self
+
+    @property
+    def readings(self) -> tuple[ParameterReading, ...]:
+        """Every reading a missing row may take: the one ``missing:`` names, or each of a [`MissingBySpec`][]."""
+        return self.missing.readings if isinstance(self.missing, MissingBySpec) else (self.missing,)
 
 
 class BoundsSpec(_StrictSpec):
