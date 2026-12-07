@@ -5,8 +5,9 @@
 """The file: what it says, as every entry it may contain, rooted at [`Spec`][].
 
 The first public state. A [`Spec`][] holds one file's sections as the entries
-below, and [`BUILTIN_NAMES`][] is the closed set of operators an expression in
-one may call. Nothing here has seen data; what the file means is its
+below, [`BUILTIN_NAMES`][] is the closed set of operators an expression in
+one may call, and [`is_name`][] tells whether an expression can write a string
+as a name. Nothing here has seen data; what the file means is its
 [`program`][mathspec.spec.Spec.program].
 """
 
@@ -83,6 +84,7 @@ __all__ = [
     'SosSpec',
     'Spec',
     'VariableSpec',
+    'is_name',
 ]
 
 

@@ -260,11 +260,19 @@ def _parser() -> Lark:
 
 
 def is_name(text: str) -> bool:
-    """Whether the grammar reads *text* as one name, which is what an entry, a macro's formal and a relation's column are keyed by.
+    """Whether an expression can write *text* as one name.
 
-    The ``NAME`` terminal, less the spellings the grammar reads as its own: a
-    reserved word, in any case, and ``inf``. Answered without the parser,
-    which a spec would otherwise run once for every name it declares.
+    An entry, a macro's formal and a relation's column are keyed by a name. A
+    name starts with a letter or an underscore, and contains only letters,
+    digits and underscores after it. It is not a reserved word (``AND``,
+    ``OR``, ``NOT``, ``True`` or ``False``) in any case, and it is not
+    ``inf``, which an expression reads as the number infinity. The answer
+    agrees with the parser, but this function does not run the parser, so a
+    tool can call it for every name in a file.
+
+    ``True`` does not promise that [`to_spec`][mathspec.to_spec] loads an entry
+    of that name. ``to_spec`` still refuses an entry that shares its name with
+    an operator, such as ``sum``, or with another entry.
     """
     return re.fullmatch(NAME, text) is not None and text.upper() not in _RESERVED_UPPER and text != INFINITY
 

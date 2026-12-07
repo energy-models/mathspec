@@ -45,7 +45,7 @@ SURFACE = frozenset(
 NOT_CALLED = frozenset({'spec', 'program', 'errors', 'FormatName', 'SymbolTable'})
 
 #: The names `mathspec.spec` exports without defining them.
-SPEC_REEXPORTS = frozenset({'BUILTIN_NAMES'})
+SPEC_REEXPORTS = frozenset({'BUILTIN_NAMES', 'is_name'})
 
 #: What `Spec` promises beyond the sections a file declares: the two ways back
 #: out, the verb that writes a formulation out, and the program the file means.

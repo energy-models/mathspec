@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 import mathspec.program as program_module
-from mathspec._grammar import is_name, parse
+from mathspec._grammar import parse
 from mathspec._syntax import (
     MAX_DEPTH,
     AndNode,
@@ -38,6 +38,7 @@ from mathspec._syntax import (
 )
 from mathspec.errors import SchemaError
 from mathspec.program import And, Not, Or, ParameterDefined, _conjuncts
+from mathspec.spec import is_name
 from tests.grammar.generate import NAMES, NUMBERS, ODD
 
 
@@ -83,6 +84,22 @@ def _reads_as_one_name(text: str) -> bool:
 def test_a_name_is_what_the_parser_reads_as_one_name(text):
     """`is_name` answers without the parser, so this holds its answer to the parser's over the fuzzer's vocabulary."""
     assert is_name(text) == _reads_as_one_name(text), f'{text!r}: is_name and the parser part'
+
+
+@pytest.mark.parametrize(
+    ('text', 'expected'),
+    [
+        pytest.param('p_max', True, id='a-name'),
+        pytest.param('_x1', True, id='a-name-after-an-underscore'),
+        pytest.param('Inf', True, id='inf-in-another-case'),
+        pytest.param('And', False, id='a-reserved-word-in-mixed-case'),
+        pytest.param('inf', False, id='inf'),
+        pytest.param('1x', False, id='a-digit-first'),
+    ],
+)
+def test_a_tool_checks_a_name_with_is_name(text, expected):
+    """A tool asks whether an expression can write a name, and imports the answer from `mathspec.spec` (#1084)."""
+    assert is_name(text) is expected
 
 
 @pytest.mark.parametrize(
