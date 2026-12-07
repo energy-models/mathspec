@@ -260,19 +260,19 @@ def _parser() -> Lark:
 
 
 def is_name(text: str) -> bool:
-    """Whether an expression can write *text* as one name.
+    """Whether *text* can be one name in an expression.
 
     An entry, a macro's formal and a relation's column are keyed by a name. A
     name starts with a letter or an underscore, and contains only letters,
     digits and underscores after it. It is not a reserved word (``AND``,
     ``OR``, ``NOT``, ``True`` or ``False``) in any case, and it is not
-    ``inf``, which an expression reads as the number infinity. The answer
-    agrees with the parser, but this function does not run the parser, so a
-    tool can call it for every name in a file.
+    ``inf``, which is the number infinity. The answer agrees with the parser,
+    but this function does not run the parser, so a tool can call it for every
+    name in a file.
 
-    ``True`` does not promise that [`to_spec`][mathspec.to_spec] loads an entry
-    of that name. ``to_spec`` still refuses an entry that shares its name with
-    an operator, such as ``sum``, or with another entry.
+    An entry with such a name can still be refused at load:
+    [`to_spec`][mathspec.to_spec] refuses an entry that shares its name with an
+    operator, such as ``sum``, or with another entry.
     """
     return re.fullmatch(NAME, text) is not None and text.upper() not in _RESERVED_UPPER and text != INFINITY
 

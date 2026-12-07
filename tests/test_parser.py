@@ -79,7 +79,10 @@ def _reads_as_one_name(text: str) -> bool:
 
 
 @pytest.mark.parametrize(
-    'text', sorted({*NAMES, *NUMBERS, *ODD, '', ' ', ' x', 'x ', '(x)', 'a b', 'a-b', 'a.b', '1x', "'x'", 'f(x)'})
+    'text',
+    sorted(
+        {*NAMES, *NUMBERS, *ODD, '', ' ', ' x', 'x ', '(x)', 'a b', 'a-b', 'a.b', '1x', "'x'", 'f(x)', 'Inf', 'INF'}
+    ),
 )
 def test_a_name_is_what_the_parser_reads_as_one_name(text):
     """`is_name` answers without the parser, so this holds its answer to the parser's over the fuzzer's vocabulary."""
@@ -92,13 +95,15 @@ def test_a_name_is_what_the_parser_reads_as_one_name(text):
         pytest.param('p_max', True, id='a-name'),
         pytest.param('_x1', True, id='a-name-after-an-underscore'),
         pytest.param('Inf', True, id='inf-in-another-case'),
+        pytest.param('sum', True, id='an-operator-name'),
+        pytest.param('and', False, id='a-reserved-word-in-lower-case'),
         pytest.param('And', False, id='a-reserved-word-in-mixed-case'),
         pytest.param('inf', False, id='inf'),
         pytest.param('1x', False, id='a-digit-first'),
     ],
 )
 def test_a_tool_checks_a_name_with_is_name(text, expected):
-    """A tool asks whether an expression can write a name, and imports the answer from `mathspec.spec` (#1084)."""
+    """A tool imports `is_name` from `mathspec.spec` and gets the parser's answer for a name (#1084)."""
     assert is_name(text) is expected
 
 
