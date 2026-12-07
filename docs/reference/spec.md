@@ -7,8 +7,8 @@ SPDX-License-Identifier: CC-BY-4.0
 
 `mathspec.spec` contains the file as written: `Spec`, the class of each entry
 in its sections, and the operator names that an expression may call. The
-module also exports `is_name`, which returns whether a string can be a name in
-an expression. This page lists every name that the module exports, in
+module also exports `is_name`, which returns whether an entry can take a string
+as its name. This page lists every name that the module exports, in
 alphabetical order.
 
 <!-- prettier-ignore-start -->

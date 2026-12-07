@@ -6,8 +6,8 @@
 
 The first public state. A [`Spec`][] holds one file's sections as the entries
 below, and [`BUILTIN_NAMES`][] is the closed set of operators an expression in
-one may call. [`is_name`][] returns whether a string can be a name in an
-expression. Nothing here has seen data; what the file means is its
+one may call. [`is_name`][] returns whether an entry can take a string as its
+name. Nothing here has seen data; what the file means is its
 [`program`][mathspec.spec.Spec.program].
 """
 
@@ -36,8 +36,8 @@ from pydantic import (
 )
 
 from mathspec._frozen import Frozen
-from mathspec._grammar import NAME, NAME_RULE, is_name
-from mathspec._operators import BUILTIN_NAMES
+from mathspec._grammar import NAME, NAME_RULE, is_lexical_name
+from mathspec._operators import BUILTIN_NAMES, OPERATOR_NAMES
 from mathspec.errors import did_you_mean, schema_error
 from mathspec.program import (
     ConstraintSense,
@@ -116,6 +116,27 @@ def _by_name[V](entries: Mapping[str, V]) -> Frozen[str, V]:
 
 ByName = Annotated[Frozen[str, _T], AfterValidator(_by_name)]
 """A mapping keyed by name, such as a section's entries, sorted by name as it loads."""
+
+
+def is_name(text: str) -> bool:
+    """Whether an entry in any section can take *text* as its name.
+
+    A name starts with a letter or an underscore, and contains only letters,
+    digits and underscores after it. It is not a reserved word (``AND``,
+    ``OR``, ``NOT``, ``True`` or ``False``) in any case, and it is not
+    ``inf``, which is the number infinity. It is also not the name of an
+    operator, such as ``sum``, ``count`` or ``position``. Operators are
+    spelled in lower case, so ``Sum`` is a name.
+
+    For an entry that an expression can refer to, such as a dimension or a
+    variable, the function agrees with the name checks of
+    [`to_spec`][mathspec.to_spec]. A constraint may also take the name of an
+    operator. The function does not load a file, so a tool can call it for
+    every name it writes. True does not promise that the entry loads:
+    [`to_spec`][mathspec.to_spec] also refuses two entries with one name,
+    which only the whole file shows.
+    """
+    return is_lexical_name(text) and text not in OPERATOR_NAMES
 
 
 class _StrictSpec(BaseModel):
@@ -311,7 +332,7 @@ class RelationSpec(_StrictSpec):
     def _columns_are_names(self) -> RelationSpec:
         """A column named apart from its dimension is a name; one named after its dimension is held to it with the dimension."""
         named = [role for side in (self.key, self.values) if isinstance(side, Mapping) for role in side]
-        if unnamed := [role for role in named if not is_name(role)]:
+        if unnamed := [role for role in named if not is_lexical_name(role)]:
             msg = f'column {unnamed[0]!r} is not a name. {NAME_RULE}'
             raise ValueError(msg)
         return self
@@ -861,7 +882,7 @@ class MacroSpec(_StrictSpec):
         if twice := sorted({formal for formal in formals if formals.count(formal) > 1}):
             msg = f'formal {twice[0]!r} is named twice. Give each formal its own name.'
             raise ValueError(msg)
-        if unnamed := [formal for formal in formals if not is_name(formal)]:
+        if unnamed := [formal for formal in formals if not is_lexical_name(formal)]:
             msg = f'formal {unnamed[0]!r} is not a name. {NAME_RULE}'
             raise ValueError(msg)
         return self
@@ -1571,7 +1592,7 @@ class Spec(_StrictSpec):
             for section, value in sections
             if isinstance(value, Mapping)
             for name in value
-            if not is_name(name)
+            if not is_lexical_name(name)
         ]
         if errors:
             raise ValueError('\n'.join(errors))
