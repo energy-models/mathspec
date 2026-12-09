@@ -13,16 +13,17 @@ which TIMES writes with a second name for each set, `ALIAS(REG,R)` in
 
 The spec does the same with an [alias](../../reference/language/dimensions.md#alias):
 `from_region` has the labels of `region`, and `from_commodity` those of
-`commodity`. The relation `top_ire` lists the processes that carry each link,
-as TIMES' `TOP_IRE` does, and `ire_flo`, `trade_cost` and `export` exist only
-at its rows. A row of `ire_flo` outside `top_ire` is dropped, not refused.
+`commodity`. The dimension `top_ire` lists the processes that carry each
+link, as TIMES' `TOP_IRE` does. `ire_flo`, `trade_cost` and `export` are over
+its [members](../../reference/language/dimensions.md#an-entry-over-the-members),
+and exist only at its tuples. A row of `ire_flo` outside `top_ire` is dropped, not refused.
 The data of `ire_flo` has the five columns that the TIMES data already has,
 and no label is invented.
 
 `balance` adds the imports of each region and commodity over the far end of
 each link. It reads the exports at the near end: it sums them to each
 `from_region` and `from_commodity`, and reads those back onto `region` and
-`commodity` through the relation each alias implies.
+`commodity` through the [table of each alias](../../reference/language/dimensions.md#the-table-of-the-alias).
 
 The vintage and the timeslice of `IRE_FLO` are left out.
 

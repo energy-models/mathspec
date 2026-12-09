@@ -9,9 +9,11 @@ Units with ports is a specification of an optimisation model
 ([a spec](../reference/glossary.md#spec)) in which each unit attaches to buses
 through numbered ports. Each port number matches one of the `bus0`, `bus1`, …
 columns of an open-source power system modelling framework
-([PyPSA](https://pypsa.org)). The [relation](../reference/language/relations.md)
-`connection` lists the bus and the role of each port. Its key is the unit and
-the port, not the bus, so two ports of one unit may attach to the same bus.
+([PyPSA](https://pypsa.org)). The dimension
+`connection` lists the ports of each unit, and its
+[mappings](../reference/language/mappings.md) give each port a bus and a role.
+Its members are the unit and the port, not the bus, so two ports of one unit
+may attach to the same bus.
 
 `efficiency` is declared over every unit, port and snapshot. Its
 [`where:`](../reference/language/parameters-variables-constraints.md#where)

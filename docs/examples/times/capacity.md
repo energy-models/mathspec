@@ -17,10 +17,11 @@ without storage, with the upper bound only.
 
 The GAMS conditions map to the spec as follows:
 
-- `RTP_VINTYR` and `PRC_TS` are [relations](../../reference/language/relations.md),
-  and `act` exists only at the coordinates that both list.
-- `TS_MAP(R,S,TS)` is the relation `ts_map`, which names `timeslice` twice
-  under two column names.
+- `RTP_VINTYR` and `PRC_TS` are dimensions with
+  [members](../../reference/language/dimensions.md#over), and `act` exists
+  only at the coordinates that both list.
+- `TS_MAP(R,S,TS)` is the dimension `ts_map`, which names `timeslice` twice,
+  once through its alias `ts`.
 - `COEF_AF(…,'UP')` is the `where:` of `eq_capact_up`.
 - `NCAP_PASTI$PASTYEAR(V)` reads `0` where the data has no row.
 
