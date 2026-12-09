@@ -63,8 +63,8 @@ _OWN_REGION = (
 )
 _SHARED_REGION = (
     f"Variable 'x' lists 'demand' and 'supply' in dims:, which share 'region'. {_PAIRED_REGION.format('entry')} Write "
-    'the entry over the members, dims: [plant, region, site], with where: a relation keyed by [region, site] and one '
-    f'keyed by [plant, region]. {_OWN_REGION}'
+    'the entry over the members, dims: [plant, region, site], with where: demand AND supply. '
+    f'{_OWN_REGION}'
 )
 
 
@@ -114,8 +114,8 @@ class TestValidateExpressions:
             ),
             pytest.param(
                 {'constraints': {'cap': {'dims': ['g'], 'where': 'lkk', 'expression': 'p <= c'}}},
-                ("'lkk' not found", "Relations: ['lk']"),
-                id='a-mistyped-relation-in-a-where-lists-the-relations',
+                ("'lkk' not found", "Dimensions: ['g', 'h']"),
+                id='a-mistyped-name-in-a-where-lists-the-dimensions',
             ),
         ],
     )
@@ -157,8 +157,8 @@ class TestValidateExpressions:
         assert "Constraint 'c': 'also_nope' not found" in message, 'every entry is read, whatever an entry did'
 
     def test_a_refused_call_is_not_read_by_the_call_around_it(self):
-        """`sum(sum(p, over=lk[g]))`: the inner call writes a selection in `over=`, and the outer bare sum then said its operand was already a scalar, because the refused call was still built."""
-        message = _refusal(objective={'expression': 'sum(sum(p, over=lk[g]))'})
+        """`sum(sum(p, over=g[g]))`: the inner call writes a selection in `over=`, and the outer bare sum then said its operand was already a scalar, because the refused call was still built."""
+        message = _refusal(objective={'expression': 'sum(sum(p, over=g[g]))'})
         assert 'over= takes bare names. Write over=g' in message
         assert 'already a scalar' not in message, 'a refused call builds nothing for the call around it to read'
 
@@ -233,7 +233,7 @@ class TestValidateExpressions:
 
 
 def _kwarg_model(expression: str, dims: list[str] | None = None) -> dict[str, Any]:
-    """A model over (snapshot, generator), with `zone` a relation into `bus`.
+    """A model over (snapshot, generator), with `zone` a mapping into `bus`.
 
     `zone` deliberately targets a dim `p` does *not* carry: grouping into
     one it already has needs that dim twice, which is its own error.
@@ -246,7 +246,7 @@ def _kwarg_model(expression: str, dims: list[str] | None = None) -> dict[str, An
             'bus': {'dtype': 'str'},
             'generator': {'dtype': 'str'},
         },
-        'relations': {'zone': {'key': 'generator', 'values': 'bus'}},
+        'mappings': {'generator': {'bus': {'dim': 'bus'}}},
         'parameters': {'load': {'dims': ['snapshot']}},
         'variables': {'p': {'dims': ['snapshot', 'generator']}},
         'constraints': {'c': {'dims': ['snapshot'] if dims is None else dims, 'expression': expression}},
@@ -344,13 +344,13 @@ class TestDimensionKwargs:
             ),
             pytest.param(
                 'sum(p, over=generator, by=bus) == load',
-                ("'bus' is a dimension, and by= takes columns of a relation", "Columns over 'bus': ['zone[bus]']"),
+                ("'bus' is a dimension with no members and no mappings", "Columns over 'bus': ['generator[bus]']"),
                 id='by-names-a-dimension',
             ),
             pytest.param(
-                'sum(p, over=generator, by=zne[bus]) == load',
-                ('does not name a relation', "Did you mean 'zone'?"),
-                id='by-relation-typo',
+                'sum(p, over=generator, by=generatr[bus]) == load',
+                ('does not name a dimension', "Did you mean 'generator'?"),
+                id='by-dimension-typo',
             ),
             pytest.param(
                 'shift(p, along=snapshto, offset=1) == load',
@@ -368,7 +368,7 @@ class TestDimensionKwargs:
         ('expression', 'dims'),
         [
             pytest.param('sum(p, over=generator) == load', ['snapshot'], id='a-sum'),
-            pytest.param('sum(p, over=generator, by=zone[bus]) == load', ['snapshot', 'bus'], id='a-grouped-sum'),
+            pytest.param('sum(p, over=generator, by=generator[bus]) == load', ['snapshot', 'bus'], id='a-grouped-sum'),
             pytest.param(
                 "shift(p, along=snapshot, offset=1, edge='wrap') == load",
                 ['snapshot', 'generator'],
@@ -399,7 +399,7 @@ class TestDimensionKwargs:
                 id='a-dimension-named-twice',
             ),
             pytest.param(
-                "sum(p, over=g, by='lk')", 'sum(by=...) takes columns of one relation', id='a-quoted-relation'
+                "sum(p, over=g, by='g[h]')", 'sum(by=...) takes columns of one dimension', id='a-quoted-mapping'
             ),
         ],
     )
@@ -457,9 +457,9 @@ class TestDimensionKwargs:
                 id='parameter',
             ),
             pytest.param(
-                {'variables.p.where': "lk > 'b'"},
-                ["'lk' has dtype 'str', on which > is not defined", _NO_INEQUALITY_REWRITE],
-                id='relation-column',
+                {'variables.p.where': "g[h] > 'b'"},
+                ["'g[h]' has dtype 'str', on which > is not defined", _NO_INEQUALITY_REWRITE],
+                id='mapping-column',
             ),
             pytest.param(
                 {'conditions.late': "g <= 'b'", 'variables.p.where': 'late'},
@@ -467,12 +467,12 @@ class TestDimensionKwargs:
                 id='named-condition',
             ),
             pytest.param(
-                {'relations.lk2': {'key': 'g', 'values': 'h'}, 'variables.p.where': 'lk < lk2'},
+                {'mappings.g.lk2': {'dim': 'h'}, 'variables.p.where': 'g[h] < g[lk2]'},
                 [
                     "compares two columns over 'h', of dtype 'str', on which < is not defined",
                     'Compare them with == or !=, or precompute the comparison as a boolean parameter.',
                 ],
-                id='two-relation-columns',
+                id='two-mapping-columns',
             ),
             pytest.param(
                 {'variables.p.where': 'flag > 0'},
@@ -507,10 +507,10 @@ class TestADimensionWithOneOf:
             pytest.param({'variables.r.where': "h == 'west'"}, id='a-dimension-equal-to-a-label'),
             pytest.param({'variables.r.where': "h != 'west'"}, id='a-dimension-not-equal-to-a-label'),
             pytest.param({'variables.r.where': 'h == west'}, id='an-unquoted-label'),
-            pytest.param({'variables.p.where': "lk == 'west'"}, id='a-relation-column-over-the-dimension'),
-            pytest.param({'variables.p.where': "lk[h] != 'west'"}, id='a-named-relation-column'),
+            pytest.param({'variables.p.where': "g[h] == 'west'"}, id='a-mapping-column-over-the-dimension'),
+            pytest.param({'variables.p.where': "g[h] != 'west'"}, id='a-named-mapping-column'),
             pytest.param({'conditions.west': "h == 'west'"}, id='a-named-condition'),
-            pytest.param({'assumptions.west': {'holds': "lk != 'west'"}}, id='an-assumption'),
+            pytest.param({'assumptions.west': {'holds': "g[h] != 'west'"}}, id='an-assumption'),
         ],
     )
     def test_a_label_not_in_one_of_is_refused(self, patch):
@@ -529,7 +529,7 @@ class TestADimensionWithOneOf:
         'patch',
         [
             pytest.param({'variables.r.where': "h == 'north'"}, id='a-dimension'),
-            pytest.param({'variables.p.where': 'lk != south'}, id='a-relation-column'),
+            pytest.param({'variables.p.where': 'g[h] != south'}, id='a-mapping-column'),
         ],
     )
     def test_a_label_in_one_of_is_admitted(self, patch):
@@ -621,7 +621,7 @@ class TestAnUndeclaredKeywordIsRefusedOnce:
 
     SIGNATURE = (
         'The objective: shift() expects '
-        "shift(<expr>, along=<dim>, offset=<n>[, edge='wrap'|<number>][, within=<relation>[<column>]])"
+        "shift(<expr>, along=<dim>, offset=<n>[, edge='wrap'|<number>][, within=<dimension>[<column>]])"
     )
 
     @pytest.mark.parametrize(
@@ -649,7 +649,7 @@ class TestAnUndeclaredKeywordIsRefusedOnce:
 
     TEMPLATE_SIGNATURE = (
         "Macro 'm': shift() expects "
-        "shift(<expr>, along=<dim>, offset=<n>[, edge='wrap'|<number>][, within=<relation>[<column>]])"
+        "shift(<expr>, along=<dim>, offset=<n>[, edge='wrap'|<number>][, within=<dimension>[<column>]])"
     )
 
     @pytest.mark.parametrize(
@@ -764,14 +764,11 @@ class TestVersion:
         assert _spec().model_dump(exclude={'version'}) == _spec(version=0).model_dump(exclude={'version'})
 
 
-#: `position(dim)` needs a relation over *that* dimension, so one over it and one into it.
+#: `position(dim)` needs a mapping over *that* dimension, so one over it and one into it.
 POSITION_SPEC = to_spec(
     {
         'dimensions': {'snapshot': {'dtype': 'int', 'ordered': True}, 'period': {'dtype': 'int'}},
-        'relations': {
-            'period_of': {'key': 'snapshot', 'values': 'period'},
-            'starts_at': {'key': 'period', 'values': 'snapshot'},
-        },
+        'mappings': {'snapshot': {'period': {'dim': 'period'}}, 'period': {'snapshot': {'dim': 'snapshot'}}},
         'parameters': {'load': {'dims': ['snapshot']}},
         'variables': {'p': {'dims': ['snapshot']}},
     }
@@ -781,8 +778,8 @@ POSITION_SPEC = to_spec(
 class TestPositionResolves:
     """`position(dim)` — the conversion #32 put on the left-hand side.
 
-    A `by=` has to be a relation over *that* dimension, and that is the whole
-    test: a relation over anything else carries no row for a position to be a
+    A `by=` has to be a mapping over *that* dimension, and that is the whole
+    test: a mapping over anything else carries no row for a position to be a
     position in.
     """
 
@@ -790,7 +787,7 @@ class TestPositionResolves:
         ('mask', 'position', 'by'),
         [
             ('position(snapshot) == 0', 0, None),
-            ('position(snapshot, within=period_of[period]) == 0', 0, 'period_of'),
+            ('position(snapshot, within=snapshot[period]) == 0', 0, 'snapshot'),
         ],
         ids=['first', 'first of each period'],
     )
@@ -810,14 +807,14 @@ class TestPositionResolves:
             ('position(nope) == 0', ["'nope' is not declared"]),
             (
                 'position(snapshot, within=load[snapshot]) == 0',
-                ['position(within=load[...]) does not name a relation', "Declare it under 'relations:'"],
+                ['position(within=load[...]) does not name a dimension', "Declare the mapping under 'mappings:'"],
             ),
             (
-                'position(snapshot, within=starts_at[snapshot]) == 0',
+                'position(snapshot, within=period[snapshot]) == 0',
                 ["no key column over 'snapshot'", "Its key is ['period']"],
             ),
         ],
-        ids=['a parameter', 'undeclared', 'within= is not a relation', 'within= is over another dim'],
+        ids=['a parameter', 'undeclared', 'within= is not a mapping', 'within= is over another dim'],
     )
     def test_it_refuses(self, mask: str, fragments: list[str]):
         with pytest.raises(LanguageError) as excinfo:
@@ -848,17 +845,17 @@ class TestAWhereSideIsReadInResolution:
             ),
             pytest.param(
                 'position(g, h) == 0',
-                ('this position() call is not of the form position(<dim>[, within=<relation>[<column>]])',),
+                ('this position() call is not of the form position(<dim>[, within=<dimension>[<column>]])',),
                 id='a-position-with-two-dimensions',
             ),
             pytest.param(
                 'position(g, edge=1) == 0',
-                ('this position() call is not of the form position(<dim>[, within=<relation>[<column>]])',),
+                ('this position() call is not of the form position(<dim>[, within=<dimension>[<column>]])',),
                 id='a-position-with-a-kwarg-it-lacks',
             ),
             pytest.param(
                 'position(g, by=[lk, lk2]) == 0',
-                ('this position() call is not of the form position(<dim>[, within=<relation>[<column>]])',),
+                ('this position() call is not of the form position(<dim>[, within=<dimension>[<column>]])',),
                 id='a-position-by-a-list',
             ),
         ],
@@ -886,8 +883,8 @@ class TestAWhereSideIsReadInResolution:
             pytest.param({'expressions.e': 'c * 2'}, 'k < e', id='a-named-expression-on-the-right'),
             pytest.param(
                 {'parameters.d': {'dims': ['h']}},
-                'c <= at(d, by=lk[h])',
-                id='a-lookup-through-a-relation',
+                'c <= at(d, by=g[h])',
+                id='a-lookup-through-a-mapping',
             ),
             pytest.param(
                 {}, 'c - shift(c, along=g, offset=1, edge=0) <= k AND position(g) > 0', id='a-translation-with-its-edge'
@@ -943,9 +940,9 @@ class TestAWhereSideIsReadInResolution:
                 id='a-side-outside-the-frame',
             ),
             pytest.param(
-                {'variables.p.where': 'lk[h] > 2 * k'},
-                ("'lk[h]' is a relation column in arithmetic", 'Compare it alone against a literal or a column'),
-                id='a-relation-column-inside-arithmetic',
+                {'variables.p.where': 'g[h] > 2 * k'},
+                ("'g[h]' is a table column in arithmetic", 'Compare it alone against a literal or a column'),
+                id='a-mapping-column-inside-arithmetic',
             ),
             pytest.param(
                 {'variables.p.where': "2 * k == 'x'"},
@@ -1046,7 +1043,7 @@ class TestATermIsHeldToItsPlaceInResolution:
             pytest.param('sum([p], over=g) <= k', ('[p] is a list of names',), id='a-list-as-the-operand'),
             pytest.param("p + 'x' <= c", ("'x' is a quoted keyword",), id='a-label'),
             pytest.param(
-                'p + lk[h] <= c', ('lk[h] names columns of a relation', 'A relation is not a value'), id='a-column'
+                'p + g[h] <= c', ('g[h] names columns of a dimension', 'A column is not a value'), id='a-column'
             ),
             pytest.param(
                 '(p <= 1) + 1 <= c',
@@ -1085,7 +1082,7 @@ class TestATermIsHeldToItsPlaceInResolution:
             pytest.param('NOT 3', ("'3' is a number",), id='a-number-under-not'),
             pytest.param("'north'", ("'north' is a quoted label", "as in tech == 'north'"), id='a-label'),
             pytest.param(
-                'lk[h]', ("'lk[h]' names a column of 'lk' and tests nothing", "the bare name 'lk'"), id='a-column'
+                'g[h]', ("'g[h]' is true at every coordinate", 'declare the mapping missing: absent'), id='a-column'
             ),
             pytest.param('[g, h]', ('[g, h] is a list of names',), id='a-list'),
             pytest.param(
@@ -1100,11 +1097,11 @@ class TestATermIsHeldToItsPlaceInResolution:
                 id='a-condition-compared',
             ),
             pytest.param(
-                "lk[g, h] == 'x'",
-                ("'lk[g, h]' names 2 columns", 'Compare each column on its own: lk[g] == … AND lk[h] == ….'),
+                "g[g, h] == 'x'",
+                ("'g[g, h]' names 2 columns", 'Compare each column on its own: g[g] == … AND g[h] == ….'),
                 id='two-columns-compared',
             ),
-            pytest.param('lk[h] + 1 > 0', ('lk[h] names columns of a relation',), id='a-column-in-arithmetic'),
+            pytest.param('g[h] + 1 > 0', ('g[h] names columns of a dimension',), id='a-column-in-arithmetic'),
             pytest.param(
                 'tag == c[x]', ("'c[x]' reads a column of 'c', which is a parameter",), id='a-column-of-a-parameter'
             ),
@@ -1134,7 +1131,7 @@ class TestATermIsHeldToItsPlaceInResolution:
         for fragment in fragments:
             assert fragment in str(caught.value)
 
-    def test_a_column_of_an_undeclared_relation_is_no_label(self):
+    def test_a_column_of_an_undeclared_mapping_is_no_label(self):
         """`tag == nope[x]` loaded, as a comparison of `tag` with the label ``nope[x]``.
 
         A side was carried as its spelling, and a spelling the file declared
@@ -1147,7 +1144,7 @@ class TestATermIsHeldToItsPlaceInResolution:
         ('where', 'plain'),
         [
             pytest.param("tag == ('north')", "tag == 'north'", id='parentheses-around-a-label'),
-            pytest.param("(lk[h]) == 'north'", "lk[h] == 'north'", id='parentheses-around-a-column'),
+            pytest.param("(g[h]) == 'north'", "g[h] == 'north'", id='parentheses-around-a-column'),
             pytest.param(
                 'shift(along=g, offset=1, flag)', 'shift(flag, along=g, offset=1)', id='a-keyword-before-the-condition'
             ),
@@ -1175,9 +1172,9 @@ class TestAConditionIsAnOperand:
             pytest.param('shift(flag, along=g, offset=1)', id='a-translated-mask'),
             pytest.param('shift(flag, along=g, offset=-1)', id='a-translation-forwards'),
             pytest.param('count(shift(flag, along=g, offset=1), over=g) >= 1', id='a-translation-under-a-count'),
-            pytest.param('at(r, by=lk[h])', id='a-mask-read-through-a-relation'),
-            pytest.param("flag AND NOT at(h == 'north', by=lk[h])", id='a-read-under-connectives'),
-            pytest.param('count(at(r, by=lk[h]), over=g) >= 1', id='a-read-under-a-count'),
+            pytest.param('at(r, by=g[h])', id='a-mask-read-through-a-mapping'),
+            pytest.param("flag AND NOT at(h == 'north', by=g[h])", id='a-read-under-connectives'),
+            pytest.param('count(at(r, by=g[h]), over=g) >= 1', id='a-read-under-a-count'),
         ],
     )
     def test_a_shape_the_language_admits(self, where):
@@ -1185,34 +1182,37 @@ class TestAConditionIsAnOperand:
         assert mask is not None, 'the condition decides some rows, so it is a mask rather than nothing'
 
     @pytest.mark.parametrize(
-        ('where', 'dims', 'reads'),
+        ('where', 'dims', 'reads', 'shown'),
         [
             pytest.param(
                 'at(has_curve, by=cost_of[curve])',
-                ['effect', 'flow'],
+                ['cost_of'],
                 {'has_curve', 'cost_of'},
-                id='the-key-that-arrives-is-several-columns',
+                {'has_curve', 'curve'},
+                id='the-key-that-arrives-is-a-dimension-with-members',
             ),
             pytest.param(
-                'at(has_cost, by=pair_of[flow, effect])',
+                'at(has_cost, by=curve[flow, effect])',
                 ['curve'],
-                {'has_cost', 'pair_of'},
+                {'has_cost', 'curve'},
+                {'has_cost', 'flow', 'effect'},
                 id='the-read-names-several-columns',
             ),
         ],
     )
-    def test_a_read_names_several_columns_as_an_expression_does(self, where, dims, reads):
-        """A where string reads several columns of one relation, as an expression does (#781).
+    def test_a_read_names_several_columns_as_an_expression_does(self, where, dims, reads, shown):
+        """A where string reads several columns of one table, as an expression does (#781).
 
         A piecewise entry whose mask is read through a walk into `[flow, effect]`
         writes this `where:`, and the load failed on its own assertion.
         """
         spec = to_spec(
             {
-                'dimensions': {name: {'dtype': 'str'} for name in ('curve', 'effect', 'flow')},
-                'relations': {
-                    'cost_of': {'key': ['flow', 'effect'], 'values': 'curve'},
-                    'pair_of': {'key': 'curve', 'values': ['flow', 'effect']},
+                'dimensions': {name: {'dtype': 'str'} for name in ('curve', 'effect', 'flow')}
+                | {'cost_of': {'over': ['flow', 'effect'], 'missing': 'refused'}},
+                'mappings': {
+                    'cost_of': {'curve': {'dim': 'curve'}},
+                    'curve': {'flow': {'dim': 'flow'}, 'effect': {'dim': 'effect'}},
                 },
                 'parameters': {
                     'has_curve': {'dims': ['curve'], 'dtype': 'bool'},
@@ -1226,24 +1226,24 @@ class TestAConditionIsAnOperand:
         mask = spec.program.constraints['k'].where
         assert mask is not None
         assert sorted(mask.dims) == dims, 'the read lands on the columns the other end names'
-        assert mask.names_read == reads, 'a consumer attaches the relation as well as the operand'
+        assert mask.names_read == reads, 'a tool attaches the table as well as the operand'
         assert to_spec(spec.to_yaml()).program == spec.program, 'the where string reads back to the same mask'
         for fmt in ('markdown', 'latex', 'typst'):
             printed = typeset_line(spec, 'k', fmt).replace('\\_', '_')
-            assert all(name in printed for name in reads), (
-                f'{fmt} prints the operand and the relation it is read through'
+            assert all(name in printed for name in shown), (
+                f'{fmt} prints the operand and the mapping it is read through'
             )
 
     @pytest.mark.parametrize(
         ('where', 'fragments'),
         [
             pytest.param(
-                'count(flag, by=lk) >= 2',
+                'count(flag, by=g[h]) >= 2',
                 ("count(<condition>) needs 'over='",),
                 id='a-count-with-no-over',
             ),
             pytest.param(
-                'count(flag, over=g, by=lk) >= 2',
+                'count(flag, over=g, by=g[h]) >= 2',
                 ("does not take 'by='", "It takes only 'over='."),
                 id='a-count-with-a-keyword-it-lacks',
             ),
@@ -1268,7 +1268,7 @@ class TestAConditionIsAnOperand:
                 id='a-count-inside-arithmetic',
             ),
             pytest.param(
-                'count(flag, over=g) >= lk[h]',
+                'count(flag, over=g) >= g[h]',
                 ('a count is compared against a value that is not a literal whole number',),
                 id='a-count-against-a-column',
             ),
@@ -1338,29 +1338,29 @@ class TestAConditionIsAnOperand:
                 id='a-translation-by-a-parameter',
             ),
             pytest.param(
-                'at(r, by=lk)',
-                ('at(by=lk) names the relation and none of its columns',),
+                'at(r, by=g)',
+                ('at(by=g) names the dimension and none of its columns',),
                 id='a-read-naming-no-columns',
             ),
             pytest.param(
-                'at(r, by=lk[h], edge=0)',
+                'at(r, by=g[h], edge=0)',
                 ("does not take 'edge='", "It takes only 'by='."),
                 id='a-read-with-a-keyword-it-lacks',
             ),
             pytest.param(
-                'at(flag, by=lk[h])',
-                ("at(by=lk[h]) joins on ['h'], which the condition does not carry",),
+                'at(flag, by=g[h])',
+                ("at(by=g[h]) joins on ['h'], which the condition does not carry",),
                 id='a-read-through-a-dim-the-condition-lacks',
             ),
             pytest.param(
-                'at(flag, by=lk[g])',
-                ("at(by=lk[g]) names ['g'], a key column of 'lk'. A lookup reads value columns at the key",),
+                'at(flag, by=g[g])',
+                ("at(by=g[g]) names ['g'], a key column of 'g'. A lookup reads value columns at the key",),
                 id='a-read-of-a-key-column',
             ),
             pytest.param(
                 'at(r, by=nope[h])',
-                ('at(by=nope[...]) does not name a relation',),
-                id='a-read-through-no-relation',
+                ('at(by=nope[...]) does not name a dimension',),
+                id='a-read-through-no-mapping',
             ),
             pytest.param(
                 'sum_back(flag, along=g, window=2)',
@@ -1380,7 +1380,7 @@ class TestAConditionIsAnOperand:
         [
             pytest.param('count(nope, over=g) >= 2', id='under-a-count'),
             pytest.param('shift(nope, along=g, offset=1)', id='under-a-translation'),
-            pytest.param('at(nope, by=lk[h])', id='under-a-read'),
+            pytest.param('at(nope, by=g[h])', id='under-a-read'),
         ],
     )
     def test_a_name_the_operand_does_not_declare_is_reported_rather_than_walked(self, where):
@@ -1410,18 +1410,18 @@ class TestAConditionIsAnOperand:
         )
         assert 'it counts the coordinates a condition admits, which only the data decides' in message
 
-    def test_an_inequality_between_two_relation_columns_is_undecidable_in_a_case_when(self):
-        """The analysis does not decide an inequality between two relation columns, whatever their dtype.
+    def test_an_inequality_between_two_columns_is_undecidable_in_a_case_when(self):
+        """The analysis does not decide an inequality between two columns, whatever their dtype.
 
-        Before, the refusal said that two relations have no order, which is false for two int columns.
+        Before, the refusal said that two columns have no order, which is false for two int columns.
         """
         message = _refusal(
-            **{'dimensions.h': {'dtype': 'int'}, 'relations.lk2': {'key': 'g', 'values': 'h'}},
+            **{'dimensions.h': {'dtype': 'int'}, 'mappings.g.lk2': {'dim': 'h'}},
             expressions={
                 'pick': {
                     'dims': ['g'],
                     'cases': {
-                        'below': {'when': 'lk < lk2', 'expression': '1'},
+                        'below': {'when': 'g[h] < g[lk2]', 'expression': '1'},
                         'some': {'when': 'c > 0', 'expression': '2'},
                     },
                     'otherwise': '0',
@@ -1429,23 +1429,23 @@ class TestAConditionIsAnOperand:
             },
             constraints={'cap': {'dims': ['g'], 'expression': 'p <= pick'}},
         )
-        assert 'this analysis does not decide an inequality between two relation columns' in message, message
+        assert 'this analysis does not decide an inequality between two columns' in message, message
         assert 'no order' not in message, message
 
     @pytest.mark.parametrize(
         ('first', 'second', 'witness'),
         [
-            pytest.param('two[a] > 3', 'two[b] <= 3', 'two[a] is 4.0, two[b] is 2.0', id='inequalities'),
-            pytest.param('two[a] == 3', 'two[b] == 4', 'two[a] is 3.0, two[b] is 4.0', id='equalities'),
+            pytest.param('g[a] > 3', 'g[b] <= 3', 'g[a] is 4.0, g[b] is 2.0', id='inequalities'),
+            pytest.param('g[a] == 3', 'g[b] == 4', 'g[a] is 3.0, g[b] is 4.0', id='equalities'),
         ],
     )
-    def test_two_columns_of_one_relation_are_not_proved_apart_in_a_case_when(self, first, second, witness):
+    def test_two_columns_of_one_mapping_are_not_proved_apart_in_a_case_when(self, first, second, witness):
         """One row holds a value in each column, so a test on one column does not exclude a test on the other.
 
         Before, both columns were read as one value, and two cases that a row can satisfy together loaded.
         """
         message = _refusal(
-            **{'dimensions.n': {'dtype': 'int'}, 'relations.two': {'key': 'g', 'values': {'a': 'n', 'b': 'n'}}},
+            **{'dimensions.n': {'dtype': 'int'}, 'mappings.g.a': {'dim': 'n'}, 'mappings.g.b': {'dim': 'n'}},
             expressions={
                 'pick': {
                     'dims': ['g'],
@@ -1459,13 +1459,13 @@ class TestAConditionIsAnOperand:
 
     @staticmethod
     def _read_beside(other: str) -> dict[str, Any]:
-        """A case on `at(r, by=lk[h])` beside a case on *other*, over `g`."""
+        """A case on `at(r, by=g[h])` beside a case on *other*, over `g`."""
         return {
             'expressions': {
                 'pick': {
                     'dims': ['g'],
                     'cases': {
-                        'mapped': {'when': 'at(r, by=lk[h])', 'expression': '1'},
+                        'mapped': {'when': 'at(r, by=g[h])', 'expression': '1'},
                         'other': {'when': other, 'expression': '2'},
                     },
                     'otherwise': '0',
@@ -1474,12 +1474,12 @@ class TestAConditionIsAnOperand:
             'constraints': {'cap': {'dims': ['g'], 'expression': 'p <= pick'}},
         }
 
-    def test_a_read_through_a_relation_and_its_negation_load_in_a_case_when(self):
-        """A coordinate reads one row of the relation, so a case split by the read is decided at load.
+    def test_a_read_through_a_mapping_and_its_negation_load_in_a_case_when(self):
+        """A coordinate reads one row of the mapping, so a case split by the read is decided at load.
 
-        Before, every read through a relation was refused as undecidable, and this pair did not load.
+        Before, every read through a mapping was refused as undecidable, and this pair did not load.
         """
-        assert _spec(**self._read_beside('not at(r, by=lk[h])')).expressions['pick'].cases, 'the two cases load'
+        assert _spec(**self._read_beside('not at(r, by=g[h])')).expressions['pick'].cases, 'the two cases load'
 
     def test_a_read_beside_a_free_parameter_is_refused_with_a_witness(self):
         """`c` does not depend on the read, so one coordinate satisfies both cases.
@@ -1487,25 +1487,25 @@ class TestAConditionIsAnOperand:
         Before, the pair was refused as undecidable, with no witness.
         """
         message = _refusal(**self._read_beside('c > 0'))
-        assert 'both claim the value where r through lk[h] is true, c is 1.0' in message, message
+        assert 'both claim the value where r through g[h] is true, c is 1.0' in message, message
 
-    def test_a_read_landing_outside_the_frame_names_the_relation(self):
+    def test_a_read_landing_outside_the_frame_names_the_mapping(self):
         """The read adds the dims it lands on, so a mask over the coarse side cannot carry the fine one."""
-        message = _refusal(constraints={'cap': {'dims': ['h'], 'where': 'at(r, by=lk[h])', 'expression': 'r <= 1'}})
-        assert "a condition read through 'lk' reads dims ['g'] outside the declared dims ['h']" in message
+        message = _refusal(constraints={'cap': {'dims': ['h'], 'where': 'at(r, by=g[h])', 'expression': 'r <= 1'}})
+        assert "a condition read through 'g' reads dims ['g'] outside the declared dims ['h']" in message
 
     def test_a_read_given_an_edge_is_not_told_about_translations(self):
         """The edge sentence explains a shift; under a read it would explain an operator the file did not write."""
         with pytest.raises(LanguageError) as caught:
-            where_of('at(r, by=lk[h], edge=0)', Namespace(_spec()), 'probe')
+            where_of('at(r, by=g[h], edge=0)', Namespace(_spec()), 'probe')
         assert 'translation' not in str(caught.value)
 
-    def test_a_read_lands_on_the_dims_it_produces_and_reads_the_relation(self):
-        """The mask is over what the relation maps onto, and a consumer attaches the relation as well as the operand."""
-        mask = where_of("at(h == 'north', by=lk[h])", Namespace(_spec()), 'probe')
+    def test_a_read_lands_on_the_dims_it_produces_and_reads_the_table(self):
+        """The mask is over the subject of the mapping, and a tool attaches the table as well as the operand."""
+        mask = where_of("at(h == 'north', by=g[h])", Namespace(_spec()), 'probe')
         assert mask is not None
-        assert sorted(mask.dims) == ['g'], "'h' is read at lk(g), so g is all the mask is over"
-        assert mask.names_read == frozenset({'lk'}), 'the relation is data a consumer attaches, the label is not'
+        assert sorted(mask.dims) == ['g'], "'h' is read at g[h](g), so g is all the mask is over"
+        assert mask.names_read == frozenset({'g'}), 'the table is data a tool attaches, the label is not'
 
     def test_a_count_reduces_the_dim_it_counts_along_away(self):
         """The count is one number per remaining coordinate, so a claim about each group needs no word for the group."""
@@ -1611,235 +1611,213 @@ class TestRulesDecidedWithoutData:
                 id='sos-whose-expansion-collides-with-an-entry',
             ),
             pytest.param(
-                {'relations.tag': {'key': 'g', 'dtype': 'str'}},
-                ("unknown key 'dtype' in a relation entry. Valid keys: description, key, missing, values.",),
-                id='relation-with-a-dtype-of-its-own',
-            ),
-            pytest.param({'relations.tag': {'key': 'g'}}, ('has 1 column(s)',), id='relation-with-one-column'),
-            pytest.param(
-                {'relations.lk.values': 'z'}, ("references undeclared dimension 'z'",), id='relation-over-undeclared'
+                {'mappings.g.x': {'dim': 'h', 'dtype': 'str'}},
+                ("unknown key 'dtype' in a mapping entry. Valid keys: description, dim, missing.",),
+                id='mapping-with-a-dtype-of-its-own',
             ),
             pytest.param(
-                {'relations.lk.key': ['g', 'h']},
-                ("names column 'h' under both 'key:' and 'values:'", 'values: {<name>: h}'),
-                id='relation-naming-one-column-on-both-sides',
+                {'relations': {'lk': {'key': 'g', 'values': 'h'}}},
+                ("unknown key 'relations' in the top level of the file",),
+                id='a-relations-section',
             ),
             pytest.param(
-                {'relations.lk': {'key': [], 'values': ['g', 'h']}},
-                ('names no key column', "Name the columns that identify a row under 'key:'"),
-                id='relation-with-an-empty-key',
+                {'mappings.z.h': {'dim': 'h'}},
+                ("mappings: 'z' is no declared dimension", 'Dimensions: g, h.'),
+                id='mapping-under-a-subject-that-is-no-dimension',
             ),
             pytest.param(
-                {'relations.pair': {'key': {'g0': 'g', 'g1': 'g'}, 'values': 'h'}},
-                ("has two key columns over 'g' (['g0', 'g1'])", 'Key the table by one column over each dimension'),
-                id='relation-keyed-twice-over-one-dimension',
+                {'mappings.c.h': {'dim': 'h'}},
+                ("mappings: 'c' is no declared dimension",),
+                id='mapping-under-a-parameter',
             ),
             pytest.param(
-                {'relations.odd': {'key': {'h': 'g'}, 'values': {'x': 'h'}}},
-                ("names column 'h' after dimension 'h', but the column is over 'g'",),
-                id='relation-column-named-after-a-dimension-it-is-not-over',
+                {'dimensions.from_g': {'alias': 'g'}, 'mappings.from_g.h': {'dim': 'h'}},
+                (
+                    "mappings: 'from_g' is an alias of 'g'",
+                    'Declare them on the dimension it is an alias of: mappings: g:.',
+                ),
+                id='mapping-under-an-alias',
             ),
             pytest.param(
-                {'relations.lk.key': ['g', 'z']},
-                ("references undeclared dimension 'z'",),
-                id='relation-key-undeclared',
+                {'mappings.g.g': {'dim': 'h'}},
+                ("Mapping 'g[g]' has the name of its subject", 'g: {<name>: {dim: h}}'),
+                id='mapping-named-after-its-subject',
             ),
             pytest.param(
-                {'relations.lk': {'key': ['g', 'g']}},
-                ("names dimension 'g' twice under 'key:'", 'key: {g0: g, g1: g}'),
-                id='relation-keying-a-dim-twice-without-roles',
+                {'dimensions.pair': {'over': ['g', 'h']}, 'mappings.pair.g': {'dim': 'h'}},
+                ("Mapping 'pair[g]' has the name of a member of 'pair'", 'Rename the mapping after what it holds.'),
+                id='mapping-named-after-a-member-of-its-subject',
             ),
             pytest.param(
-                {'relations.lk.values': ['h', 'h']},
-                ("names dimension 'h' twice under 'values:'", 'values: {h0: h, h1: h}'),
-                id='relation-valuing-a-dim-twice-without-roles',
+                {'mappings.g.x': {'dim': 'h', 'missing': 0}},
+                ('missing: 0 on a mapping, which takes refused or absent',),
+                id='mapping-with-a-reading-for-a-missing-label',
             ),
-            pytest.param({'relations.lk': {'key': []}}, ('has 0 column(s)',), id='relation-with-no-columns'),
+            pytest.param(
+                {'mappings.g.to bus': {'dim': 'h'}},
+                ("Mapping 'g[to bus]': 'to bus' is not a name",),
+                id='mapping-with-a-name-no-expression-could-write',
+            ),
+            pytest.param(
+                {'mappings.g.x': {'dim': 'z'}},
+                ("Mapping 'g[x]' references undeclared dimension 'z'",),
+                id='mapping-onto-undeclared',
+            ),
+            pytest.param(
+                {'dimensions.z': {}, 'mappings.g.z': {'dim': 'h'}},
+                ("Mapping 'g[z]' is named after dimension 'z', but its dim: is 'h'",),
+                id='mapping-named-after-a-dimension-it-is-not-onto',
+            ),
             pytest.param(
                 {
                     'dimensions.z': {},
-                    'relations.lk': {'key': ['g', 'z'], 'values': 'h'},
+                    'dimensions.lk': {'over': ['g', 'z'], 'missing': 'refused'},
+                    'mappings.lk.h': {'dim': 'h'},
                     'variables.q.dims': ['g', 'h', 'z'],
-                    'objective': {'expression': 'sum(sum(q, over=g, by=lk[h]))'},
+                    'objective': {'expression': 'sum(sum(q, over=g, by=g[h]))'},
                 },
-                ("sum(by=lk[h]) groups by ['h'], which the expression already carries",),
+                ("sum(by=g[h]) groups by ['h'], which the expression already carries",),
                 id='grouping-by-a-dim-the-operand-carries',
             ),
             pytest.param(
-                {'objective': {'expression': 'sum(sum(p, over=g, by=lk[z]))'}},
-                ("sum(by=lk[z]) names ['z'], which is no column of 'lk'. Name one of its columns, ['g', 'h']",),
-                id='a-column-the-relation-lacks',
+                {'objective': {'expression': 'sum(sum(p, over=g, by=g[z]))'}},
+                ("sum(by=g[z]) names ['z'], which is no column of 'g'. Name one of its columns, ['g', 'h']",),
+                id='a-column-the-mapping-lacks',
             ),
             pytest.param(
                 {
                     'dimensions.z': {},
-                    'relations.bare': {'key': {'a': 'g', 'b': 'g', 'm': 'z'}},
-                    'objective': {'expression': 'sum(sum(p, over=g, by=bare[m]))'},
+                    'dimensions.rel': {'over': ['g', 'z']},
+                    'objective': {'expression': 'sum(sum(r, over=h, by=rel[z]))'},
                 },
                 (
-                    "over=g names no column of 'bare', so the sum reads nothing through 'bare'",
-                    "the columns over 'g' are ['a', 'b']",
+                    "over=h names no column of 'rel', so the sum reads nothing through 'rel'",
+                    "its columns are ['g', 'z']",
                 ),
-                id='a-dimension-two-columns-are-over-is-no-column',
+                id='a-sum-reading-nothing-through-its-table',
             ),
             pytest.param(
                 {
                     'dimensions.z': {},
-                    'relations.lz': {'key': 'g', 'values': 'z'},
-                    'objective': {'expression': 'sum(sum(q, over=h, by=lz[z]))'},
+                    'mappings.g.z': {'dim': 'z'},
+                    'objective': {'expression': 'sum(sum(p, over=g[g], by=g[h]))'},
                 },
-                ("over=h names no column of 'lz', so the sum reads nothing through 'lz'", "its columns are ['g', 'z']"),
-                id='a-sum-reading-nothing-through-its-relation',
-            ),
-            pytest.param(
-                {
-                    'dimensions.z': {},
-                    'relations.lz': {'key': 'g', 'values': 'z'},
-                    'objective': {'expression': 'sum(sum(p, over=lz[g], by=lk[h]))'},
-                },
-                ('sum(over=lz[g]) names a relation, and over= takes bare names. Write over=g',),
+                ('sum(over=g[g]) names columns in brackets, and over= takes bare names. Write over=g',),
                 id='a-selection-in-over-beside-by',
             ),
             pytest.param(
-                {'objective': {'expression': 'sum(sum(p, over=h, by=lk[h]))'}},
+                {'objective': {'expression': 'sum(sum(p, over=h, by=g[h]))'}},
                 ("over= and by= both name ['h']",),
                 id='over-and-by-the-same-column',
             ),
             pytest.param(
-                {'objective': {'expression': 'sum(sum(p, over=nope, by=lk[h]))'}},
-                ("over=nope names no column of 'lk', whose columns are ['g', 'h'], and no dimension",),
+                {'objective': {'expression': 'sum(sum(p, over=nope, by=g[h]))'}},
+                ("over=nope names no column of 'g', whose columns are ['g', 'h'], and no dimension",),
                 id='a-name-neither-a-column-nor-a-dimension',
             ),
             pytest.param(
                 {
                     'dimensions.z': {},
-                    'relations.lz': {'key': 'g', 'values': ['h', 'z']},
-                    'objective': {'expression': 'sum(sum(p, over=g, by=lz[h, h]))'},
+                    'mappings.g.lz_h': {'dim': 'h'},
+                    'mappings.g.z': {'dim': 'z'},
+                    'objective': {'expression': 'sum(sum(p, over=g, by=g[lz_h, lz_h]))'},
                 },
-                ('sum(by=lz[h, h]) names a column twice',),
+                ('sum(by=g[lz_h, lz_h]) names a column twice',),
                 id='a-to-list-naming-a-column-twice',
             ),
             pytest.param(
                 {
-                    'relations.lz': {'key': 'g', 'values': {'h0': 'h', 'h1': 'h'}},
-                    'objective': {'expression': 'sum(sum(p, over=[h0, h1], by=lz[g]))'},
+                    'mappings.g.h0': {'dim': 'h'},
+                    'mappings.g.h1': {'dim': 'h'},
+                    'objective': {'expression': 'sum(sum(p, over=[h0, h1], by=g[g]))'},
                 },
                 ("['h0', 'h1'] are columns over one dimension, ['h'], and the operand carries each dimension once",),
                 id='a-from-list-naming-two-columns-over-one-dimension',
             ),
             pytest.param(
-                {'objective': {'expression': 'sum(shift(p, along=g, offset=1, edge=0, within=lk[h], over=g))'}},
+                {'objective': {'expression': 'sum(shift(p, along=g, offset=1, edge=0, within=g[h], over=g))'}},
                 (
                     "shift() expects shift(<expr>, along=<dim>, offset=<n>[, edge='wrap'|<number>]"
-                    '[, within=<relation>[<column>]])',
+                    '[, within=<dimension>[<column>]])',
                 ),
                 id='a-partition-takes-no-from',
             ),
             pytest.param(
                 {
                     'dimensions.z': {},
-                    'relations.lz': {'key': 'g', 'values': ['h', 'z']},
-                    'objective': {'expression': 'sum(shift(p, along=g, offset=1, edge=0, within=lz[g]))'},
+                    'mappings.g.lz_h': {'dim': 'h'},
+                    'mappings.g.z': {'dim': 'z'},
+                    'objective': {'expression': 'sum(shift(p, along=g, offset=1, edge=0, within=g[g]))'},
                 },
-                ("within= names ['g'], a key column of 'lz'. Name one of its value columns",),
+                ("within= names ['g'], a key column of 'g'. Name one of its value columns",),
                 id='a-partition-grouped-within-a-key-column',
             ),
             pytest.param(
-                {'variables.q.where': 'position(g, within=lk[z]) == 0'},
-                (
-                    "position(within=lk[z]) names ['z'], which is no column of 'lk'. Name one of its columns, ['g', 'h']",
-                ),
-                id='position-within-a-column-the-relation-lacks',
+                {'variables.q.where': 'position(g, within=g[z]) == 0'},
+                ("position(within=g[z]) names ['z'], which is no column of 'g'. Name one of its columns, ['g', 'h']",),
+                id='position-within-a-column-the-mapping-lacks',
             ),
             pytest.param(
-                {'objective': {'expression': 'sum(sum(p, over=lk[g]))'}},
-                ('sum(over=lk[g]) names a relation, and over= takes bare names. Write over=g',),
+                {'objective': {'expression': 'sum(sum(p, over=g[g]))'}},
+                ('sum(over=g[g]) names columns in brackets, and over= takes bare names. Write over=g',),
                 id='a-selection-in-over-without-by',
             ),
             pytest.param(
-                {'relations.rel': {'key': ['g', 'h']}, 'objective': {'expression': 'sum(sum(p, by=rel[h]))'}},
-                ('sum() through a relation does not name over=', 'names in over= the columns it sums away'),
-                id='a-sum-through-a-relation-names-what-leaves',
+                {
+                    'dimensions.rel': {'over': ['g', 'h'], 'missing': 'refused'},
+                    'objective': {'expression': 'sum(sum(p, by=rel[h]))'},
+                },
+                ('sum() through a mapping does not name over=', 'names in over= the columns it sums away'),
+                id='a-sum-through-a-mapping-names-what-leaves',
             ),
             pytest.param(
-                {'objective': {'expression': 'sum(shift(p, along=g, offset=1, edge=0, within=lk))'}},
-                ('shift(within=lk) names the relation and none of its columns. Write within=lk[<column>]',),
+                {'objective': {'expression': 'sum(shift(p, along=g, offset=1, edge=0, within=g))'}},
+                ('shift(within=g) names the dimension and none of its columns. Write within=g[<column>]',),
                 id='a-partition-names-the-columns-it-groups-by',
             ),
             pytest.param(
-                {'objective': {'expression': 'sum(sum_back(p, along=g, window=2, within=lk))'}},
-                ('sum_back(within=lk) names the relation and none of its columns',),
+                {'objective': {'expression': 'sum(sum_back(p, along=g, window=2, within=g))'}},
+                ('sum_back(within=g) names the dimension and none of its columns',),
                 id='a-window-names-the-columns-it-groups-by',
             ),
             pytest.param(
-                {'variables.q.where': 'position(g, within=lk) == 0'},
+                {'variables.q.where': 'position(g, within=g) == 0'},
                 (
-                    'position(within=lk) names the relation and none of its columns',
-                    'within=lk[<column>]',
-                    "with a column of 'lk': ['g', 'h']",
+                    'position(within=g) names the dimension and none of its columns',
+                    'within=g[<column>]',
+                    "with a column of 'g': ['h']",
                 ),
                 id='a-position-names-the-columns-it-counts-within',
             ),
             pytest.param(
-                {
-                    'relations.rel': {'key': ['g', 'h']},
-                    'objective': {'expression': 'sum(at(r, by=rel[h]))'},
-                },
-                ("'rel' has every column in its key", 'no value column for at() to read. Sum through it instead.'),
-                id='at-through-a-bare-relation',
-            ),
-            pytest.param(
-                {'objective': {'expression': 'sum(sum(q, over=h, by=lk[g]))'}},
+                {'objective': {'expression': 'sum(sum(q, over=h, by=g[g]))'}},
                 (
                     "the columns this sum groups by, ['g'], hold the whole key ['g']",
                     'so every group is one row and the sum adds nothing',
-                    'at(..., by=lk[h])',
+                    'at(..., by=g[h])',
                 ),
                 id='a-sum-grouped-by-the-whole-key-is-a-lookup',
             ),
             pytest.param(
                 {
-                    'relations.rel': {'key': ['g', 'h']},
+                    'dimensions.rel': {'over': ['g', 'h'], 'missing': 'refused'},
                     'objective': {'expression': 'sum(shift(p, along=g, offset=1, edge=0, within=rel[h]))'},
                 },
-                ("'rel' has every column in its key", 'so it makes no groups'),
-                id='a-partition-through-a-bare-relation',
-            ),
-            pytest.param(
-                {'relations.rel': {'key': ['g', 'h']}, 'variables.q.where': "rel == 'x'"},
-                ("compares a column of 'rel', which has every column in its key", 'Declare that column under values:'),
-                id='where-compares-a-bare-relation',
-            ),
-            pytest.param(
-                {'variables.q.where': "lk[g] == 'x'"},
                 (
-                    "'g' is a key column of 'lk'. Compare the coordinate itself",
-                    'g == ...',
+                    "'rel' has no mapping, so it makes no groups",
+                    'Declare the mapping to group by under mappings: rel:.',
                 ),
+                id='a-partition-through-a-dimension-with-no-mapping',
+            ),
+            pytest.param(
+                {'dimensions.rel': {'over': ['g', 'h'], 'missing': 'refused'}, 'variables.q.where': "rel == 'x'"},
+                ("'rel' compares a label of 'rel', and 'rel' lists its members, so it has no label to compare",),
+                id='where-compares-a-dimension-with-members',
+            ),
+            pytest.param(
+                {'dimensions.rel': {'over': ['g', 'h']}, 'variables.q.where': "rel[g] == 'x'"},
+                ("'g' is a key column of 'rel' here, where the entry is over the members", 'g == ...'),
                 id='where-compares-a-key-column',
-            ),
-            pytest.param(
-                {
-                    'relations.pair': {'key': {'g0': 'g', 'g1': 'g'}},
-                    'variables.q.where': 'pair',
-                },
-                ('has two columns over one dimension', 'Compare a column: pair[g1] =='),
-                id='where-bare-name-of-a-relation-with-two-columns-over-one-dim',
-            ),
-            pytest.param(
-                {'relations.g': {'key': 'h', 'values': 'g'}},
-                ("Relation 'g' collides with the dimension",),
-                id='relation-named-after-a-dimension',
-            ),
-            pytest.param(
-                {'relations.lk.rows': {'g1': 'h1'}},
-                ("unknown key 'rows' in a relation entry", 'Valid keys'),
-                id='a-relation-declaring-its-map',
-            ),
-            pytest.param(
-                {'relations.lk.value': 'h'},
-                ("unknown key 'value' in a relation entry", "Did you mean 'values'?"),
-                id='a-relation-naming-one-value-column',
             ),
             pytest.param({'variables.p.missing': 0}, ('missing: 0 needs a `where:`',), id='zero-without-a-mask'),
             pytest.param(
@@ -1848,8 +1826,8 @@ class TestRulesDecidedWithoutData:
                 id='a-bound-that-is-an-expression',
             ),
             pytest.param(
-                {'parameters.ch': {'dims': ['h']}, 'variables.p.bounds.upper': 'at(2 * ch, by=lk[h])'},
-                ('at(parameter, by=relation[column])', "got 'at(2 * ch, by=lk[h])'", 'Precompute it as a parameter'),
+                {'parameters.ch': {'dims': ['h']}, 'variables.p.bounds.upper': 'at(2 * ch, by=g[h])'},
+                ('at(parameter, by=dimension[column])', "got 'at(2 * ch, by=g[h])'", 'Precompute it as a parameter'),
                 id='a-bound-that-looks-up-an-expression',
             ),
             pytest.param(
@@ -1858,14 +1836,14 @@ class TestRulesDecidedWithoutData:
                 id='a-bound-that-calls-another-operator',
             ),
             pytest.param(
-                {'variables.p.bounds.upper': 'at(r, by=lk[h])'},
+                {'variables.p.bounds.upper': 'at(r, by=g[h])'},
                 ("bounds.upper: 'r' is not a declared parameter",),
                 id='a-bound-that-looks-up-a-variable',
             ),
             pytest.param(
                 {'parameters.ch': {'dims': ['h']}, 'variables.p.bounds.upper': 'at(ch, by=nope[h])'},
-                ("Variable 'p' bounds.upper: at(by=nope[...]) does not name a relation",),
-                id='a-bound-that-looks-up-through-no-relation',
+                ("Variable 'p' bounds.upper: at(by=nope[...]) does not name a dimension",),
+                id='a-bound-that-looks-up-through-no-mapping',
             ),
             pytest.param(
                 {
@@ -1873,30 +1851,30 @@ class TestRulesDecidedWithoutData:
                     'variables.p.domain': 'binary',
                     'variables.p.bounds.upper': 'at(ch, by=nope[h])',
                 },
-                ("Variable 'p' bounds.upper: at(by=nope[...]) does not name a relation",),
-                id='a-binary-bound-that-looks-up-through-no-relation',
+                ("Variable 'p' bounds.upper: at(by=nope[...]) does not name a dimension",),
+                id='a-binary-bound-that-looks-up-through-no-mapping',
             ),
             pytest.param(
-                {'parameters.ch': {'dims': ['h']}, 'variables.p.bounds.upper': 'at(ch, by=lk[h]'},
-                ("Variable 'p' bounds.upper: Cannot parse 'at(ch, by=lk[h]'",),
+                {'parameters.ch': {'dims': ['h']}, 'variables.p.bounds.upper': 'at(ch, by=g[h]'},
+                ("Variable 'p' bounds.upper: Cannot parse 'at(ch, by=g[h]'",),
                 id='a-bound-that-does-not-parse',
             ),
             pytest.param(
-                {'parameters.ch': {'dims': ['h']}, 'variables.r.bounds.upper': 'at(ch, by=lk[h])'},
+                {'parameters.ch': {'dims': ['h']}, 'variables.r.bounds.upper': 'at(ch, by=g[h])'},
                 (
-                    "Variable 'r': bounds.upper 'at(ch, by=lk[h])' has dims ['g'] outside the variable's dims ['h']",
-                    "Look 'ch' up through a relation keyed by the variable's dims",
+                    "Variable 'r': bounds.upper 'at(ch, by=g[h])' has dims ['g'] outside the variable's dims ['h']",
+                    "Look 'ch' up through a mapping of a dimension of the variable",
                 ),
-                id='a-looked-up-bound-over-a-relation-key-the-variable-lacks',
+                id='a-looked-up-bound-over-a-mapping-key-the-variable-lacks',
             ),
             pytest.param(
                 {
                     'dimensions.t': {},
                     'parameters.cht': {'dims': ['h', 't']},
-                    'variables.p.bounds.upper': 'at(cht, by=lk[h])',
+                    'variables.p.bounds.upper': 'at(cht, by=g[h])',
                 },
                 (
-                    "Variable 'p': bounds.upper 'at(cht, by=lk[h])' has dims ['t'] outside the variable's dims ['g']",
+                    "Variable 'p': bounds.upper 'at(cht, by=g[h])' has dims ['t'] outside the variable's dims ['g']",
                     "Declare 'cht' without ['t']",
                 ),
                 id='a-looked-up-bound-over-a-parameter-dim-the-variable-lacks',
@@ -1905,21 +1883,21 @@ class TestRulesDecidedWithoutData:
                 {
                     'dimensions.t': {},
                     'parameters.cht': {'dims': ['h', 't']},
-                    'variables.r.bounds.upper': 'at(cht, by=lk[h])',
+                    'variables.r.bounds.upper': 'at(cht, by=g[h])',
                 },
                 (
                     "has dims ['g', 't'] outside the variable's dims ['h']. Declare 'cht' without ['t'], and look "
-                    "'cht' up through a relation keyed by the variable's dims.",
+                    "'cht' up through a mapping of a dimension of the variable.",
                 ),
-                id='a-looked-up-bound-over-a-parameter-dim-and-a-relation-key-the-variable-lacks',
+                id='a-looked-up-bound-over-a-parameter-dim-and-a-mapping-key-the-variable-lacks',
             ),
             pytest.param(
-                {'parameters.chg': {'dims': ['g', 'h']}, 'variables.r.bounds.upper': 'at(chg, by=lk[h])'},
+                {'parameters.chg': {'dims': ['g', 'h']}, 'variables.r.bounds.upper': 'at(chg, by=g[h])'},
                 (
                     "has dims ['g'] outside the variable's dims ['h']. Declare 'chg' without ['g'], and look 'chg' "
-                    "up through a relation keyed by the variable's dims.",
+                    'up through a mapping of a dimension of the variable.',
                 ),
-                id='a-looked-up-bound-over-a-dim-both-the-parameter-and-the-relation-key-carry',
+                id='a-looked-up-bound-over-a-dim-both-the-parameter-and-the-mapping-key-carry',
             ),
             pytest.param(
                 {'variables.p.bounds.upper': 'nope'},
@@ -1991,9 +1969,9 @@ class TestRulesDecidedWithoutData:
                 id='a-dimension-as-a-value',
             ),
             pytest.param(
-                {'objective': {'expression': 'sum(lk + p, over=g)'}},
-                ("'lk' is a relation, and a relation is not a value",),
-                id='a-relation-as-a-value',
+                {'objective': {'expression': 'sum(g[h] + p, over=g)'}},
+                ('g[h] names columns of a dimension, which is allowed only as an operator argument',),
+                id='a-mapping-as-a-value',
             ),
             pytest.param(
                 {'objective': {'expression': 'sum(shift(p, along=g, offset=1, edge=wrap), over=g)'}},
@@ -2025,37 +2003,27 @@ class TestRulesDecidedWithoutData:
             ),
             pytest.param(
                 {
-                    'relations.lk2': {'key': 'g', 'values': 'z'},
+                    'mappings.g.z': {'dim': 'z'},
                     'dimensions.z': {},
-                    'objective': {'expression': 'sum(sum(p, over=g, by=[lk, lk2]))'},
+                    'objective': {'expression': 'sum(sum(p, over=g, by=[h, z]))'},
                 },
-                ('sum(by=...) takes columns of one relation. Write relation[column]',),
-                id='several-relations-in-one-by',
+                ('sum(by=...) takes columns of one dimension. Write dimension[column]',),
+                id='several-columns-in-one-by-without-their-dimension',
             ),
             pytest.param(
-                {'objective': {'expression': 'sum(at(c, by=lk[h]))'}},
-                ("at(by=lk[h]) joins on ['h'], which the expression does not carry (dims ['g'])",),
+                {'objective': {'expression': 'sum(at(c, by=g[h]))'}},
+                ("at(by=g[h]) joins on ['h'], which the expression does not carry (dims ['g'])",),
                 id='a-lookup-whose-operand-lacks-the-column-it-joins-on',
             ),
             pytest.param(
                 {
                     'dimensions.z': {},
-                    # only a bare relation may key two columns over one dimension: a key that
-                    # determines a value is refused for it at the entry
-                    'relations.bare': {'key': {'k': 'g', 'j0': 'h', 'j1': 'h', 'm': 'z'}},
-                    'objective': {'expression': 'sum(sum(q, over=k, by=bare[m]))'},
+                    'dimensions.lz': {'over': ['g', 'z'], 'missing': 'refused'},
+                    'mappings.lz.other': {'dim': 'h'},
+                    'variables.q.where': 'g[h] != lz[other]',
                 },
-                ("joins 'bare' on ['h'] through more than one column",),
-                id='a-call-joining-one-dimension-through-two-columns',
-            ),
-            pytest.param(
-                {
-                    'dimensions.z': {},
-                    'relations.lz': {'key': ['g', 'z'], 'values': 'h'},
-                    'variables.q.where': 'lk != lz',
-                },
-                ('compares relations keyed over different dimensions',),
-                id='where-two-relations-with-different-keys',
+                ('compares columns of tables keyed over different dimensions',),
+                id='where-two-tables-with-different-keys',
             ),
             pytest.param(
                 {'variables.p.where': 'c > q'},
@@ -2063,9 +2031,9 @@ class TestRulesDecidedWithoutData:
                 id='where-against-a-variable',
             ),
             pytest.param(
-                {'variables.p.where': 'c > lk'},
-                ('against relation', 'Compare against a literal'),
-                id='where-against-a-relation',
+                {'variables.p.where': 'c > g[h]'},
+                ('against the column', 'Compare against a literal'),
+                id='where-against-a-mapping',
             ),
             pytest.param(
                 {'variables.p.where': 'c > h'},
@@ -2136,7 +2104,10 @@ class TestRulesDecidedWithoutData:
             ),
             pytest.param(
                 {'variables.p.where': "c[h] == 'x'"},
-                ("'c[h]' reads a column of 'c', which is a parameter", 'Only a relation has columns'),
+                (
+                    "'c[h]' reads a column of 'c', which is a parameter",
+                    'Only a dimension with members or mappings has columns',
+                ),
                 id='where-a-column-of-a-parameter',
             ),
             pytest.param(
@@ -2145,22 +2116,17 @@ class TestRulesDecidedWithoutData:
                 id='where-a-variable-on-the-left',
             ),
             pytest.param(
-                {'dimensions.z': {}, 'relations.lk.values': ['h', 'z'], 'variables.p.where': "lk == 'x'"},
-                ("'lk' has 2 value columns (['h', 'z'])", 'so name one: lk[h]'),
-                id='where-a-relation-of-two-value-columns-read-bare',
+                {'variables.p.where': "g[zz] == 'x'"},
+                ("'zz' is not a column of 'g', whose columns are ['g', 'h']",),
+                id='where-a-column-the-mapping-lacks',
             ),
             pytest.param(
-                {'variables.p.where': "lk[zz] == 'x'"},
-                ("'zz' is not a column of 'lk', whose columns are ['g', 'h']",),
-                id='where-a-column-the-relation-lacks',
-            ),
-            pytest.param(
-                {'dimensions.z': {}, 'relations.lz': {'key': 'g', 'values': 'z'}, 'variables.p.where': 'lk == lz'},
+                {'dimensions.z': {}, 'mappings.g.z': {'dim': 'z'}, 'variables.p.where': 'g[h] == g[z]'},
                 (
-                    "compares 'lk' (a column over 'h') with 'lz' (a column over 'z')",
+                    "compares 'g[h]' (a column over 'h') with 'g[z]' (a column over 'z')",
                     'Compare two columns over the same dimension',
                 ),
-                id='where-two-relations-whose-columns-are-over-different-dimensions',
+                id='where-two-columns-over-different-dimensions',
             ),
             pytest.param(
                 {**_TUPLES, 'variables.x': {'dims': ['supply', 'demand']}},
@@ -2201,9 +2167,8 @@ class TestRulesDecidedWithoutData:
                     "Variable 'x' lists 'demand', 'depot' and 'supply' in dims:, which share 'region'. A dimension "
                     'with members is opaque, so the entry would pair every demand with every depot and every supply, '
                     'whatever their region. Write the entry over the members, dims: [plant, region, site, unit], '
-                    'with where: a relation keyed by [region, site], one keyed by [region, unit] and one keyed by '
-                    '[plant, region]. If every pair is meant, let depot and supply list their own alias of the shared '
-                    'member: depot_region: {alias: region}, depot: {over: [depot_region, unit]}, supply_region: '
+                    'with where: demand AND depot AND supply. If every pair is meant, let depot and supply list '
+                    'their own alias of the shared member: depot_region: {alias: region}, depot: {over: [depot_region, unit]}, supply_region: '
                     '{alias: region} and supply: {over: [plant, supply_region]}.',
                 ),
                 id='dims-three-dimensions-that-share-a-member',
@@ -2220,7 +2185,7 @@ class TestRulesDecidedWithoutData:
                     "Variable 'x' lists 'demand' and 'supply' in dims:, which share 'supply_region'. A dimension with "
                     'members is opaque, so the entry would pair every demand with every supply, whatever their '
                     'supply_region. Write the entry over the members, dims: [plant, site, supply_region], with where: '
-                    'a relation keyed by [site, supply_region] and one keyed by [plant, supply_region]. If every pair '
+                    'demand AND supply. If every pair '
                     'is meant, let supply list its own alias of the shared member: supply_supply_region: '
                     '{alias: region} and supply: {over: [plant, supply_supply_region]}.',
                 ),
@@ -2243,12 +2208,12 @@ class TestRulesDecidedWithoutData:
             pytest.param(
                 {
                     **_TUPLES,
-                    'relations.unit_of': {'key': 'site', 'values': 'unit'},
+                    'mappings.site.unit': {'dim': 'unit'},
                     'variables.f': {'dims': ['connection', 'site']},
-                    'expressions.e': 'sum(f, over=site, by=unit_of[unit])',
+                    'expressions.e': 'sum(f, over=site, by=site[unit])',
                 },
                 (
-                    "Named expression 'e': sum(by=unit_of[unit]) is over 'connection' and its member 'unit', so the "
+                    "Named expression 'e': sum(by=site[unit]) is over 'connection' and its member 'unit', so the "
                     "expression would pair every connection with every unit. Sum 'connection' out of the operand "
                     'first, or group by a column over another dimension.',
                 ),
@@ -2279,10 +2244,10 @@ class TestRulesDecidedWithoutData:
     @pytest.mark.parametrize(
         ('operand', 'call', 'patch'),
         [
-            pytest.param('q', 'sum(q, over=h, by=lk[g])', {}, id='over-names-only-columns'),
+            pytest.param('q', 'sum(q, over=h, by=g[g])', {}, id='over-names-only-columns'),
             pytest.param(
                 'qt',
-                'sum(qt, over=[h, t], by=lk[g])',
+                'sum(qt, over=[h, t], by=g[g])',
                 {'dimensions.t': {}, 'variables.qt': {'dims': ['g', 'h', 't']}},
                 id='over-names-a-dimension-beside-the-columns',
             ),
@@ -2295,7 +2260,7 @@ class TestRulesDecidedWithoutData:
         for grouping by the whole key with `at(..., over=<into>, into=<over>)` —
         which `at` refuses in turn, for grouping in a way that leaves several
         rows per group. Later, the message held out the bare
-        `at(..., by=lk[h])` where `over=` also named a dimension with no
+        `at(..., by=g[h])` where `over=` also named a dimension with no
         column, and that `at` left the dimension in the frame. The rewrite
         moves the columns in `over=` into `at`'s `by=`, and sums each
         dimension in `over=` that has no column around the `at`.
@@ -2311,25 +2276,24 @@ class TestRulesDecidedWithoutData:
         _spec(**{'constraints.k': {'dims': ['g'], 'expression': f'{rewrite} >= 0'}}, **patch)
 
     @pytest.mark.parametrize(
-        ('patch', 'where'),
+        'dims',
         [
-            pytest.param(
-                {'dimensions.z': {}, 'relations.lk.values': ['h', 'z']},
-                "lk == 'x'",
-                id='a-relation-of-two-value-columns-read-bare',
-            ),
+            pytest.param(['pair'], id='an-entry-over-the-dimension'),
+            pytest.param(['g', 'h'], id='an-entry-over-the-members'),
         ],
     )
-    def test_the_column_a_bare_comparison_is_told_to_read_is_one_the_language_takes(self, patch, where):
-        """A refusal that names a column is holding out a rewrite, so the rewrite has to load.
+    def test_the_member_a_bare_comparison_is_told_to_read_is_one_the_language_takes(self, dims):
+        """A refusal that names a member is holding out a rewrite, so the rewrite has to load.
 
-        Was: the message named the column as `lk.h`, which the where grammar
-        no longer parses. A column is written `lk[h]`.
+        A dimension with members has no label of its own to compare. An entry
+        over it reads a member as `pair[g]`, and an entry over the members
+        reads the coordinate `g`, so the refusal names the one that loads.
         """
-        message = _refusal(**{'variables.p.where': where}, **patch)
-        named = re.search(r'so name one: (\S+)\.$', message)
-        assert named is not None, f'the refusal holds out no column to read instead: {message}'
-        _spec(**{'variables.p.where': where.replace('lk', named.group(1), 1)}, **patch)
+        patch = {'dimensions.pair': {'over': ['g', 'h']}}
+        message = _refusal(**patch, **{'variables.x': {'dims': dims, 'where': "pair == 'x'"}})
+        named = re.search(r'Compare a member: (.+)\.$', message)
+        assert named is not None, f'the refusal holds out no comparison to write instead: {message}'
+        _spec(**patch, **{'variables.x': {'dims': dims, 'where': named.group(1)}})
 
 
 class TestAssumptions:
@@ -2399,7 +2363,7 @@ class TestAssumptions:
             pytest.param('c <= k', id='two-parameters'),
             pytest.param('c <= 0.5 * k', id='arithmetic-on-a-side'),
             pytest.param('sum(c, over=g) >= k', id='a-reduction-on-a-side'),
-            pytest.param("lk == 'north' AND c > 0", id='a-relation-and-a-connective'),
+            pytest.param("g[h] == 'north' AND c > 0", id='a-mapping-and-a-connective'),
             pytest.param({'holds': 'c > 0', 'where': 'flag'}, id='a-where-of-its-own'),
             pytest.param({'holds': 'c > 0', 'description': 'costs are positive'}, id='a-description'),
         ],
@@ -2536,11 +2500,11 @@ def _cased(cases: dict[str, Any] | None = None, **entry: Any) -> dict[str, Any]:
 
 
 #: Every kind of thing a spec holds: an entry, a field two levels down, a list,
-#: a section, the given sections, the cases of an expression, and a relation's
-#: columns written as a mapping.
+#: a section, the given sections, the cases of an expression, and a mapping
+#: under its subject.
 _PROBED = {
     **DISPATCH_MODEL,
-    'relations': {'pair': {'key': {'from_gen': 'generator', 'to_gen': 'generator'}}},
+    'mappings': {'generator': {'backup': {'dim': 'generator'}}},
     'expressions': {
         'price': {
             'dims': ['generator'],
@@ -2562,7 +2526,7 @@ _PROBED = {
         pytest.param(lambda s: s.parameters.pop('cost'), id='an-entry-removed'),
         pytest.param(lambda s: s.given.parameters.__setitem__('extra', None), id='a-given-entry-added'),
         pytest.param(lambda s: s.expressions['price'].cases.pop('cheap'), id='a-case-removed'),
-        pytest.param(lambda s: s.relations['pair'].key.pop('to_gen'), id='a-relation-column-removed'),
+        pytest.param(lambda s: s.mappings['generator'].pop('backup'), id='a-mapping-removed'),
     ],
 )
 def test_a_loaded_spec_cannot_be_written_to(write):
@@ -2802,7 +2766,6 @@ class TestAnEntryIsNamed:
 
     SECTIONS = (
         'dimensions',
-        'relations',
         'parameters',
         'variables',
         'expressions',
@@ -2814,7 +2777,6 @@ class TestAnEntryIsNamed:
 
     ENTRIES: ClassVar[dict[str, Any]] = {
         'dimensions': {'dtype': 'str'},
-        'relations': {'key': 'g', 'values': 'h'},
         'parameters': {'dims': ['g']},
         'variables': {'dims': ['g']},
         'expressions': {'expression': 'c'},
@@ -2873,18 +2835,16 @@ class TestAnEntryIsNamed:
             pytest.param(
                 {'macros': {'m': {'args': ['x-y'], 'template': 'x-y'}}}, "formal 'x-y'", id='a-formal-of-two-names'
             ),
+            pytest.param({'mappings': {'g': {'true': {'dim': 'h'}}}}, "Mapping 'g[true]': 'true'", id='a-mapping'),
             pytest.param(
-                {'relations': {'ends': {'key': 'g', 'values': {'true': 'h'}}}}, "column 'true'", id='a-column'
-            ),
-            pytest.param(
-                {'relations': {'ends': {'key': 'g', 'values': {'to bus': 'h'}}}},
-                "column 'to bus'",
-                id='a-column-of-two-words',
+                {'mappings': {'g': {'to bus': {'dim': 'h'}}}},
+                "Mapping 'g[to bus]': 'to bus'",
+                id='a-mapping-of-two-words',
             ),
         ],
     )
-    def test_a_formal_and_a_column_are_names_too(self, patch, refused):
-        """A macro's formal and a relation's column are written into an expression as an entry's name is.
+    def test_a_formal_and_a_mapping_are_names_too(self, patch, refused):
+        """A macro's formal and a mapping are written into an expression as an entry's name is.
 
         Neither was held to anything, so a formal `x-y` loaded and no call
         could bind it, since its template reads `x - y`.
@@ -3080,12 +3040,12 @@ def test_an_open_bound_is_null_in_the_file_and_in_the_program(upper):
     [
         pytest.param(4, 'Constant', (), id='a-number'),
         pytest.param('c', 'ParameterReference', ('g',), id='a-parameter'),
-        pytest.param('at(ch, by=lk[h])', 'Join', ('g',), id='a-parameter-looked-up-through-a-relation'),
-        pytest.param('at(cht, by=lk[h])', 'Join', ('g', 't'), id='a-lookup-that-keeps-a-dimension-of-the-variable'),
+        pytest.param('at(ch, by=g[h])', 'Join', ('g',), id='a-parameter-looked-up-through-a-mapping'),
+        pytest.param('at(cht, by=g[h])', 'Join', ('g', 't'), id='a-lookup-that-keeps-a-dimension-of-the-variable'),
     ],
 )
 def test_a_bound_is_a_number_a_parameter_or_a_lookup_of_one(written, node, dims):
-    """`upper: "at(ch, by=lk[h])"` was refused as an expression, so a bound per member had to be precomputed per unit."""
+    """`upper: "at(ch, by=g[h])"` was refused as an expression, so a bound per member had to be precomputed per unit."""
     model = varied(
         SMALL_MODEL,
         **{
@@ -3206,7 +3166,7 @@ def test_a_values_table_under_a_ragged_where_is_not_refused(parameter, declared)
         pytest.param({'given.parameters.n': {'dims': ['g'], 'dtype': 'int'}}, id='a-given-int'),
         pytest.param({'parameters.n': {'dims': ['g'], 'dtype': 'int', 'where': 'flag'}}, id='a-masked-int'),
         pytest.param(
-            {'parameters.n': {'dims': ['g'], 'dtype': 'int', 'missing': {'by': 'lk[h]', 'fill': {'north': 0}}}},
+            {'parameters.n': {'dims': ['g'], 'dtype': 'int', 'missing': {'by': 'g[h]', 'fill': {'north': 0}}}},
             id='an-int-under-a-value-at-one-label',
         ),
     ],
@@ -3224,14 +3184,14 @@ def test_a_bare_parameter_refused_at_every_label_is_refused(dtype: str):
     The check compared `missing` with `refused`, which a mapping never equals, so the bare name loaded as a mask
     that drops nothing.
     """
-    declared = {'dims': ['g'], 'dtype': dtype, 'missing': {'by': 'lk[h]', 'fill': {'north': 'refused'}}}
+    declared = {'dims': ['g'], 'dtype': dtype, 'missing': {'by': 'g[h]', 'fill': {'north': 'refused'}}}
     message = _refusal(**_LABELS, **{'parameters.n': declared, 'variables.p.where': 'n'})
     assert f"'n' is declared dtype: {dtype}, and missing: refuses every missing row" in message
 
 
-#: A parameter over the pairs of `g` and `h` that a bare relation lists, with a fill.
+#: A parameter over the pairs of `g` and `h` that a dimension with members lists, with a fill.
 _MASKED = {
-    'relations.pair': {'key': ['g', 'h'], 'missing': 'absent'},
+    'dimensions.pair': {'over': ['g', 'h'], 'missing': 'absent'},
     'parameters.w': {'dims': ['g', 'h'], 'where': 'pair', 'missing': 1},
 }
 
@@ -3240,7 +3200,7 @@ def test_a_parameter_mask_is_part_of_the_program():
     """A tool reads where a parameter has coordinates off the program, and the file writes the mask back."""
     spec = _spec(**_MASKED)
     assert spec.program.parameters['w'].where is not None, 'the mask reaches the program'
-    assert spec.program.parameters['w'].where.names_read == {'pair'}, 'the mask reads the relation and nothing else'
+    assert spec.program.parameters['w'].where.names_read == {'pair'}, 'the mask reads the mapping and nothing else'
     assert spec.program.parameters['c'].where is None, 'a parameter with no `where:` has every coordinate'
     assert to_spec(spec.to_yaml()).program == spec.program, 'the mask survives a round trip through YAML'
 
@@ -3269,9 +3229,9 @@ def test_a_parameter_mask_is_part_of_the_program():
             id='a-mask-that-reads-its-own-parameter-through-a-named-condition',
         ),
         pytest.param(
-            {'parameters.c.where': 'flag', 'parameters.flag.where': "lk == 'x'"},
+            {'parameters.c.where': 'flag', 'parameters.flag.where': "g[h] == 'x'"},
             "Parameter 'c': its `where:` contains 'flag', which has a `where:` of its own. Test the condition in "
-            "the `where:` of 'flag', or a relation.",
+            "the `where:` of 'flag', or a mapping.",
             id='a-mask-that-reads-a-masked-parameter',
         ),
         pytest.param(
@@ -3316,12 +3276,12 @@ def test_the_legend_says_where_a_parameter_has_coordinates(fmt: FormatName):
     """The mask decides which rows of the data count, so a reader of the legend sees it beside the dims."""
     spec = _spec(**_MASKED, **{'variables.q.bounds': {'upper': 'w'}})
     row = next(line for line in typeset(spec, fmt).splitlines() if 'only where' in line)
-    assert 'pair' in row, 'the legend row names the relation the mask reads'
+    assert 'cal(A)' in row or 'mathcal{A}' in row, 'the legend row names the set of pairs the mask reads'
     assert row.index('only where') < row.index('where the data has no row'), 'the mask comes before the fill'
 
 
-#: `c` reads a missing row by the label `lk` gives its `g` in the column `h`.
-_BY = {'by': 'lk[h]', 'fill': {'north': 0, 'south': -1}, 'otherwise': 1}
+#: `c` reads a missing row by the label the mapping `h` gives its `g`.
+_BY = {'by': 'g[h]', 'fill': {'north': 0, 'south': -1}, 'otherwise': 1}
 
 #: The labels of `h`, which a `fill:` is checked against.
 _LABELS = {'dimensions.h.one_of': ['north', 'south']}
@@ -3330,33 +3290,33 @@ _LABELS = {'dimensions.h.one_of': ['north', 'south']}
 @pytest.mark.parametrize(
     ('written', 'read'),
     [
-        pytest.param(_BY, MissingBy('lk', 'h', {'north': 0, 'south': -1}, 1), id='a-value-per-label'),
+        pytest.param(_BY, MissingBy('g', 'h', {'north': 0, 'south': -1}, 1), id='a-value-per-label'),
         pytest.param(
-            {'by': 'lk[h]', 'fill': {'north': 'absent'}},
-            MissingBy('lk', 'h', {'north': 'absent'}),
+            {'by': 'g[h]', 'fill': {'north': 'absent'}},
+            MissingBy('g', 'h', {'north': 'absent'}),
             id='otherwise-refused',
         ),
         pytest.param(
-            {**_BY, 'fill': {'north': 'inf'}}, MissingBy('lk', 'h', {'north': float('inf')}, 1), id='inf-in-fill'
+            {**_BY, 'fill': {'north': 'inf'}}, MissingBy('g', 'h', {'north': float('inf')}, 1), id='inf-in-fill'
         ),
     ],
 )
-def test_a_parameter_reads_a_missing_row_by_a_relation(written, read):
+def test_a_parameter_reads_a_missing_row_by_a_mapping(written, read):
     spec = _spec(**_LABELS, **{'parameters.c.missing': written})
     assert spec.program.parameters['c'].missing == read
     assert to_spec(spec.to_yaml()) == spec, 'the mapping form writes back the file it read'
 
 
-def test_a_parameter_reads_a_missing_row_by_one_of_several_value_columns():
-    """The column names which label a coordinate reads, so the relation may hold others beside it."""
+def test_a_parameter_reads_a_missing_row_by_one_of_several_mappings():
+    """The column names which label a coordinate reads, so the dimension may have other mappings beside it."""
     spec = _spec(
         **{
             'dimensions.technology': {'dtype': 'str', 'one_of': ['solar', 'wind']},
-            'relations.gen_bt': {'key': 'g', 'values': ['h', 'technology']},
-            'parameters.c.missing': {'by': 'gen_bt[technology]', 'fill': {'wind': 0}},
+            'mappings.g.technology': {'dim': 'technology'},
+            'parameters.c.missing': {'by': 'g[technology]', 'fill': {'wind': 0}},
         }
     )
-    assert spec.program.parameters['c'].missing == MissingBy('gen_bt', 'technology', {'wind': 0})
+    assert spec.program.parameters['c'].missing == MissingBy('g', 'technology', {'wind': 0})
     assert to_spec(spec.to_yaml()) == spec, 'the column survives a round trip through YAML'
 
 
@@ -3383,10 +3343,10 @@ def test_a_parameter_reads_a_missing_row_by_one_of_several_value_columns():
         ),
     ],
 )
-def test_a_parameter_reads_a_missing_row_by_a_relation_a_dimension_implies(patch, read):
-    """`by:` takes the relations `at(..., by=)` takes, so a relation a dimension implies is one.
+def test_a_parameter_reads_a_missing_row_by_a_member_or_an_aliased_dimension(patch, read):
+    """`by:` takes the columns `at(..., by=)` takes, so a member and the dimension an alias names are two.
 
-    `by:` looked up `relations:` alone and refused `pair[b]` as no relation.
+    `by:` looked up mappings alone and refused `pair[b]` as no column.
     """
     spec = _spec(**patch)
     assert spec.program.parameters['w'].missing == read
@@ -3399,67 +3359,67 @@ def test_a_fill_label_is_checked_against_the_labels_an_alias_reads():
     patch = {
         'dimensions.h.one_of': ['north', 'south'],
         'dimensions.zone': {'alias': 'h'},
-        'relations.lk.values': 'zone',
-        'parameters.c.missing': {'by': 'lk[zone]', 'fill': {'nort': 0}},
+        'mappings.g.zone': {'dim': 'zone'},
+        'parameters.c.missing': {'by': 'g[zone]', 'fill': {'nort': 0}},
     }
-    assert "fill: names 'nort', which is not a label of lk[zone]. Did you mean 'north'?" in _refusal(**patch)
+    assert "fill: names 'nort', which is not a label of g[zone]. Did you mean 'north'?" in _refusal(**patch)
 
 
 @pytest.mark.parametrize(
     ('patch', 'fragment'),
     [
         pytest.param(
-            {'parameters.c.missing.by': 'lk'},
-            "Parameter 'c': missing: by: lk names the relation and none of its columns. Write by: lk[<column>], "
-            "with a value column of 'lk': ['h'].",
-            id='a-bare-relation',
+            {'parameters.c.missing.by': 'g'},
+            "Parameter 'c': missing: by: g names the dimension and none of its columns. Write by: g[<column>], "
+            "with a value column of 'g': ['h'].",
+            id='a-bare-dimension',
         ),
         pytest.param(
-            {'parameters.c.missing.by': 'lk[hh]'},
-            "Parameter 'c': missing: by: lk[hh] names 'hh', which is no column of 'lk'. Did you mean 'h'?",
+            {'parameters.c.missing.by': 'g[hh]'},
+            "Parameter 'c': missing: by: g[hh] names 'hh', which is no column of 'g'. Did you mean 'h'?",
             id='an-unknown-column',
         ),
         pytest.param(
-            {'parameters.c.missing.by': 'lk[g]'},
-            "Parameter 'c': missing: by: lk[g] names 'g', a key column of 'lk': it holds the coordinate, not a label "
-            "of it. Write by: lk[<column>], with a value column of 'lk': ['h'].",
+            {'parameters.c.missing.by': 'g[g]'},
+            "Parameter 'c': missing: by: g[g] names 'g', a key column of 'g': it holds the coordinate, not a label "
+            "of it. Write by: g[<column>], with a value column of 'g': ['h'].",
             id='a-key-column',
         ),
         pytest.param(
-            {'parameters.c.missing.by': 'lk[g, h]'},
-            "Parameter 'c': missing: by: lk[g, h] names 2 columns, and a missing row reads one label. Write by: "
-            "lk[<column>], with a value column of 'lk': ['h'].",
+            {'parameters.c.missing.by': 'g[g, h]'},
+            "Parameter 'c': missing: by: g[g, h] names 2 columns, and a missing row reads one label. Write by: "
+            "g[<column>], with a value column of 'g': ['h'].",
             id='several-columns',
         ),
         pytest.param(
-            {'parameters.c.missing.by': 'lk(h)'},
-            "Parameter 'c': missing: by: 'lk(h)' is not a relation with its column in brackets. Write by: "
-            '<relation>[<column>].',
+            {'parameters.c.missing.by': 'g[h](h)'},
+            "Parameter 'c': missing: by: 'g[h](h)' is not a dimension with its column in brackets. Write by: "
+            '<dimension>[<column>].',
             id='not-a-column',
         ),
         pytest.param(
-            {'relations.pair': {'key': ['g', 'h']}, 'parameters.c.missing.by': 'pair[h]'},
-            "names 'pair', which has no value column, so it gives a coordinate no label",
-            id='a-relation-with-no-value-column',
+            {'dimensions.pair': {'over': ['g', 'h'], 'missing': 'refused'}, 'parameters.c.missing.by': 'pair[h]'},
+            "names 'pair', which has no mapping, so it gives a coordinate no label. Declare one under mappings: pair:.",
+            id='a-dimension-with-members-and-no-mapping',
         ),
         pytest.param(
             {'parameters.c.missing.by': 'kl[h]'},
-            "names 'kl', which is not a relation. Relations: lk.",
-            id='no-relation',
+            "names 'kl', which is no dimension with a column to read. Dimensions with members or mappings: g.",
+            id='no-dimension',
         ),
         pytest.param(
             {'parameters.c.dims': ['h']},
-            "names 'lk', which is keyed by ['g'], and the parameter is not over them",
+            "names 'g', which is keyed by ['g'], and the parameter is not over them",
             id='key-off-the-frame',
         ),
         pytest.param(
             {'dimensions.h.one_of': ['north', 'sout']},
-            "fill: names 'south', which is not a label of lk[h]. Did you mean 'sout'?",
+            "fill: names 'south', which is not a label of g[h]. Did you mean 'sout'?",
             id='label-off-one-of',
         ),
         pytest.param(
             {'dimensions.h.one_of': None},
-            "Parameter 'c': missing: by: lk[h] reads dimension 'h', which lists no labels, so fill: cannot be "
+            "Parameter 'c': missing: by: g[h] reads dimension 'h', which lists no labels, so fill: cannot be "
             "checked. Declare one_of on 'h'.",
             id='a-dimension-with-no-labels',
         ),
@@ -3467,16 +3427,16 @@ def test_a_fill_label_is_checked_against_the_labels_an_alias_reads():
             {
                 'dimensions.h.one_of': None,
                 'dimensions.zone': {'alias': 'h'},
-                'relations.lk.values': 'zone',
-                'parameters.c.missing.by': 'lk[zone]',
+                'mappings.g.zone': {'dim': 'zone'},
+                'parameters.c.missing.by': 'g[zone]',
             },
-            "Parameter 'c': missing: by: lk[zone] reads dimension 'zone', an alias of 'h', which lists no labels, so "
+            "Parameter 'c': missing: by: g[zone] reads dimension 'zone', an alias of 'h', which lists no labels, so "
             "fill: cannot be checked. Declare one_of on 'h'.",
             id='an-alias-of-a-dimension-with-no-labels',
         ),
         pytest.param(
             {'dimensions.h': {'dtype': 'int'}},
-            "Parameter 'c': missing: by: lk[h] reads dimension 'h', of dtype int, and one_of takes only str labels, "
+            "Parameter 'c': missing: by: g[h] reads dimension 'h', of dtype int, and one_of takes only str labels, "
             'so fill: cannot be checked. Name a column over a str dimension that declares one_of.',
             id='a-dimension-of-dtype-int',
         ),
@@ -3485,7 +3445,7 @@ def test_a_fill_label_is_checked_against_the_labels_an_alias_reads():
                 'dimensions.yr': {'dtype': 'int'},
                 'dimensions.h': {'alias': 'yr'},
             },
-            "Parameter 'c': missing: by: lk[h] reads dimension 'h', an alias of 'yr', of dtype int, and one_of "
+            "Parameter 'c': missing: by: g[h] reads dimension 'h', an alias of 'yr', of dtype int, and one_of "
             'takes only str labels, so fill: cannot be checked. Name a column over a str dimension that declares one_of.',
             id='an-alias-of-a-dimension-of-dtype-int',
         ),
@@ -3493,10 +3453,10 @@ def test_a_fill_label_is_checked_against_the_labels_an_alias_reads():
             {
                 'dimensions.b': {'one_of': ['north', 'south']},
                 'dimensions.pair': {'over': ['h', 'b']},
-                'relations.lk.values': 'pair',
-                'parameters.c.missing.by': 'lk[pair]',
+                'mappings.g.pair': {'dim': 'pair'},
+                'parameters.c.missing.by': 'g[pair]',
             },
-            "Parameter 'c': missing: by: lk[pair] reads dimension 'pair', whose label is a tuple of its members, "
+            "Parameter 'c': missing: by: g[pair] reads dimension 'pair', whose label is a tuple of its members, "
             'and a tuple takes no one_of, so fill: cannot be checked. Name a column over a str dimension that '
             'declares one_of.',
             id='a-dimension-with-members',
@@ -3545,16 +3505,14 @@ def test_a_missing_by_that_gives_no_reading_is_refused(patch, fragment):
     [
         pytest.param(_BY, 'fill: north', 'the reading', id='a-label'),
         pytest.param(
-            {'by': 'lk[h]', 'fill': {'north': 0, 'south': 0}, 'otherwise': 1},
+            {'by': 'g[h]', 'fill': {'north': 0, 'south': 0}, 'otherwise': 1},
             'fill: north and fill: south',
             'each reading',
             id='two-labels',
         ),
+        pytest.param({'by': 'g[h]', 'fill': {'north': 1}, 'otherwise': 0}, 'otherwise:', 'the reading', id='otherwise'),
         pytest.param(
-            {'by': 'lk[h]', 'fill': {'north': 1}, 'otherwise': 0}, 'otherwise:', 'the reading', id='otherwise'
-        ),
-        pytest.param(
-            {'by': 'lk[h]', 'fill': {'north': 0}, 'otherwise': 0},
+            {'by': 'g[h]', 'fill': {'north': 0}, 'otherwise': 0},
             'fill: north and otherwise:',
             'each reading',
             id='a-label-and-otherwise',
@@ -3579,9 +3537,9 @@ def test_a_divisor_that_a_fill_reads_as_zero_is_refused(missing, source, which):
 @pytest.mark.parametrize(
     ('missing', 'keys', 'which'),
     [
-        pytest.param({'by': 'kind_of[kind]', 'fill': {'end': 0}}, 'otherwise:', 'that key', id='otherwise-left-out'),
+        pytest.param({'by': 'bp[kind]', 'fill': {'end': 0}}, 'otherwise:', 'that key', id='otherwise-left-out'),
         pytest.param(
-            {'by': 'kind_of[kind]', 'fill': {'end': 'refused'}, 'otherwise': 'refused'},
+            {'by': 'bp[kind]', 'fill': {'end': 'refused'}, 'otherwise': 'refused'},
             'fill: end and otherwise:',
             'each of them',
             id='a-label-and-otherwise',
@@ -3596,7 +3554,7 @@ def test_a_values_table_refused_at_some_label_under_a_ragged_where_is_refused(mi
     """
     patch = {
         'dimensions.kind': {'one_of': ['end']},
-        'relations.kind_of': {'key': 'bp', 'values': 'kind'},
+        'mappings.bp.kind': {'dim': 'kind'},
         'parameters.x_bp.missing': missing,
     }
     assert (
@@ -3619,8 +3577,8 @@ _NOT_ABOVE_NOR_BELOW = {
     'missing',
     [
         pytest.param(_BY, id='a-value-per-label'),
-        pytest.param({'by': 'lk[h]', 'fill': {'north': 2}, 'otherwise': 1}, id='a-value-at-a-label-and-otherwise'),
-        pytest.param({'by': 'lk[h]', 'fill': {'north': 2}}, id='refused-otherwise'),
+        pytest.param({'by': 'g[h]', 'fill': {'north': 2}, 'otherwise': 1}, id='a-value-at-a-label-and-otherwise'),
+        pytest.param({'by': 'g[h]', 'fill': {'north': 2}}, id='refused-otherwise'),
     ],
 )
 def test_cases_apart_under_every_reading_of_a_missing_row_load(missing):
@@ -3634,21 +3592,21 @@ def test_cases_apart_under_every_reading_of_a_missing_row_load(missing):
 
 _UP = {
     'dimensions': {'kind': {'one_of': ['x', 'y']}, 'tech': {}},
-    'relations': {'kind_of': {'key': 'tech', 'values': 'kind'}, 'up': {'key': 'tech', 'values': {'parent': 'tech'}}},
+    'mappings': {'tech': {'kind': {'dim': 'kind'}, 'parent': {'dim': 'tech'}}},
     'variables': {'p': {'dims': ['tech']}},
     'constraints': {'c': {'dims': ['tech'], 'expression': 'p >= e'}},
 }
 
 
 def _up(fill: dict[str, Any], otherwise: Any, a: str, b: str) -> dict[str, Any]:
-    """`_UP` with `cap` read per label of `kind_of[kind]`, and cases `a` and `b` over `tech`."""
+    """`_UP` with `cap` read per label of `tech[kind]`, and cases `a` and `b` over `tech`."""
     cases = {'a': {'when': a, 'expression': 1}, 'b': {'when': b, 'expression': 2}}
     return varied(
         _UP,
         **{
             'parameters.cap': {
                 'dims': ['tech'],
-                'missing': {'by': 'kind_of[kind]', 'fill': fill, 'otherwise': otherwise},
+                'missing': {'by': 'tech[kind]', 'fill': fill, 'otherwise': otherwise},
             },
             'expressions.e': {'dims': ['tech'], 'cases': cases, 'otherwise': 0},
         },
@@ -3662,39 +3620,39 @@ def _up(fill: dict[str, Any], otherwise: Any, a: str, b: str) -> dict[str, Any]:
             {'x': 0},
             1,
             'not cap and cap == 0',
-            'at(not cap and cap == 1, by=up[parent])',
-            'cap has no row and reads 0.0, cap through up[parent] has no row and reads 1.0',
+            'at(not cap and cap == 1, by=tech[parent])',
+            'cap has no row and reads 0.0, cap through tech[parent] has no row and reads 1.0',
             id='two-values',
         ),
         pytest.param(
             {'x': 0},
             'absent',
             'not cap and not cap == 0 and not cap > 0 and not cap < 0',
-            'at(not cap and cap == 0, by=up[parent])',
-            'cap has no row, cap through up[parent] has no row and reads 0.0',
+            'at(not cap and cap == 0, by=tech[parent])',
+            'cap has no row, cap through tech[parent] has no row and reads 0.0',
             id='absent-and-a-value',
         ),
         pytest.param(
             {'x': 'refused'},
             'absent',
             'not cap and not cap > 0 and not cap < 0',
-            'at(not cap and not cap > 0 and not cap < 0, by=up[parent])',
-            'cap has no row, cap through up[parent] has no row',
+            'at(not cap and not cap > 0 and not cap < 0, by=tech[parent])',
+            'cap has no row, cap through tech[parent] has no row',
             id='refused-and-absent',
         ),
         pytest.param(
             {'x': 0},
             1,
-            'at(not cap and cap == 0, by=up[parent])',
-            'at(at(not cap and cap == 1, by=up[parent]), by=up[parent])',
-            'cap through up[parent] has no row and reads 0.0, cap through up[parent] through up[parent] has no row '
+            'at(not cap and cap == 0, by=tech[parent])',
+            'at(at(not cap and cap == 1, by=tech[parent]), by=tech[parent])',
+            'cap through tech[parent] has no row and reads 0.0, cap through tech[parent] through tech[parent] has no row '
             'and reads 1.0',
             id='a-parent-and-its-parent',
         ),
     ],
 )
 def test_cases_that_a_reading_at_another_coordinate_lets_both_claim_are_refused(fill, otherwise, a, b, witness):
-    """`at(..., by=up[parent])` reads `cap` at the parent, whose label may give another reading than this row's.
+    """`at(..., by=tech[parent])` reads `cap` at the parent, whose label may give another reading than this row's.
 
     The case check chose one reading per parameter for every read of it, so it never read this row under the reading
     of one label and its parent under that of the other, and both cases loaded though both claim such a `tech`. Its
@@ -3709,11 +3667,11 @@ def test_cases_that_a_reading_at_another_coordinate_lets_both_claim_are_refused(
     ('a', 'b'),
     [
         pytest.param(
-            'at(not cap and cap == 0, by=up[parent])', 'at(not cap and cap == 1, by=up[parent])', id='one-parent'
+            'at(not cap and cap == 0, by=tech[parent])', 'at(not cap and cap == 1, by=tech[parent])', id='one-parent'
         ),
         pytest.param(
-            'at(not cap, by=up[parent]) and at(cap == 0, by=up[parent])',
-            'at(not cap, by=up[parent]) and at(cap == 1, by=up[parent])',
+            'at(not cap, by=tech[parent]) and at(cap == 0, by=tech[parent])',
+            'at(not cap, by=tech[parent]) and at(cap == 1, by=tech[parent])',
             id='one-parent-read-twice',
         ),
     ],
@@ -3729,7 +3687,7 @@ def test_cases_apart_under_readings_of_several_parameters_load():
     The budget counted every region once for each combination of the readings of `p_nom_max`, `p_nom_min` and
     `cost`, 9216 in all, and refused the pair, which the readings cannot make overlap.
     """
-    by = 'carrier_of[carrier]'
+    by = 'gen[carrier]'
     parameters = {
         'p_nom_max': {'by': by, 'fill': {'solar': 100, 'wind': 200, 'gas': 'absent'}, 'otherwise': 0},
         'p_nom_min': {'by': by, 'fill': {'solar': 0, 'wind': 0}, 'otherwise': 'absent'},
@@ -3742,7 +3700,7 @@ def test_cases_apart_under_readings_of_several_parameters_load():
     to_spec(
         {
             'dimensions': {'carrier': {'one_of': ['solar', 'wind', 'gas', 'hydro']}, 'gen': {}},
-            'relations': {'carrier_of': {'key': 'gen', 'values': 'carrier'}},
+            'mappings': {'gen': {'carrier': {'dim': 'carrier'}}},
             'parameters': {name: {'dims': ['gen'], 'missing': missing} for name, missing in parameters.items()},
             'expressions': {'e': {'dims': ['gen'], 'cases': cases, 'otherwise': 0}},
         }
@@ -3772,7 +3730,7 @@ def test_cases_over_the_budget_without_the_readings_get_the_plain_message(fill, 
         'a': {'when': f'{when} and cap > 0.5', 'expression': 1},
         'b': {'when': f'{when} and cap < 0.5', 'expression': 2},
     }
-    missing = otherwise if fill is None else {'by': 'kind_of[kind]', 'fill': fill, 'otherwise': otherwise}
+    missing = otherwise if fill is None else {'by': 'tech[kind]', 'fill': fill, 'otherwise': otherwise}
     message = _refusal(
         _UP,
         **{
@@ -3795,7 +3753,7 @@ def test_cases_with_more_regions_than_the_budget_under_the_readings_are_refused(
         'a': {'when': ' and '.join(f'{n} > 0.5 and {n} < 1.5 and {n} != 4.5' for n in names), 'expression': 1},
         'b': {'when': ' and '.join(f'{n} > 2.5 and {n} < 3.5 and {n} != 5.5' for n in names), 'expression': 2},
     }
-    missing = {'by': 'kind_of[kind]', 'fill': {label: i for i, label in enumerate(labels[:-1])}, 'otherwise': 6}
+    missing = {'by': 'tech[kind]', 'fill': {label: i for i, label in enumerate(labels[:-1])}, 'otherwise': 6}
     message = _refusal(
         _UP,
         **{
@@ -3812,11 +3770,11 @@ def test_cases_with_more_regions_than_the_budget_under_the_readings_are_refused(
 
 
 def test_a_budget_message_names_a_parameter_read_at_two_coordinates_once():
-    """The message named `cap` and `cap through up[parent]`, a parameter twice and in the form of a path."""
+    """The message named `cap` and `cap through tech[parent]`, a parameter twice and in the form of a path."""
     labels = [f'l{i}' for i in range(8)]
     unequal = ' and '.join(f'cap != {i}.5' for i in range(7))
-    a = f'at({unequal}, by=up[parent]) and {unequal} and q > 0'
-    b = f'at({unequal} and cap > 100, by=up[parent]) and {unequal} and cap > 100 and q < 0'
+    a = f'at({unequal}, by=tech[parent]) and {unequal} and q > 0'
+    b = f'at({unequal} and cap > 100, by=tech[parent]) and {unequal} and cap > 100 and q < 0'
     spec = varied(
         _up({label: i for i, label in enumerate(labels[:-1])}, 7, a, b),
         **{'dimensions.kind.one_of': labels, 'parameters.q': {'dims': ['tech']}},
@@ -3827,7 +3785,7 @@ def test_a_budget_message_names_a_parameter_read_at_two_coordinates_once():
 
 def test_cases_that_an_absent_reading_lets_both_claim_are_refused():
     """A label read as `absent` leaves the row with no value, which satisfies both `NOT` cases."""
-    missing = {'by': 'lk[h]', 'fill': {'north': 0, 'south': 'absent'}, 'otherwise': 1}
+    missing = {'by': 'g[h]', 'fill': {'north': 0, 'south': 'absent'}, 'otherwise': 1}
     message = _refusal(**_LABELS, **_NOT_ABOVE_NOR_BELOW, **{'parameters.c.missing': missing})
     assert "cases 'high' and 'low' both claim the value where c has no row" in message
 
@@ -3851,40 +3809,45 @@ def test_a_given_parameter_has_no_missing():
 @pytest.mark.parametrize(
     ('declared', 'read'),
     [
-        pytest.param({'key': 'g', 'values': 'h'}, 'refused', id='left-out-is-refused'),
-        pytest.param({'key': 'g', 'values': 'h', 'missing': 'refused'}, 'refused', id='refused'),
-        pytest.param({'key': 'g', 'values': 'h', 'missing': 'absent'}, 'absent', id='absent'),
-        pytest.param({'key': ['g', 'h']}, 'refused', id='bare-left-out-is-refused'),
-        pytest.param({'key': ['g', 'h'], 'missing': 'absent'}, 'absent', id='bare-absent'),
+        pytest.param({'dim': 'h'}, 'refused', id='left-out-is-refused'),
+        pytest.param({'dim': 'h', 'missing': 'refused'}, 'refused', id='refused'),
+        pytest.param({'dim': 'h', 'missing': 'absent'}, 'absent', id='absent'),
     ],
 )
-def test_a_relation_says_whether_every_key_combination_needs_a_row(declared, read):
-    """A bare relation's key is every column, and it takes `missing:` and its default as a map does."""
-    spec = to_spec(varied(SMALL_MODEL, **{'relations.pair': declared}))
-    assert spec.program.relations['pair'].missing == read
+def test_a_mapping_says_whether_every_label_of_its_subject_needs_a_label(declared, read):
+    """Each mapping carries its own `missing:`, so one mapping of a dimension may give no label where another must."""
+    table = to_spec(varied(SMALL_MODEL, **{'mappings.g.second': declared})).program.tables['g']
+    assert table.missing_at(['second']) == read
+    assert table.missing_at(['h']) == 'refused', 'the reading of one mapping leaves the other as declared'
+    assert table.partial == (('second',) if read == 'absent' else ()), 'the table lists the mappings that may give none'
 
 
 @pytest.mark.parametrize(
-    ('relation', 'fragment'),
+    ('declared', 'read'),
     [
-        pytest.param(
-            {'key': 'g', 'values': 'h', 'missing': 0},
-            'missing: 0 on a relation, which takes refused or absent',
-            id='a-number-as-a-value',
-        ),
-        pytest.param(
-            {'key': 'g', 'values': 'h', 'missing': 'h1'}, 'missing: h1 on a relation', id='a-label-as-a-value'
-        ),
-        pytest.param(
-            {'key': 'g', 'values': 'h', 'missing': True}, 'missing: true on a relation', id='a-flag-as-a-value'
-        ),
-        pytest.param(
-            {'key': 'g', 'values': 'h', 'missing': None}, 'missing: null on a relation says nothing', id='null'
-        ),
+        pytest.param({'over': ['g', 'h']}, 'absent', id='left-out-is-absent'),
+        pytest.param({'over': ['g', 'h'], 'missing': 'absent'}, 'absent', id='absent'),
+        pytest.param({'over': ['g', 'h'], 'missing': 'refused'}, 'refused', id='refused'),
     ],
 )
-def test_a_relation_missing_that_reads_nothing_is_refused(relation, fragment):
-    assert fragment in _refusal(**{'relations.lk': relation})
+def test_a_dimension_with_members_says_whether_every_combination_is_listed(declared, read):
+    """The view keyed by the members carries the `missing:` of the dimension, and the view keyed by it has every row."""
+    table = to_spec(varied(SMALL_MODEL, **{'dimensions.pair': declared})).program.tables['pair']
+    assert table.flat is not None and table.flat.missing == read
+    assert table.missing == 'refused', 'a label of the dimension is a row of its own table'
+
+
+@pytest.mark.parametrize(
+    ('written', 'fragment'),
+    [
+        pytest.param(0, 'missing: 0 on a mapping, which takes refused or absent', id='a-number-as-a-value'),
+        pytest.param('h1', 'missing: h1 on a mapping', id='a-label-as-a-value'),
+        pytest.param(True, 'missing: true on a mapping', id='a-flag-as-a-value'),
+        pytest.param(None, 'missing: null on a mapping says nothing', id='null'),
+    ],
+)
+def test_a_mapping_missing_that_reads_nothing_is_refused(written, fragment):
+    assert fragment in _refusal(**{'mappings.g.second': {'dim': 'h', 'missing': written}})
 
 
 @pytest.mark.parametrize(
@@ -3992,7 +3955,7 @@ def test_a_variable_missing_inside_what_the_variable_takes_loads(declared):
         pytest.param(
             {
                 'parameters.d': {'dims': ['h'], 'missing': 0},
-                'expressions.e': 'c + at(d, by=lk[h])',
+                'expressions.e': 'c + at(d, by=g[h])',
                 'constraints.cap': {'dims': ['g'], 'expression': 'p / e <= 1'},
             },
             id='looked-up-in-every-addend',
@@ -4373,7 +4336,7 @@ EDGE_ZERO = 'shift(c, along=g, offset=1, edge=0)'
             id='a-case',
         ),
         pytest.param(
-            'at(shift(d, along=h, offset=1, edge=0), by=lk[h])', {'parameters.d': {'dims': ['h']}}, id='a-lookup'
+            'at(shift(d, along=h, offset=1, edge=0), by=g[h])', {'parameters.d': {'dims': ['h']}}, id='a-lookup'
         ),
     ],
 )

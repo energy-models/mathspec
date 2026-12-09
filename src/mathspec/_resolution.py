@@ -36,11 +36,11 @@ from mathspec.program import (
     ExpressionReference,
     Mask,
     Region,
-    Relation,
+    Table,
     VariableDefined,
     carries_variable,
 )
-from mathspec.spec import MissingBySpec, implied_relations, labels_of
+from mathspec.spec import MissingBySpec, labels_of, tables_of
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -51,7 +51,7 @@ if TYPE_CHECKING:
     from mathspec.spec import ConditionSpec, ExpressionSpec, Spec
 
 
-NameKind = Literal['variable', 'parameter', 'dimension', 'relation']
+NameKind = Literal['variable', 'parameter', 'dimension']
 
 
 class Namespace:
@@ -76,8 +76,8 @@ class Namespace:
         'leaf_dims',
         'one_of',
         'parameters',
-        'relations',
         'spec',
+        'tables',
         'variables',
     )
 
@@ -105,10 +105,7 @@ class Namespace:
             for p, pd in spec.parameters.items()
             if not isinstance(pd.missing, str) and pd.where is None
         }
-        self.relations: dict[str, Relation] = {
-            **{n: Relation(lk.pairs, lk.key_roles, lk.missing, lk.description) for n, lk in spec.relations.items()},
-            **implied_relations(spec),
-        }
+        self.tables: dict[str, Table] = tables_of(spec)
         self.leaf_dims: dict[str, tuple[str, ...]] = {
             **{p: pd.dims for p, pd in parameters.items()},
             **{m: md.dims for m, md in spec.given.conditions.items()},
@@ -116,7 +113,7 @@ class Namespace:
         }
         self._named: dict[str, tuple[ExpressionReference | None, tuple[str, ...]]] = {}
         self._loading: list[str] = []
-        self._conditions: dict[str, tuple[ConditionReference | None, tuple[str, ...]]] = {}
+        self._conditions: dict[tuple[str, frozenset[str]], tuple[ConditionReference | None, tuple[str, ...]]] = {}
         self.dimension_refusals: set[str] = set()
         self.follow_ons: set[str] = set()
 
@@ -162,33 +159,46 @@ class Namespace:
         chain = ' -> '.join([*self._loading[self._loading.index(name) :], *through, name])
         return f'{context}: circular {noun} reference: {chain}. Remove one reference.'
 
-    def condition(self, name: str, context: str) -> ConditionReference:
-        """The ``conditions:`` entry *name* as the node that stands where its name is written.
+    def condition(self, name: str, context: str, frame: frozenset[str] | None = None) -> ConditionReference:
+        """The ``conditions:`` entry *name* as the node that stands where its name is written in an entry over *frame*.
 
         Resolved under the entry's own context the first time it is asked
-        for, and read from then on, so a fault in it is reported once.
+        for, and read from then on, so a fault in it is reported once. A
+        named condition has no frame of its own, so it reads each table in
+        the view the entry that names it does.
 
         Raises:
             SchemaError: The entry reads itself, or does not load.
         """
         if (refusal := self.cycle(name, context, noun='condition')) is not None:
             raise SchemaError(refusal)
-        node, _ = self.condition_entry(name)
+        node, refusals = self.condition_entry(name, frame)
         if node is None:
+            if self.condition_entry(name)[0] is not None:
+                raise SchemaError(
+                    '\n'.join(r.replace(f"Condition '{name}'", f"{context}: condition '{name}'", 1) for r in refusals)
+                )
             msg = f"{context}: condition '{name}' does not load. Its refusal is listed with it."
             self.follow_ons.add(msg)
             raise SchemaError(msg)
         return node
 
-    def condition_entry(self, name: str) -> tuple[ConditionReference | None, tuple[str, ...]]:
-        """The ``conditions:`` entry *name* resolved, or ``None``, with every refusal it earned."""
-        if name not in self._conditions:
+    def condition_entry(
+        self, name: str, frame: frozenset[str] | None = None
+    ) -> tuple[ConditionReference | None, tuple[str, ...]]:
+        """The ``conditions:`` entry *name* resolved for an entry over *frame*, or ``None``, with every refusal it earned.
+
+        Only the dimensions with members in *frame* change what the entry
+        reads, so it is resolved once for each set of them.
+        """
+        over = frozenset(d for d in frame or () if d in self.tables and self.tables[d].flat is not None)
+        if (name, over) not in self._conditions:
             self._loading.append(name)
             errors: list[str] = []
-            node = _named_condition(name, self.spec.conditions[name], self, errors)
+            node = _named_condition(name, self.spec.conditions[name], self, errors, over)
             self._loading.pop()
-            self._conditions[name] = (node, tuple(errors))
-        return self._conditions[name]
+            self._conditions[name, over] = (node, tuple(errors))
+        return self._conditions[name, over]
 
     def named_entry(self, name: str) -> tuple[ExpressionReference | None, tuple[str, ...]]:
         """The ``expressions:`` entry *name* resolved, or ``None``, with every refusal it earned.
@@ -257,8 +267,6 @@ class Namespace:
             return 'parameter'
         if name in self.dimensions:
             return 'dimension'
-        if name in self.relations:
-            return 'relation'
         return None
 
     def unknown(self, name: str, context: str, *, allow_dims: bool, formals: Iterable[str] = ()) -> str:
@@ -268,9 +276,9 @@ class Namespace:
             name: The name the file wrote.
             context: The entry it was found in.
             allow_dims: Whether a dimension would have been accepted there. It marks a
-                condition, which reads a relation as readily as a parameter, so the
-                listing carries the relations too; an expression, where a relation is not a
-                value, lists the variables instead.
+                condition, which reads a dimension as readily as a parameter, so
+                the listing carries the dimensions too; an expression, where a
+                dimension is not a value, lists the variables instead.
             formals: A macro's formals, listed first when there are any.
         """
         shown: list[tuple[str, Iterable[str]]] = [('Formals', formals)] if formals else []
@@ -278,7 +286,6 @@ class Namespace:
             [
                 ('Parameters', self.parameters),
                 ('Dimensions', self.dimensions),
-                ('Relations', self.relations),
                 *([('Conditions', self.conditions)] if self.conditions else []),
             ]
             if allow_dims
@@ -358,15 +365,19 @@ def resolve_condition(
     context: str,
     errors: list[str],
     self_variable: str | None = None,
+    frame: frozenset[str] | None = None,
 ) -> Condition | None:
     """Read a parsed where string into typed conditions, folded as [`Mask`][] folds.
+
+    *frame* is the dims of the entry the condition is read in, or ``None``
+    where it has none.
 
     Returns:
         The typed tree — a mask admitting every row or none comes back as the
         one ``BooleanLiteral`` — or ``None`` once anything failed, with the
         problems appended to *errors*.
     """
-    resolved = ConditionResolver(ns, context, errors, self_variable).build(node)
+    resolved = ConditionResolver(ns, context, errors, self_variable, frame).build(node)
     return None if resolved is None else Mask(resolved).root
 
 
@@ -376,6 +387,7 @@ def resolve_condition_text(
     context: str,
     errors: list[str],
     self_variable: str | None = None,
+    frame: Iterable[str] | None = None,
 ) -> Condition | None:
     """Parse and resolve one condition as [`resolve_condition`][] does, a parse failure appended to *errors*.
 
@@ -389,7 +401,7 @@ def resolve_condition_text(
     except ValueError as e:
         errors.append(f'{context}: {e}')
         return None
-    return resolve_condition(node, ns, context, errors, self_variable)
+    return resolve_condition(node, ns, context, errors, self_variable, None if frame is None else frozenset(frame))
 
 
 def resolve_expression_text(
@@ -512,9 +524,10 @@ def _named(name: str, entry: ExpressionSpec, ns: Namespace, errors: list[str]) -
     found = len(errors)
     regions: list[Region] = []
     masks: dict[str, Condition] = {}
+    frame = entry.dims if entry.dims is not None else _valued_frame(entry, ns)
     for case_name, case in entry.cases.items():
         arm_context = case_context(name, case_name)
-        when = resolve_condition_text(case.when, ns, arm_context, errors)
+        when = resolve_condition_text(case.when, ns, arm_context, errors, frame=frame)
         if isinstance(when, BooleanLiteral):
             errors.append(_constant_arm(arm_context, value=when.value))
         elif when is not None:
@@ -535,14 +548,31 @@ def _named(name: str, entry: ExpressionSpec, ns: Namespace, errors: list[str]) -
     return ExpressionReference(name, cases, dims=cases.dims)
 
 
-def _named_condition(name: str, entry: ConditionSpec, ns: Namespace, errors: list[str]) -> ConditionReference | None:
-    """One ``conditions:`` entry as the node every use of it holds, or ``None`` once anything in it failed.
+def _valued_frame(entry: ExpressionSpec, ns: Namespace) -> frozenset[str] | None:
+    """The dims the case values of *entry* carry, which is the frame of a cased entry that declares no ``dims:``; ``None`` where one does not load.
+
+    The frame decides the view each ``when:`` reads a table in, so the values
+    are read once to find it.
+    """
+    assert entry.cases is not None and entry.otherwise is not None
+    dims: set[str] = set()
+    for text in (*(case.expression for case in entry.cases.values()), entry.otherwise):
+        if (value := resolve_expression_text(text, ns, '', [], ceiling=None)) is None:
+            return None
+        dims |= set(value.dims)
+    return frozenset(dims)
+
+
+def _named_condition(
+    name: str, entry: ConditionSpec, ns: Namespace, errors: list[str], frame: frozenset[str]
+) -> ConditionReference | None:
+    """One ``conditions:`` entry as the node a use of it in an entry over *frame* holds, or ``None`` once anything in it failed.
 
     A condition the connectives decide is refused, since a name for every row
     or for none narrows nothing a `where:` could not say plainly.
     """
     context = f"Condition '{name}'"
-    body = resolve_condition_text(entry.condition, ns, context, errors)
+    body = resolve_condition_text(entry.condition, ns, context, errors, frame=frame)
     if body is None:
         return None
     if isinstance(body, BooleanLiteral):

@@ -36,23 +36,21 @@ if TYPE_CHECKING:
 #: each is a spec on its own as well as a piece of the composition.
 SURFACE = {
     'dimensions': {'snapshot': {'dtype': 'int'}, 'port': {'dtype': 'str'}, 'bus': {'dtype': 'str'}},
-    'relations': {'port_bus': {'key': 'port', 'values': 'bus'}},
+    'mappings': {'port': {'bus': {'dim': 'bus'}}},
     'variables': {'flow': {'dims': ['snapshot', 'port']}},
-    'constraints': {
-        'balance': {'dims': ['snapshot', 'bus'], 'expression': 'sum(flow, over=port, by=port_bus[bus]) == 0'}
-    },
+    'constraints': {'balance': {'dims': ['snapshot', 'bus'], 'expression': 'sum(flow, over=port, by=port[bus]) == 0'}},
 }
 
 SUPPLY = {
     'dimensions': {'snapshot': {'dtype': 'int'}, 'port': {'dtype': 'str'}, 'generator': {'dtype': 'str'}},
-    'relations': {'gen_port': {'key': 'generator', 'values': 'port'}},
+    'mappings': {'generator': {'port': {'dim': 'port'}}},
     'given': {'variables': {'flow': {'dims': ['snapshot', 'port']}}},
     'parameters': {'gen_cost': {'dims': ['generator']}, 'gen_p_max': {'dims': ['generator']}},
     'variables': {'gen_p': {'dims': ['snapshot', 'generator'], 'bounds': {'lower': 0, 'upper': 'gen_p_max'}}},
     'constraints': {
         'gen_injects': {
             'dims': ['snapshot', 'generator'],
-            'expression': 'at(flow, by=gen_port[port]) == gen_p',
+            'expression': 'at(flow, by=generator[port]) == gen_p',
         }
     },
     'objective': {'sense': 'minimize', 'expression': 'sum(gen_p * gen_cost)'},
@@ -60,13 +58,13 @@ SUPPLY = {
 
 DEMAND = {
     'dimensions': {'snapshot': {'dtype': 'int'}, 'port': {'dtype': 'str'}, 'demand': {'dtype': 'str'}},
-    'relations': {'dem_port': {'key': 'demand', 'values': 'port'}},
+    'mappings': {'demand': {'port': {'dim': 'port'}}},
     'given': {'variables': {'flow': {'dims': ['snapshot', 'port']}}},
     'parameters': {'dem_load': {'dims': ['snapshot', 'demand']}},
     'constraints': {
         'dem_withdraws': {
             'dims': ['snapshot', 'demand'],
-            'expression': 'at(flow, by=dem_port[port]) == -dem_load',
+            'expression': 'at(flow, by=demand[port]) == -dem_load',
         }
     },
 }
@@ -119,14 +117,14 @@ def test_the_balance_does_not_grow_when_a_component_type_is_added():
     three = merge(LIBRARY).constraints['balance'].expression
     storage = {
         'dimensions': {'snapshot': {'dtype': 'int'}, 'port': {'dtype': 'str'}, 'store': {'dtype': 'str'}},
-        'relations': {'st_port': {'key': 'store', 'values': 'port'}},
+        'mappings': {'store': {'port': {'dim': 'port'}}},
         'given': {'variables': {'flow': {'dims': ['snapshot', 'port']}}},
         'parameters': {'st_capacity': {'dims': ['store']}},
         'variables': {'st_p': {'dims': ['snapshot', 'store'], 'bounds': {'lower': 0, 'upper': 'st_capacity'}}},
         'constraints': {
             'st_injects': {
                 'dims': ['snapshot', 'store'],
-                'expression': 'at(flow, by=st_port[port]) == st_p',
+                'expression': 'at(flow, by=store[port]) == st_p',
             }
         },
     }
@@ -225,9 +223,9 @@ def test_a_dimension_one_fragment_declares_ordered_is_ordered_in_the_composition
 
 
 def _mapped(missing: str | None) -> dict[str, object]:
-    """A fragment that declares only `port_bus`, with *missing* written, or no `missing:` where it is ``None``."""
-    relation = {'key': 'port', 'values': 'bus'} | ({} if missing is None else {'missing': missing})
-    return {'dimensions': {'port': {'dtype': 'str'}, 'bus': {'dtype': 'str'}}, 'relations': {'port_bus': relation}}
+    """A fragment that declares only `port[bus]`, with *missing* written, or no `missing:` where it is ``None``."""
+    mapping = {'dim': 'bus'} | ({} if missing is None else {'missing': missing})
+    return {'dimensions': {'port': {'dtype': 'str'}, 'bus': {'dtype': 'str'}}, 'mappings': {'port': {'bus': mapping}}}
 
 
 @pytest.mark.parametrize(
@@ -235,13 +233,13 @@ def _mapped(missing: str | None) -> dict[str, object]:
     [
         pytest.param([SURFACE, _mapped('refused')], 'refused', id='the-default-written-out'),
         pytest.param(
-            [varied(SURFACE, **{'relations.port_bus.missing': 'absent'}), _mapped('absent')], 'absent', id='both-absent'
+            [varied(SURFACE, **{'mappings.port.bus.missing': 'absent'}), _mapped('absent')], 'absent', id='both-absent'
         ),
     ],
 )
 def test_two_fragments_that_say_one_missing_agree(fragments, missing):
     """A written `missing: refused` was refused against an omitted one, as two fragments saying different things."""
-    assert merge(fragments).relations['port_bus'].missing == missing
+    assert merge(fragments).mappings['port']['bus'].missing == missing
 
 
 @pytest.mark.parametrize(
@@ -253,7 +251,7 @@ def test_two_fragments_that_say_one_missing_agree(fragments, missing):
 )
 def test_two_fragments_that_read_a_missing_key_apart_are_refused(fragments):
     """Neither reading settles the other: a key left out is refused under one, and belongs to no group under the other."""
-    with pytest.raises(LanguageError, match=r"say different things about the relation 'port_bus'") as raised:
+    with pytest.raises(LanguageError, match=r"say different things about the mapping 'port\[bus\]'") as raised:
         merge(fragments)
     assert 'Make the two identical' in str(raised.value), 'the refusal names the rewrite'
 
@@ -574,11 +572,11 @@ def test_a_patch_restates_a_dimension_as_the_schema_reads_it(dimension, restated
             id='a-dimension',
         ),
         pytest.param(
-            varied(SURFACE, **{'relations.port_bus.description': 'where a port connects'}),
-            {'relations': {'port_bus': {'key': 'port', 'values': 'bus', 'description': 'a port and its bus'}}},
-            lambda spec: spec.relations['port_bus'].description,
+            varied(SURFACE, **{'mappings.port.bus.description': 'where a port connects'}),
+            {'mappings': {'port': {'bus': {'dim': 'bus', 'description': 'a port and its bus'}}}},
+            lambda spec: spec.mappings['port']['bus'].description,
             'a port and its bus',
-            id='a-relation',
+            id='a-mapping',
         ),
         pytest.param(
             DISPATCH_MODEL,
@@ -595,11 +593,11 @@ def test_a_patch_restates_a_dimension_as_the_schema_reads_it(dimension, restated
             id='null-removes-a-dimension-description',
         ),
         pytest.param(
-            varied(SURFACE, **{'relations.port_bus.description': 'where a port connects'}),
-            {'relations': {'port_bus': {'description': None}}},
-            lambda spec: spec.relations['port_bus'].description,
+            varied(SURFACE, **{'mappings.port.bus.description': 'where a port connects'}),
+            {'mappings': {'port': {'bus': {'description': None}}}},
+            lambda spec: spec.mappings['port']['bus'].description,
             None,
-            id='null-removes-a-relation-description',
+            id='null-removes-a-mapping-description',
         ),
     ],
 )
@@ -673,45 +671,62 @@ def test_a_patch_that_rewrites_a_dimension_is_refused(patch, says):
     'restated',
     [
         pytest.param({}, id='no-field'),
-        pytest.param({'values': 'bus'}, id='no-key'),
-        pytest.param({'key': 'port'}, id='the-key-alone'),
+        pytest.param({'dim': 'snapshot'}, id='another-dimension'),
     ],
 )
-def test_a_patch_that_restates_a_relation_in_part_is_refused_with_the_rewrite(restated):
-    """A relation the schema refuses on its own was refused by the schema, without the patch or the rewrite.
-
-    `relations: {port_bus: {}}` failed with `key: Field required`, where the same entry under
-    `dimensions:` names the patch and says how to restate the entry.
-    """
-    with pytest.raises(LanguageError, match=r"patch '#1' declares the relation 'port_bus'") as raised:
-        override(SURFACE, [{'relations': {'port_bus': restated}}])
-    assert 'Restate the relation as its base declares it' in str(raised.value), 'the refusal names the rewrite'
+def test_a_patch_that_restates_a_mapping_apart_is_refused_with_the_rewrite(restated):
+    """A mapping the schema refuses on its own was refused by the schema, without the patch or the rewrite."""
+    with pytest.raises(LanguageError, match=r"patch '#1' declares the mapping 'port\[bus\]'") as raised:
+        override(SURFACE, [{'mappings': {'port': {'bus': restated}}}])
+    assert 'Restate the mapping as its base declares it' in str(raised.value), 'the refusal names the rewrite'
 
 
-def test_a_misspelled_key_in_a_restated_relation_names_the_key_it_meant():
+def test_a_misspelled_key_in_a_restated_mapping_names_the_key_it_meant():
     """A restatement that misspells a key is a typo, not a second declaration, so the near-miss is named."""
-    with pytest.raises(SchemaError, match=r"unknown key 'kye' in a relation entry. Did you mean 'key'\?"):
-        override(SURFACE, [{'relations': {'port_bus': {'kye': 'port', 'values': 'bus'}}}])
+    with pytest.raises(SchemaError, match=r"unknown key 'dmi' in a mapping entry. Did you mean 'dim'\?"):
+        override(SURFACE, [{'mappings': {'port': {'bus': {'dmi': 'bus'}}}}])
 
 
-#: `SURFACE` with `port_bus` declared `missing: absent`.
-ABSENT_SURFACE = varied(SURFACE, **{'relations.port_bus.missing': 'absent'})
+#: `SURFACE` with `port[bus]` declared `missing: absent`.
+ABSENT_SURFACE = varied(SURFACE, **{'mappings.port.bus.missing': 'absent'})
 
 
 @pytest.mark.parametrize(
-    ('base', 'relation', 'missing'),
+    ('base', 'mapping', 'missing'),
     [
         pytest.param(SURFACE, {'missing': 'absent'}, 'absent', id='the-reading-alone'),
-        pytest.param(SURFACE, {'key': 'port', 'values': 'bus', 'missing': 'absent'}, 'absent', id='restated-absent'),
+        pytest.param(SURFACE, {'dim': 'bus', 'missing': 'absent'}, 'absent', id='restated-absent'),
         pytest.param(ABSENT_SURFACE, {'missing': 'refused'}, 'refused', id='back-to-the-default'),
         pytest.param(ABSENT_SURFACE, {'missing': None}, 'refused', id='null-puts-back-the-default'),
-        pytest.param(SURFACE, {'key': 'port', 'values': 'bus', 'missing': 'refused'}, 'refused', id='default-written'),
-        pytest.param(ABSENT_SURFACE, {'key': 'port', 'values': 'bus'}, 'absent', id='restated-without-one'),
+        pytest.param(SURFACE, {'dim': 'bus', 'missing': 'refused'}, 'refused', id='default-written'),
+        pytest.param(ABSENT_SURFACE, {'dim': 'bus'}, 'absent', id='restated-without-one'),
     ],
 )
-def test_a_patch_changes_what_a_key_the_map_leaves_out_means(base, relation, missing):
-    """`missing:` says what a key with no row means, and a patch that wrote it was refused as a change of the relation."""
-    assert override(base, [{'relations': {'port_bus': relation}}]).relations['port_bus'].missing == missing
+def test_a_patch_changes_what_a_label_the_mapping_leaves_out_means(base, mapping, missing):
+    """`missing:` says what a label with no label there means, and a patch that wrote it was refused as a change of the mapping."""
+    assert override(base, [{'mappings': {'port': {'bus': mapping}}}]).mappings['port']['bus'].missing == missing
+
+
+def test_two_fragments_join_the_mappings_of_one_subject():
+    """Each fragment declares the mappings it reads, and the composition has every one of them under the subject."""
+    zoned = {'dimensions': {'port': {'dtype': 'str'}, 'zone': {}}, 'mappings': {'port': {'zone': {'dim': 'zone'}}}}
+    assert sorted(merge([SURFACE, zoned]).mappings['port']) == ['bus', 'zone'], 'the mappings of both fragments'
+
+
+def test_two_fragments_that_map_one_name_onto_two_dimensions_are_refused():
+    apart = {
+        'dimensions': {'port': {'dtype': 'str'}, 'snapshot': {'dtype': 'int'}},
+        'mappings': {'port': {'bus': {'dim': 'snapshot'}}},
+    }
+    with pytest.raises(LanguageError, match=r"say different things about the mapping 'port\[bus\]'"):
+        merge([SURFACE, apart])
+
+
+def test_a_patch_adds_a_mapping_and_removes_none():
+    added = override(SURFACE, [{'dimensions': {'zone': {}}, 'mappings': {'port': {'zone': {'dim': 'zone'}}}}])
+    assert sorted(added.mappings['port']) == ['bus', 'zone'], 'a patch declares a mapping its base lacks'
+    with pytest.raises(LanguageError, match=r"removes the mapping 'port\[bus\]', which a patch cannot change"):
+        override(SURFACE, [{'mappings': {'port': {'bus': None}}}])
 
 
 @pytest.mark.parametrize(
@@ -734,7 +749,7 @@ def test_a_patch_changes_what_a_missing_row_of_a_parameter_means(base, written, 
     ('section', 'name', 'declared'),
     [
         pytest.param('parameters', 'c', {'dims': ['g']}, id='a-parameter'),
-        pytest.param('relations', 'lk', {'key': 'g', 'values': 'h'}, id='a-relation'),
+        pytest.param('mappings', 'g.h', {'dim': 'h'}, id='a-mapping'),
     ],
 )
 def test_the_default_missing_written_out_is_the_spec_that_leaves_it_out(section, name, declared):

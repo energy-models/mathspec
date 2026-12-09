@@ -70,6 +70,7 @@ __all__ = [
     'Join',
     'JoinColumns',
     'JoinedCondition',
+    'LabelMissing',
     'Link',
     'Mask',
     'MissingBy',
@@ -96,15 +97,14 @@ __all__ = [
     'QuadraticPosition',
     'Reach',
     'Region',
-    'Relation',
-    'RelationComparison',
-    'RelationDefined',
-    'RelationMissing',
-    'RelationPairComparison',
     'Separability',
     'Sos',
     'SosType',
     'Sum',
+    'Table',
+    'TableComparison',
+    'TableDefined',
+    'TablePairComparison',
     'Translate',
     'TranslatedCondition',
     'TypedCondition',
@@ -140,33 +140,35 @@ ParameterDtype = Literal['float', 'int', 'bool', 'str']
 """The dtypes a parameter may declare, which set the dtype of its data column. Only a parameter may declare ``bool``."""
 
 DeclaredDtype = ParameterDtype | DimensionDtype
-"""The dtype of a name that a comparison in a condition tests. A parameter and a dimension declare it, and a relation
+"""The dtype of a name that a comparison in a condition tests. A parameter and a dimension declare it, and a table
 column has the dtype of its dimension.
 """
 
 VariableDomain = Literal['continuous', 'integer', 'binary']
 """The domains a variable may declare."""
 
-RelationMissing = Literal['refused', 'absent']
-"""The values of ``missing:`` on a relation. Under ``refused``, a tool refuses data that leaves out a combination of the
-key. Under ``absent``, that combination has no row.
+LabelMissing = Literal['refused', 'absent']
+"""The values of ``missing:`` on a mapping and on a dimension with members. Under ``refused``, a tool refuses data that
+leaves out a label of the mapping or a combination of the members. Under ``absent``, the data may leave it out.
 """
 
-ParameterReading = RelationMissing | bool | float
-"""What a missing row of a parameter reads as: a value of [`RelationMissing`][], or the value that the row takes."""
+ParameterReading = LabelMissing | bool | float
+"""What a missing row of a parameter reads as: a value of [`LabelMissing`][], or the value that the row takes."""
 
 
 @dataclass(frozen=True)
 class MissingBy:
-    """A ``missing:`` that reads a missing row by the label a relation gives its coordinate.
+    """A ``missing:`` that reads a missing row by the label a mapping gives its coordinate.
 
     At a coordinate with no row, the parameter reads as the [`fill`][] of the
-    label that the value column [`column`][] of the relation [`by`][] gives
+    label that the mapping [`column`][] of the table [`by`][] gives
     that coordinate, and as [`otherwise`][] where [`fill`][] names no such label.
     """
 
     by: str
-    """The relation that gives each coordinate its label. Its key columns are over dimensions of the parameter."""
+    """The table that gives each coordinate its label, by name. The parameter is over the dimension of that name, or over
+    its members, and then the table is read in its [`flat`][mathspec.program.Table.flat] view.
+    """
     column: str
     """The value column of [`by`][] that holds the label."""
     fill: Mapping[str, ParameterReading]
@@ -297,19 +299,19 @@ class Divide:
 
 @dataclass(frozen=True)
 class Column:
-    """One column of a relation: the relation's name, and the column's name in its entry."""
+    """One column of a table: the name of the table, and the name of the column."""
 
-    relation: str
+    table: str
     name: str
 
     def __str__(self) -> str:
-        """The column as a file writes it, ``relation[column]``."""
-        return f'{self.relation}[{self.name}]'
+        """The column as a file writes it, ``dimension[column]``."""
+        return f'{self.table}[{self.name}]'
 
 
 @dataclass(frozen=True)
 class Axis:
-    """A position in a frame: the dimension whose labels it runs over, and the relation column it stands for.
+    """A position in a frame: the dimension whose labels it runs over, and the table column it stands for.
 
     A declared dimension is the axis ``Axis(dimension)``. A [`Join`][]
     opens ``Axis(dimension, column)`` for each column it drops, so a column
@@ -322,7 +324,7 @@ class Axis:
     column: Column | None = None
 
     def __str__(self) -> str:
-        """The dimension's name, or the column's ``relation[column]`` for a join's axis."""
+        """The dimension's name, or the column's ``dimension[column]`` for a join's axis."""
         return self.dimension if self.column is None else str(self.column)
 
 
@@ -331,7 +333,7 @@ class Sum:
     """Sum ``operand`` over the axes in ``over``, removing them from the result.
 
     An axis in ``over`` is a dimension's own, or one a [`Join`][] under it
-    opens ([`JoinColumns.axes`][]): ``sum(x, over=a, by=relation[b])``
+    opens ([`JoinColumns.axes`][]): ``sum(x, over=a, by=dimension[b])``
     lowers to a ``Sum`` over a ``Join``, over the axis of each column the join
     does not group by. This node is the group-by that follows the join.
     """
@@ -343,18 +345,18 @@ class Sum:
 
 @dataclass(frozen=True)
 class Join:
-    """Join ``operand`` to a relation on the columns ``columns`` joins on, one row per matching row of the relation.
+    """Join ``operand`` to a table on the columns ``columns`` joins on, one row per matching row of the table.
 
     The operand carries every dim joined on. The result has the operand's
     dims, less the dims joined on, plus the dims grouped by, plus one axis
     per column joined on and not grouped by ([`JoinColumns.axes`][]), which
-    stands for the relation's column and runs over its dimension. So a column
+    stands for the table's column and runs over its dimension. So a column
     dropped and a column added over one dimension stay two axes. A [`Sum`][] over
     those axes is the group-by that follows the join, which is how
-    ``sum(x, over=a, by=relation[b])`` lowers. Where the grouped columns
-    hold the relation's whole key, they determine every other column, the
+    ``sum(x, over=a, by=dimension[b])`` lowers. Where the grouped columns
+    hold the table's whole key, they determine every other column, the
     join opens no axis, and the bare ``Join`` is ``at(x,
-    by=relation[a])``: one value per row of the result, fanned out where
+    by=dimension[a])``: one value per row of the result, fanned out where
     several key tuples share the values joined on.
 
     Where ``columns.spreads``, the bare ``Join`` spreads an operand over a
@@ -385,11 +387,11 @@ class Translate:
     ``offset`` is an integer, or the name of an integer parameter that does
     not depend on ``along`` and carries its sign in the values.
 
-    ``partition`` is a relation with a key column over ``along``
+    ``partition`` reads a table with a key column over ``along``
     ([`Partition`][]), and the translation then happens inside each group
     its ``within=`` columns make: the neighbour is the one before in the same
     group, the edge is the group's, and a wrap closes each group onto itself.
-    A coordinate the relation sends nowhere reaches nothing.
+    A coordinate the table sends nowhere reaches nothing.
     """
 
     operand: Expression
@@ -417,9 +419,9 @@ class WindowSum:
     ``wrap`` says whether the window reaches around the start of the axis
     instead of stopping short at it, and is stated on every node.
 
-    ``partition`` names a relation over that dimension, and the window then stops
+    ``partition`` reads a table with a key column over that dimension, and the window then stops
     at each group's edge. Positions are counted inside the group, so a
-    coordinate the relation places nowhere reaches nothing — not even itself.
+    coordinate the table places nowhere reaches nothing — not even itself.
     """
 
     operand: Expression
@@ -523,24 +525,42 @@ def children(expression: Expression) -> tuple[Expression, ...]:
 
 
 @dataclass(frozen=True)
-class Relation:
-    """One declared relation: a table over its ``columns``, single-valued per ``key``.
+class Table:
+    """The table of one dimension: a column per member or aliased dimension, and a column per mapping.
 
-    ``columns`` maps each role to its dimension, the key's roles first and
-    each side sorted by role; ``key`` is the roles a row is
-    identified by, and [`values`][] the rest — every role is a key role for
-    a bare relation, which is one with no value columns. Every value is
-    checked when the data is attached to be a label of its column's dimension, and the table to
-    have one row per key tuple — which keeps a mistyped label from silently
-    dropping its terms in the join that places them, and is what lets ``at``
-    read one value.
+    ``columns`` maps each column to its dimension, the key's columns first and
+    each side sorted by name. ``key`` is the columns a row is identified by,
+    and [`values`][] the rest. [`Program.tables`][] holds the table of a
+    dimension under the name of the dimension, keyed by the dimension itself:
+    its value columns are the dimension it aliases or its members, each named
+    after its dimension, and its mappings.
+
+    The data has one table per dimension with members or mappings, named after
+    the dimension. The table of a dimension without members has the column
+    of its labels and one column per mapping, with one row per label. The
+    table of a dimension with members has one column per member and one per
+    mapping, with one row per tuple, and no column of its own name: a tuple is
+    the label. A tool refuses a null in any column but a mapping in
+    [`partial`][], and a value that is no label of its column's dimension,
+    which keeps a mistyped label from silently dropping its terms in the join
+    that places them.
     """
 
     columns: tuple[tuple[str, str], ...]
     key: tuple[str, ...]
-    missing: RelationMissing = 'refused'
-    """Whether every combination of the key needs a row: ``refused`` or ``absent``."""
-    description: str | None = None
+    missing: LabelMissing = 'refused'
+    """Whether every combination of the key needs a row: ``refused`` or ``absent``. It is ``refused`` in a table keyed by
+    its dimension, where every label has a row, and the ``missing:`` of the dimension in a [`flat`][] view.
+    """
+    partial: tuple[str, ...] = ()
+    """The mappings under ``missing: absent``, sorted by name: the value columns in which a row may have no label."""
+    flat: Table | None = None
+    """The same table keyed by the members of the dimension, or ``None`` for a dimension without members. Its key is the
+    members, its value columns are the mappings, and the dimension itself is no column of it. A ``sum``, a ``within=``
+    and a condition read this view where their operand or frame is not over the dimension. A call or a partition that
+    does so has this view as its ``table``, and a condition atom that does so has the members, not the dimension, in
+    its ``dims``.
+    """
 
     @property
     def roles(self) -> tuple[str, ...]:
@@ -553,38 +573,52 @@ class Relation:
 
     @property
     def values(self) -> tuple[str, ...]:
-        """The roles the key determines."""
+        """The columns the key determines."""
         return tuple(role for role in self.roles if role not in self.key)
 
     @cached_property
     def _dim_of(self) -> Mapping[str, str]:
-        """Each role's dimension, built once: [`dim`][] is called per role inside loops over roles."""
+        """Each column's dimension, built once: [`dim`][] is called per column inside loops over columns."""
         return dict(self.columns)
 
     def dim(self, role: str) -> str:
         return self._dim_of[role]
 
+    def missing_at(self, roles: Iterable[str]) -> LabelMissing:
+        """``absent`` where a read of the columns *roles* may find nothing: the table may lack the row, or a mapping its label."""
+        return 'absent' if self.missing == 'absent' or set(roles) & set(self.partial) else 'refused'
+
+    def view(self, dims: Iterable[str]) -> Table:
+        """The view of this table, keyed by its dimension, that a read at *dims* uses.
+
+        It is this table where *dims* has the dimension or the table has no
+        [`flat`][] view, and the flat view otherwise.
+        """
+        return self if self.flat is None or set(self.key) <= set(dims) else self.flat
+
     def in_order(self, roles: Iterable[str]) -> tuple[str, ...]:
-        """*roles* as [`columns`][] orders them: the key's first, each side sorted by role."""
+        """*roles* as [`columns`][] orders them: the key's first, each side sorted by name."""
         given = tuple(roles)
         return (*sorted(r for r in given if r in self.key), *sorted(r for r in given if r not in self.key))
 
 
 @dataclass(frozen=True)
 class JoinColumns:
-    """One relation as one call joins it: the columns joined on, and the columns grouped by.
+    """One table as one call joins it: the columns joined on, and the columns grouped by.
 
     The entry fixes no direction; the call does, and this is the one it
-    named. ``name`` is the relation's, as [`Program.relations`][] keys it.
+    named. ``name`` is the table's, as [`Program.tables`][] keys it.
     ``joined`` and ``grouped`` are *roles*, which are column names of
-    ``relation``. ``relation`` maps every role to its dimension and names the
-    key. ``joined`` is
+    ``table``. ``table`` is the view the call reads: the table keyed by its
+    dimension, or its [`flat`][Table.flat] view where a ``sum`` reads an
+    operand that is not over the dimension. It maps every role to its
+    dimension and names the key. ``joined`` is
     every column the join matches the operand on: the columns that leave the
     frame, and every key column the call does not name. ``grouped`` is every
-    column of the relation the result keeps: the columns that arrive, and the
-    same unnamed key columns. Both are in the order of the relation's
+    column of the table the result keeps: the columns that arrive, and the
+    same unnamed key columns. Both are in the order of the table's
     ``columns``: the key's first, each side sorted by role. A column in neither
-    is not read, so a relation may gain a value column without changing what a
+    is not read, so a table may gain a value column without changing what a
     call means.
 
     A column both joined on and grouped by stays in the frame. One joined on
@@ -597,7 +631,7 @@ class JoinColumns:
     """
 
     name: str
-    relation: Relation
+    table: Table
     joined: tuple[str, ...]
     grouped: tuple[str, ...]
     spreads: bool = False
@@ -608,7 +642,7 @@ class JoinColumns:
 
     def dim(self, role: str) -> str:
         """The dimension *role* ranges over."""
-        return self.relation.dim(role)
+        return self.table.dim(role)
 
     @property
     def dropped(self) -> tuple[str, ...]:
@@ -645,10 +679,10 @@ class JoinColumns:
     def one_row_per_group(self) -> bool:
         """Whether each group is one row: a lookup, not a sum.
 
-        The grouped columns then hold the relation's whole key, or the call
+        The grouped columns then hold the table's whole key, or the call
         ``spreads``.
         """
-        return self.spreads or set(self.relation.key) <= set(self.grouped)
+        return self.spreads or set(self.table.key) <= set(self.grouped)
 
     @property
     def axes(self) -> tuple[Axis, ...]:
@@ -666,11 +700,12 @@ class JoinColumns:
 
 @dataclass(frozen=True)
 class Partition:
-    """One relation as a partition steps along it: the key column it steps along, the columns it partitions by, and the key columns it joins on.
+    """One table as a partition steps along it: the key column it steps along, the columns it partitions by, and the key columns it joins on.
 
-    ``name`` is the relation's, as [`Program.relations`][] keys it.
+    ``name`` is the table's, as [`Program.tables`][] keys it.
     ``along``, ``grouped`` and ``joined`` are *roles*, which are column names
-    of ``relation``. ``relation`` maps every role to its dimension and names
+    of ``table``. ``table`` is the view the partition reads, as
+    [`JoinColumns.table`][] is, and maps every role to its dimension and names
     the key.
     ``along`` is the one key column over the dimension stepped along, and
     the frame keeps it. ``grouped`` is the value columns ``within=`` named,
@@ -680,14 +715,14 @@ class Partition:
     """
 
     name: str
-    relation: Relation
+    table: Table
     along: str
     grouped: tuple[str, ...]
     joined: tuple[str, ...]
 
     def dim(self, role: str) -> str:
         """The dimension *role* ranges over."""
-        return self.relation.dim(role)
+        return self.table.dim(role)
 
     @property
     def along_dim(self) -> str:
@@ -708,7 +743,7 @@ class Dimension:
     """
     one_of: tuple[str, ...] | None = None
     """The labels that the file lists under ``one_of:``, sorted by name, or ``None`` when it lists none. With data attached,
-    a tool refuses any other label, in the table of the dimension and in every relation column over it.
+    a tool refuses any other label, in the table of the dimension and in every column over it.
     """
     ordered: bool = False
     """Whether the order of the labels is part of the spec. When it is, a tool keeps the labels in the order the data gives
@@ -716,16 +751,16 @@ class Dimension:
     """
     alias: str | None = None
     """The dimension whose labels this one has, or ``None``. A tool reads no labels for an alias: it has the labels,
-    dtype and order of that dimension, which ``dtype``, ``one_of`` and ``ordered`` repeat. The relation it implies in
-    [`Program.relations`][mathspec.program.Program.relations] sends each label to itself.
+    dtype and order of that dimension, which ``dtype``, ``one_of`` and ``ordered`` repeat. Its table in
+    [`Program.tables`][mathspec.program.Program.tables] sends each label to itself.
     """
     description: str | None = None
     over: tuple[str, ...] = ()
     """The members of the dimension, sorted by name, or empty when the file lists none. A label is then one tuple of
-    member labels, which ``dtype`` does not describe. The relation of the same name in
-    [`Program.relations`][mathspec.program.Program.relations] has one value column per member.
+    member labels, which ``dtype`` does not describe. The table of the same name in
+    [`Program.tables`][mathspec.program.Program.tables] has one value column per member.
     """
-    missing: RelationMissing = 'absent'
+    missing: LabelMissing = 'absent'
     """Whether every combination of member labels needs a tuple: ``absent`` or ``refused``. It has no meaning for a
     dimension without members.
     """
@@ -799,7 +834,7 @@ class Variable:
     dims: tuple[str, ...]
     where: Mask | None = None
     lower: Expression | None = None
-    """A number, a parameter, a [`Join`][] of a parameter that ``at`` reads through a relation, or ``None`` when that
+    """A number, a parameter, a [`Join`][] of a parameter that ``at`` reads through a table, or ``None`` when that
     side is open. An engine decides how an open side enters the model.
     """
     upper: Expression | None = None
@@ -953,12 +988,12 @@ class Link:
     ``name`` is the link's key in the entry, and ``<entry>_<name>`` is the row
     the expansion writes for it. ``sign`` is ``'=='`` where the link is pinned
     to the curve, and one side of it where the link is bounded by the curve
-    instead. A link that walks a relation reads the curve's weights through
-    it, as ``at(..., by=)`` reads an array: ``by`` is the ``relation[column]``
+    instead. A link that walks a mapping reads the curve's weights through
+    it, as ``at(..., by=)`` reads an array: ``by`` is the ``subject[mapping]``
     the file wrote, and ``walk`` the join it resolves to. ``dims`` is the row
     the link builds: the entry's frame, or, for a walked link, that frame with
     the dims the join drops replaced by the ones it adds. ``reads`` says
-    whether that row reads the entry's ``where`` through the relation, which
+    whether that row reads the entry's ``where`` through the table, which
     it does when the mask carries every dim the join drops or keeps.
     """
 
@@ -973,7 +1008,7 @@ class Link:
 
     @property
     def walks(self) -> bool:
-        """Whether the link reads the curve's weights through a relation, rather than on the entry's own frame."""
+        """Whether the link reads the curve's weights through a mapping, rather than on the entry's own frame."""
         return self.walk is not None
 
 
@@ -985,13 +1020,13 @@ class Gate:
     ``method: incremental``, which turns the curve off at 0 and, from 1 up,
     moves it by its point at the first breakpoint once per unit above 1.
     ``read`` is the gate at one curve: the variable on the entry's own frame,
-    or the variable read through a relation, as ``at(..., by=)`` reads it.
+    or the variable read through a table, as ``at(..., by=)`` reads it.
     ``exists`` is where a curve reads the gate, and the curve is ungated
     elsewhere, its weights summing to 1; it is ``None`` where every curve
-    reads it. A masked variable exists only on its mask, and a relation
+    reads it. A masked variable exists only on its mask, and a table
     declared ``missing: absent`` may have no row for a curve, so both leave
     curves ungated; ``missing: 0`` reads the variable as 0 off its mask
-    instead, which pins those curves off. Under the relation's
+    instead, which pins those curves off. Under the table's
     ``missing: refused`` every curve has a row.
     """
 
@@ -1077,10 +1112,10 @@ class Reach:
 
     Attributes:
         label: The entry reading, as the lowering's messages label it.
-        name: The parameter or relation that says how far.
+        name: The parameter or table that says how far.
         kind: An ``offset`` is a parameter's values, which
             [`Separability.resolved`][] folds in; a ``partition`` and a
-            ``coordinate`` are a relation's groups, which it does not.
+            ``coordinate`` are a table's groups, which it does not.
     """
 
     label: str
@@ -1120,7 +1155,7 @@ class Separability:
             applied.
         undecided: Each read along the axis whose reach only data can say —
             a named offset, a partition whose groups a window may cut, a read
-            through a relation at a coordinate the data chooses.
+            through a table at a coordinate the data chooses.
             [`resolved`][] folds a parameter's values in.
         restarts: Each entry counting a position along the axis, which a
             window restarts at its first row. Whether that is wanted — a seed
@@ -1167,7 +1202,7 @@ class Separability:
 
         Args:
             least: Parameter name to the least of its values. A reach through
-                a relation — a partition, a coordinate — cannot be folded this
+                a table — a partition, a coordinate — cannot be folded this
                 way and stays undecided, as does a parameter left out.
 
         Raises:
@@ -1204,9 +1239,10 @@ class Program:
     """The objective, or ``None`` when the file declares none. A solver then only tests whether the constraints can be met.
     """
     dimensions: Mapping[str, Dimension] = Frozen({})
-    relations: Mapping[str, Relation] = Frozen({})
-    """Each relation under ``relations:``, and the one each alias or dimension with members implies under the name of that
-    dimension. A tool takes the rows of an implied relation from the labels of its dimension and reads no table for it.
+    tables: Mapping[str, Table] = Frozen({})
+    """The table of each dimension that has an alias, members or mappings, under the name of the dimension and keyed by
+    it. The data has a table for a dimension with members or mappings, and none for an alias without mappings, whose rows
+    a tool takes from the labels of the dimension. [`table`][] returns the view a condition reads.
     """
     sos: Mapping[str, Sos] = Frozen({})
     piecewise: Mapping[str, Piecewise] = Frozen({})
@@ -1244,9 +1280,26 @@ class Program:
         yield 'objective', (self.objective.expression,) if self.objective is not None else ()
         yield 'constraint', tuple(side for c in self.constraints.values() for side in (c.lhs, c.rhs))
 
-    def relations_of(self, dimension: str) -> Mapping[str, Relation]:
-        """The relations with a column over *dimension*, by name."""
-        return Frozen({n: lk for n, lk in self.relations.items() if dimension in lk.dims})
+    def tables_over(self, dimension: str) -> Mapping[str, Table]:
+        """The tables with a column over *dimension*, by name."""
+        return Frozen({n: lk for n, lk in self.tables.items() if dimension in lk.dims})
+
+    def mappings_of(self, dimension: str) -> tuple[str, ...]:
+        """The mappings that *dimension* is the subject of, sorted by name, and none where it has none."""
+        if (table := self.tables.get(dimension)) is None:
+            return ()
+        entry = self.dimensions[dimension]
+        return tuple(c for c in table.values if c not in entry.over and c != entry.alias)
+
+    def table(self, name: str, dims: Iterable[str]) -> Table:
+        """The view of table *name* that a read at *dims* uses, where *dims* is the ``dims`` of a condition atom.
+
+        The view is the table keyed by its dimension where *dims* has that
+        dimension, or the table has no other view. It is the
+        [`flat`][Table.flat] view, keyed by the members, where *dims* has the
+        members instead.
+        """
+        return self.tables[name].view(dims)
 
     @property
     def roots(self) -> tuple[Expression, ...]:
@@ -1471,7 +1524,7 @@ class DimensionPosition:
     """Compare where a row sits along a dimension against a position — ``position(snapshot) == 0``.
 
     Both sides are integers, negative counting from the end. With a
-    ``partition`` the position is counted within each group the relation makes
+    ``partition`` the position is counted within each group the table makes
     ([`Partition`][]), whose joined columns' dimensions the frame carries.
     """
 
@@ -1482,11 +1535,13 @@ class DimensionPosition:
 
 
 @dataclass(frozen=True)
-class RelationComparison:
-    """Compare one value column of a keyed relation against a literal — ``period_of == 2030``.
+class TableComparison:
+    """Compare one value column of a table against a literal — ``snapshot[period] == 2030``.
 
-    ``column`` is the role read, and ``dims`` the dimensions of the key
-    columns: the leaf is read at them, one value per coordinate.
+    ``column`` is the column read, a member or a mapping, and ``dims`` the
+    dimensions of the key of the view read ([`Program.table`][]): the leaf is
+    read at them, one label per coordinate. It is false where the row is
+    missing, or the mapping gives the row no label.
     """
 
     name: str
@@ -1497,11 +1552,13 @@ class RelationComparison:
 
 
 @dataclass(frozen=True)
-class RelationPairComparison:
-    """Compare a value column of one keyed relation with one of another — ``from_bus != to_bus`` — row by row on the key.
+class TablePairComparison:
+    """Compare a value column of one table with one of another, or of the same — ``line[bus0] != line[bus1]`` — row by row on the key.
 
     Both keys are over the same ``dims``, and the two columns are over one
-    dimension, so a match is possible at all.
+    dimension, so a match is possible at all. Each table is read in the view
+    whose key is over ``dims`` ([`Program.table`][]). The comparison is false
+    where either side has no label.
     """
 
     name: str
@@ -1513,16 +1570,19 @@ class RelationPairComparison:
 
 
 @dataclass(frozen=True)
-class RelationDefined:
-    """True where the relation has a row at the frame's coordinates.
+class TableDefined:
+    """True where the table has a row at the frame's coordinates, and with ``column`` set, a label in that mapping.
 
-    ``dims`` is what the frame supplies: the key's dimensions, whose row is
-    then the one the key finds — every column's for a bare relation, where a
-    row is the whole tuple.
+    ``dims`` is what the frame supplies: the dimensions of the key of the view
+    read ([`Program.table`][]). A bare name of a dimension with members, such
+    as ``connection`` in an entry over its members, sets no ``column`` and is
+    true at the tuples the dimension lists. ``subject[mapping]`` alone sets
+    ``column``, as ``outage[line]`` does.
     """
 
     name: str
     dims: tuple[str, ...] = ()
+    column: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1560,10 +1620,10 @@ class TranslatedCondition:
 
 @dataclass(frozen=True)
 class JoinedCondition:
-    """*operand* read through a relation, written ``at(has_curve, by=converter_of[converter])``: a lookup [`Join`][] of a condition.
+    """*operand* read through a table, written ``at(has_curve, by=converter_of[converter])``: a lookup [`Join`][] of a condition.
 
-    True at a coordinate where the relation has a row and *operand* holds at
-    the coordinate that row reads. False where the relation has no row, which
+    True at a coordinate where the table has a row and *operand* holds at
+    the coordinate that row reads. False where the table has no row, which
     is what a missing row already means in a mask. The dims ``columns``
     joins on go and the dims it groups by arrive, as a lookup
     [`Join`][]'s do. Where ``columns.spreads``, the condition is false at a
@@ -1613,9 +1673,9 @@ TypedCondition = (
     | VariableDefined
     | DimensionComparison
     | DimensionPosition
-    | RelationComparison
-    | RelationPairComparison
-    | RelationDefined
+    | TableComparison
+    | TablePairComparison
+    | TableDefined
     | CountComparison
     | TranslatedCondition
     | JoinedCondition
@@ -1670,7 +1730,7 @@ def _atom_dims(atom: TypedCondition) -> frozenset[str]:
     """One leaf's dims — the rule [`Mask.dims`][] is the union of.
 
     A parameter or variable leaf carries its own dims off the entry; a
-    comparison on a dimension is read through that dimension, and a relation
+    comparison on a dimension is read through that dimension, and a table
     through the dimensions of the columns it is read at — its key for a
     comparison, every column for a bare existence.
     Separate from the union because the load-time frame check reports per
@@ -1686,9 +1746,9 @@ def _atom_dims(atom: TypedCondition) -> frozenset[str]:
             | VariableDefined()
             | CountComparison()
             | TranslatedCondition()
-            | RelationComparison()
-            | RelationPairComparison()
-            | RelationDefined()
+            | TableComparison()
+            | TablePairComparison()
+            | TableDefined()
             | JoinedCondition()
         ):
             return frozenset(atom.dims)
@@ -1704,17 +1764,17 @@ def _atom_names(atom: TypedCondition) -> frozenset[str]:
     """One leaf's entries, its dimension apart — the rule [`Mask.names_read`][] is the union of.
 
     A comparison on a dimension names no entry — a coordinate is not
-    data to feed — a relation pair names both maps it compares, and a
-    comparison of expressions names every parameter and relation its sides
+    data to feed — a table pair names both tables it compares, and a
+    comparison of expressions names every parameter and table its sides
     read, answered on the program's form of it since only a program mask is
     asked. ``assert_never``-closed for the reason [`_atom_dims`][] is: a condition
     node added without a reading is a type error at this one branch rather
     than a name silently dropped at the first spec to use it.
     """
     match atom:
-        case ParameterComparison() | ParameterDefined() | VariableDefined() | RelationComparison() | RelationDefined():
+        case ParameterComparison() | ParameterDefined() | VariableDefined() | TableComparison() | TableDefined():
             return frozenset({atom.name})
-        case RelationPairComparison():
+        case TablePairComparison():
             return frozenset({atom.name, atom.other})
         case ExpressionComparison():
             return _names_under(atom.left, atom.right)
@@ -1731,10 +1791,10 @@ def _atom_names(atom: TypedCondition) -> frozenset[str]:
 
 
 def _names_under(*expressions: Expression) -> frozenset[str]:
-    """Every parameter and relation the data has to supply for *expressions* — what a mask's ``names_read`` promises.
+    """Every parameter and table the data has to supply for *expressions* — what a mask's ``names_read`` promises.
 
     [`parameters_of`][] alone misses the data an operator reads beside its
-    operand: the relation a grouping or a lookup reads through, the one a
+    operand: the table a grouping or a lookup reads through, the one a
     translation or a window is partitioned by, the parameter a named offset or
     width is read from, and whatever decides which region of a cased value
     applies.
@@ -1837,7 +1897,7 @@ class Mask:
 
     @property
     def names_read(self) -> frozenset[str]:
-        """The parameters, relations and variables the mask names."""
+        """The parameters, tables and variables the mask names."""
         return frozenset(name for atom in self.atoms for name in _atom_names(atom))
 
     @property

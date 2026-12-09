@@ -91,11 +91,13 @@ def _term_note(name: str) -> str:
 def _never_an_axis(program: Program) -> list[Advice]:
     """One piece of advice per dimension nothing reaches.
 
-    A dimension a relation has a column over is reached: its labels are what
-    that column is checked against, and a ``where`` selects on them, so it is
+    A dimension a mapping is from or onto is reached: its labels are what
+    the mapping is checked against, and a ``where`` selects on them, so it is
     in use even where nothing is indexed by it. A dimension only a given entry
-    indexes is reached too: the column exists, in another file. The relation a
-    dimension implies is no use of its own; a reached dimension reaches its
+    indexes is reached too: the column exists, in another file. So is a
+    dimension with members that a ``where`` or a join reads by name, over its
+    members. Members and an
+    alias are no use of their own; a reached dimension reaches its
     members, and a reached alias the dimension whose labels it has.
     """
     reached: set[str] = set()
@@ -109,8 +111,10 @@ def _never_an_axis(program: Program) -> list[Advice]:
         *program.given.constraints.values(),
     ):
         reached.update(entry.dims)
+        where = getattr(entry, 'where', None)
+        reached.update(where.names_read & program.dimensions.keys() if where is not None else ())
     reached |= _grouped_axes(program)
-    reached |= {dim for name, lk in program.relations.items() if name not in program.dimensions for dim in lk.dims}
+    reached |= {d for name, lk in program.tables.items() for c in program.mappings_of(name) for d in (name, lk.dim(c))}
     frontier = reached
     while frontier := {d for name in frontier for d in _behind(program.dimensions[name])} - reached:
         reached |= frontier
@@ -120,7 +124,7 @@ def _never_an_axis(program: Program) -> list[Advice]:
             'never-an-axis',
             name,
             f"dimension '{name}' is never used: nothing is indexed by it, nothing "
-            f'sums into it, and no relation has a column over it. Remove it, or keep it '
+            f'sums into it, and no mapping is from it or onto it. Remove it, or keep it '
             f'if the entries that use it are still to be written.',
         )
         for name in program.dimensions
@@ -141,10 +145,11 @@ def _grouped_axes(program: Program) -> set[str]:
     """The axes the expressions create beyond what any entry indexes.
 
     ``sum(by=)`` groups onto its target and ``at()`` spreads onto its fine
-    dimension: either way, the dims the join groups by and did not join on.
+    dimension: either way, the dims the join groups by and did not join on,
+    and the dimension whose table it reads.
     """
     axes: set[str] = set()
     for node in walk(*program.roots):
         if isinstance(node, Join):
-            axes.update(node.columns.added_dims)
+            axes.update((*node.columns.added_dims, node.columns.name))
     return axes

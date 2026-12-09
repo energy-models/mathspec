@@ -32,8 +32,8 @@ from mathspec.program import (
     Or,
     ParameterComparison,
     ParameterDefined,
-    RelationComparison,
-    RelationDefined,
+    TableComparison,
+    TableDefined,
 )
 from tests.fixtures import varied
 
@@ -51,7 +51,7 @@ STORAGE: dict[str, Any] = {
         'storage': {'ordered': True},
         'period': {'dtype': 'int'},
     },
-    'relations': {'period_of': {'key': 'snapshot', 'values': 'period'}},
+    'mappings': {'snapshot': {'period': {'dim': 'period'}}},
     'parameters': {
         'cyclic': {'dims': ['storage'], 'dtype': 'bool'},
         'committable': {'dims': ['storage'], 'dtype': 'bool'},
@@ -65,27 +65,28 @@ STORAGE: dict[str, Any] = {
 }
 
 
-#: A line has one row in `ends`, or none, and each comparison on `ends` reads that one row.
+#: A line has a label at each end, or none, and each comparison on an end reads that one label.
+END = {'dim': 'bus', 'missing': 'absent'}
 NETWORK: dict[str, Any] = {
     'dimensions': {'line': {}, 'bus': {}},
-    'relations': {'ends': {'key': 'line', 'values': {'bus0': 'bus', 'bus1': 'bus'}}},
+    'mappings': {'line': {'bus0': END, 'bus1': END}},
     'variables': {'flow': {'dims': ['line']}},
     'constraints': {'c': {'dims': ['line'], 'expression': 'flow >= 0'}},
 }
 
 #: The same network with a third end, so two pairs of columns can share one.
-THREE_ENDS: dict[str, Any] = varied(NETWORK, **{'relations.ends.values': {'bus0': 'bus', 'bus1': 'bus', 'bus2': 'bus'}})
+THREE_ENDS: dict[str, Any] = varied(NETWORK, **{'mappings.line.bus2': END})
 
-#: A unit reads `kind` at its technology, through `tech_of` or through `backup_of`, and a
-#: technology reads it at its parent through `up`, so one read can sit inside another.
-#: `is_a` is one condition a case can test at a technology and read through a relation.
+#: A unit reads `kind` at its technology, through `tech` or through `backup`, and a
+#: technology reads it at its parent through `parent`, so one read can sit inside another.
+#: `is_a` is one condition a case can test at a technology and read through a mapping.
+SOME_TECH = {'dim': 'tech', 'missing': 'absent'}
 FLEET: dict[str, Any] = {
     'dimensions': {'unit': {}, 'tech': {}},
     'conditions': {'is_a': {'condition': "kind == 'a'"}},
-    'relations': {
-        'tech_of': {'key': 'unit', 'values': 'tech'},
-        'backup_of': {'key': 'unit', 'values': 'tech'},
-        'up': {'key': 'tech', 'values': {'parent': 'tech'}},
+    'mappings': {
+        'unit': {'tech': SOME_TECH, 'backup': SOME_TECH},
+        'tech': {'parent': SOME_TECH},
     },
     'parameters': {'kind': {'dims': ['tech'], 'dtype': 'str', 'missing': 'absent'}, 'cap': {'dims': ['unit']}},
     'variables': {'p': {'dims': ['unit']}},
@@ -125,7 +126,7 @@ _OPERATORS = {'==': operator.eq, '!=': operator.ne}
 
 
 def _fleets() -> Iterator[tuple[dict[str, str], dict[str, _Table]]]:
-    """Every coordinate of one unit in every fleet over t1 and t2: each row there or not, each kind a, b, c or absent."""
+    """Every coordinate of one unit in every fleet over t1 and t2: each label there or not, each kind a, b, c or absent."""
     techs = ('t1', 't2')
     targets = [*techs, None]
     for own, mine, backup, parents, kinds in itertools.product(
@@ -136,9 +137,8 @@ def _fleets() -> Iterator[tuple[dict[str, str], dict[str, _Table]]]:
         itertools.product(['a', 'b', 'c', None], repeat=2),
     ):
         data = {
-            'tech_of': {('u',): {'tech': mine}} if mine else {},
-            'backup_of': {('u',): {'tech': backup}} if backup else {},
-            'up': {(tech,): {'parent': parent} for tech, parent in zip(techs, parents, strict=True) if parent},
+            'unit': {('u',): {'tech': mine, 'backup': backup}},
+            'tech': {(tech,): {'parent': parent} for tech, parent in zip(techs, parents, strict=True)},
             'kind': {(tech,): kind for tech, kind in zip(techs, kinds, strict=True) if kind},
         }
         yield {'unit': 'u', 'tech': own}, data
@@ -155,19 +155,21 @@ def _holds(node: Condition, at: dict[str, str], data: dict[str, _Table]) -> bool
             return _holds(left, at, data) or _holds(right, at, data)
         case ConditionReference(body=body):
             return _holds(body, at, data)
-        case ParameterDefined(name=name, dims=dims) | RelationDefined(name=name, dims=dims):
+        case ParameterDefined(name=name, dims=dims):
             return _key(at, dims) in data[name]
+        case TableDefined(name=name, column=column, dims=dims):
+            return data[name][_key(at, dims)][column] is not None
         case ParameterComparison(name=name, op=op, value=value, dims=dims):
             read = data[name].get(_key(at, dims))
             return read is not None and _OPERATORS[op](read, value)
-        case RelationComparison(name=name, column=column, op=op, value=value, dims=dims):
-            row = data[name].get(_key(at, dims))
-            return row is not None and _OPERATORS[op](row[column], value)
+        case TableComparison(name=name, column=column, op=op, value=value, dims=dims):
+            label = data[name][_key(at, dims)][column]
+            return label is not None and _OPERATORS[op](label, value)
         case DimensionComparison(name=name, op=op, value=value):
             return _OPERATORS[op](at[name], value)
         case JoinedCondition(operand=operand, columns=columns):
-            row = data[columns.name].get(_key(at, tuple(columns.dim(role) for role in columns.relation.key)))
-            if row is None:
+            row = data[columns.name][_key(at, tuple(columns.dim(role) for role in columns.table.key))]
+            if None in (row[role] for role in columns.dropped):
                 return False
             return _holds(operand.root, at | {columns.dim(role): row[role] for role in columns.dropped}, data)
         case _:
@@ -297,11 +299,11 @@ class TestWillNotDecide:
     def test_a_group_is_named_as_the_group_it_is(self, spec: Spec):
         """`within=` counts within each group, and the refusal says which."""
         cases = {
-            'first': 'position(snapshot, within=period_of[period]) == 0',
-            'last': 'position(snapshot, within=period_of[period]) == -1',
+            'first': 'position(snapshot, within=snapshot[period]) == 0',
+            'last': 'position(snapshot, within=snapshot[period]) == -1',
         }
         [refusal] = refusals(spec, cases)
-        assert 'within each period_of group' in refusal
+        assert 'within each snapshot[period] group' in refusal
 
     def test_a_literal_written_first_is_named_as_the_order_it_is(self, spec: Spec):
         """The advice was to do what the author had already done.
@@ -459,36 +461,35 @@ class TestSoundness:
                 assert not both, f'both cases claim {point} under {defaults} — the cells hid a witness'
         assert proved > 150, f'only {proved} pairs proved apart; the fuzz is not exercising the check'
 
-    RELATION_ATOMS: ClassVar[tuple[str, ...]] = (
-        'ends',
-        "ends[bus0] == 'north'",
-        "ends[bus0] != 'north'",
-        "ends[bus1] == 'south'",
-        'ends[bus0] == ends[bus1]',
-        'ends[bus0] != ends[bus1]',
-        'ends[bus0] != ends[bus2]',
-        'ends[bus2] == ends[bus1]',
+    MAPPING_ATOMS: ClassVar[tuple[str, ...]] = (
+        'line[bus0]',
+        'line[bus2]',
+        "line[bus0] == 'north'",
+        "line[bus0] != 'north'",
+        "line[bus1] == 'south'",
+        'line[bus0] == line[bus1]',
+        'line[bus0] != line[bus1]',
+        'line[bus0] != line[bus2]',
+        'line[bus2] == line[bus1]',
     )
 
     @pytest.mark.parametrize('seed', [1, 7])
-    def test_a_relation_proved_apart_stays_apart_on_every_row(self, seed: int):
-        """The same walk over a relation: no row, or a row whose columns hold labels the masks name or never name."""
+    def test_mappings_proved_apart_stay_apart_on_every_row(self, seed: int):
+        """The same walk over the mappings of a line: each holds no label, or one the masks name or never name."""
         namespace = Namespace(to_spec(THREE_ENDS))
-        atoms = [_mask(text, namespace, 'a probe') for text in self.RELATION_ATOMS]
+        atoms = [_mask(text, namespace, 'a probe') for text in self.MAPPING_ATOMS]
         columns = ('bus0', 'bus1', 'bus2')
         pairs = list(itertools.combinations(columns, 2))
         grid = [
             {
-                Subject('relation', 'ends'): row,
-                **{Subject('relation', 'ends', column): label for column, label in zip(columns, labels, strict=True)},
+                **{Subject('table', 'line', column): label for column, label in zip(columns, labels, strict=True)},
                 **{
-                    Subject('relation_pair', 'ends', 'ends', pair): labels[columns.index(pair[0])]
+                    Subject('table_pair', 'line', 'line', pair): labels[columns.index(pair[0])]
                     == labels[columns.index(pair[1])]
                     for pair in pairs
                 },
             }
-            for row in (True, Special.NULL)
-            for labels in itertools.product(['north', 'south', 'east'], repeat=len(columns))
+            for labels in itertools.product(['north', 'south', 'east', Special.NULL], repeat=len(columns))
         ]
 
         rng = random.Random(seed)
@@ -505,30 +506,30 @@ class TestSoundness:
         assert proved > 150, f'only {proved} pairs proved apart; the fuzz is not exercising the check'
 
     JOINED_ATOMS: ClassVar[tuple[str, ...]] = (
-        'tech_of',
+        'unit[tech]',
         'kind',
         "kind == 'a'",
         "kind != 'b'",
         'is_a',
         "tech == 't1'",
-        "tech_of[tech] == 't1'",
-        'at(kind, by=tech_of[tech])',
-        "at(kind == 'a', by=tech_of[tech])",
-        "at(kind != 'b', by=tech_of[tech])",
-        'at(is_a, by=tech_of[tech])',
-        "at(tech == 't1', by=tech_of[tech])",
-        "at(kind == 'b', by=backup_of[tech])",
-        "at(kind == 'a', by=up[parent])",
-        'at(not is_a, by=up[parent])',
-        "at(up and kind == 'b', by=tech_of[tech])",
-        "at(at(kind == 'a', by=up[parent]), by=tech_of[tech])",
+        "unit[tech] == 't1'",
+        'at(kind, by=unit[tech])',
+        "at(kind == 'a', by=unit[tech])",
+        "at(kind != 'b', by=unit[tech])",
+        'at(is_a, by=unit[tech])',
+        "at(tech == 't1', by=unit[tech])",
+        "at(kind == 'b', by=unit[backup])",
+        "at(kind == 'a', by=tech[parent])",
+        'at(not is_a, by=tech[parent])',
+        "at(tech[parent] and kind == 'b', by=unit[tech])",
+        "at(at(kind == 'a', by=tech[parent]), by=unit[tech])",
     )
 
     @pytest.mark.parametrize('seed', [1, 7])
-    def test_a_read_through_a_relation_proved_apart_stays_apart_in_every_fleet(self, seed: int):
+    def test_a_read_through_a_mapping_proved_apart_stays_apart_in_every_fleet(self, seed: int):
         """The same walk, with each atom read straight off every fleet of one unit and two technologies.
 
-        Reads through two relations, one read nested in another, and the same
+        Reads through two mappings, one read nested in another, and the same
         parameter read at the coordinate can all reach one technology.
         """
         namespace = Namespace(to_spec(FLEET))
@@ -584,63 +585,70 @@ class TestAMissingRow:
         assert refusals(spec, self.CASES) == [], 'a missing row with no value is in neither case'
 
 
-class TestARelationWithNoRow:
-    """A comparison on a relation is false where the relation has no row, whatever its operator."""
+class TestAMappingWithNoLabel:
+    """A comparison on a mapping is false where the mapping gives no label, whatever its operator."""
 
     @pytest.mark.parametrize(
         'cases',
         [
             pytest.param(
-                {'same': 'not ends[bus0] == ends[bus1]', 'different': 'not ends[bus0] != ends[bus1]'},
+                {'same': 'not line[bus0] == line[bus1]', 'different': 'not line[bus0] != line[bus1]'},
                 id='two-columns',
             ),
             pytest.param(
-                {'north': "not ends[bus0] == 'north'", 'elsewhere': "not ends[bus0] != 'north'"},
+                {'north': "not line[bus0] == 'north'", 'elsewhere': "not line[bus0] != 'north'"},
                 id='a-column-and-a-label',
             ),
         ],
     )
-    def test_the_negations_of_two_complements_both_claim_a_missing_row(self, cases: dict[str, str]):
-        """Both cases claim a line with no `ends` row: `==` and `!=` are both false there.
+    def test_the_negations_of_two_complements_both_claim_a_missing_label(self, cases: dict[str, str]):
+        """Both cases claim a line with no `bus0`: `==` and `!=` are both false there.
 
-        The prover read `ends[bus0] == ends[bus1]` as true or false on every
-        line, so it proved the two negations apart, and a line `ends` leaves
-        out had two values.
+        The prover read `line[bus0] == line[bus1]` as true or false on every
+        line, so it proved the two negations apart, and a line with no `bus0`
+        had two values.
         """
         [refusal] = refusals(to_spec(NETWORK), cases)
-        assert 'ends has no row' in refusal, 'the witness is the missing row'
-        assert 'ends[bus0]' not in refusal, 'a column of a missing row holds no value to name'
+        assert 'has no label' in refusal, 'the witness is a missing label'
 
     @pytest.mark.parametrize(
         ('cases', 'model'),
         [
-            pytest.param({'kept': "ends[bus0] != 'north'", 'left_out': 'not ends'}, NETWORK, id='a-label'),
-            pytest.param({'kept': 'ends[bus0] != ends[bus1]', 'left_out': 'not ends'}, NETWORK, id='two-columns'),
-            pytest.param({'later': 'period_of != 2030', 'left_out': 'not period_of'}, STORAGE, id='a-number'),
+            pytest.param({'kept': "line[bus0] != 'north'", 'left_out': 'not line[bus0]'}, NETWORK, id='a-label'),
+            pytest.param({'kept': 'line[bus0] != line[bus1]', 'left_out': 'not line[bus0]'}, NETWORK, id='two-columns'),
+            pytest.param(
+                {'later': 'snapshot[period] != 2030', 'left_out': 'not snapshot[period]'},
+                varied(STORAGE, **{'mappings.snapshot.period.missing': 'absent'}),
+                id='a-number',
+            ),
         ],
     )
-    def test_a_comparison_and_the_missing_row_are_apart(self, cases: dict[str, str], model: dict[str, Any]):
-        """A comparison is true only where the relation has a row, so `not` of the bare name excludes it.
+    def test_a_comparison_and_the_missing_label_are_apart(self, cases: dict[str, str], model: dict[str, Any]):
+        """A comparison is true only where the mapping gives a label, so `not` of the bare read excludes it.
 
-        The prover read the row a comparison needs and the row the bare name
-        asks for as two facts, and refused the pair with a witness where the
-        relation has no row and its column still holds a value.
+        The prover read the label a comparison needs and the label the bare
+        read asks for as two facts, and refused the pair with a witness where
+        the mapping gives no label and still holds a value.
         """
-        assert refusals(to_spec(model), cases) == [], 'no line both has a row and has none'
+        assert refusals(to_spec(model), cases) == [], 'no line both has a label and has none'
 
     @pytest.mark.parametrize(
         ('cases', 'witness'),
         [
             pytest.param(
-                {'loop': 'ends[bus0] == ends[bus1]', 'north': "ends[bus0] == 'north'"},
-                "where ends[bus0] vs ends[bus1] is equal, ends[bus0] is 'north'.",
-                id='a-column-value-says-the-row-exists',
+                {'loop': 'line[bus0] == line[bus1]', 'north': "line[bus0] == 'north'"},
+                "where line[bus0] is 'north', line[bus0] vs line[bus1] is equal.",
+                id='a-column-value-says-the-label-exists',
             ),
-            pytest.param({'listed': 'ends', 'again': 'ends'}, 'where ends has a row.', id='the-bare-name-says-it'),
+            pytest.param(
+                {'listed': 'line[bus0]', 'again': 'line[bus0]'},
+                'where line[bus0] has a label.',
+                id='the-bare-read-says-it',
+            ),
         ],
     )
-    def test_a_row_both_cases_read_is_still_found(self, cases: dict[str, str], witness: str):
-        """The mirror: the row is there for both cases, and the witness says so once."""
+    def test_a_label_both_cases_read_is_still_found(self, cases: dict[str, str], witness: str):
+        """The mirror: the label is there for both cases, and the witness says so once."""
         [refusal] = refusals(to_spec(NETWORK), cases)
         assert witness in refusal
 
@@ -648,57 +656,57 @@ class TestARelationWithNoRow:
 class TestTwoPairsOfColumns:
     """Each pair of columns is its own fact: a line can have `bus0 == bus1` and `bus0 != bus2` at once."""
 
-    def test_two_pairs_that_share_a_relation_both_claim_a_line(self):
+    def test_two_pairs_that_share_a_column_both_claim_a_line(self):
         """Both cases claim a line whose `bus0` is its `bus1` but not its `bus2`.
 
-        The prover keyed a comparison of two columns by the two relation names
-        and dropped the columns, so `ends[bus0] == ends[bus1]` and
-        `ends[bus0] != ends[bus2]` read one fact and were proved apart.
+        The prover keyed a comparison of two columns by the two table names
+        and dropped the columns, so `line[bus0] == line[bus1]` and
+        `line[bus0] != line[bus2]` read one fact and were proved apart.
         """
-        [refusal] = refusals(to_spec(THREE_ENDS), {'a': 'ends[bus0] == ends[bus1]', 'b': 'ends[bus0] != ends[bus2]'})
-        assert 'ends[bus0] vs ends[bus1] is equal' in refusal, 'the witness names the columns of each pair'
-        assert 'ends[bus0] vs ends[bus2] is different' in refusal, 'the witness names the columns of each pair'
+        [refusal] = refusals(to_spec(THREE_ENDS), {'a': 'line[bus0] == line[bus1]', 'b': 'line[bus0] != line[bus2]'})
+        assert 'line[bus0] vs line[bus1] is equal' in refusal, 'the witness names the columns of each pair'
+        assert 'line[bus0] vs line[bus2] is different' in refusal, 'the witness names the columns of each pair'
 
     @pytest.mark.parametrize(
         'swapped',
         [
-            pytest.param('ends[bus1] != ends[bus0]', id='the-columns-swapped'),
-            pytest.param('not ends[bus1] == ends[bus0]', id='the-columns-swapped-and-negated'),
+            pytest.param('line[bus1] != line[bus0]', id='the-columns-swapped'),
+            pytest.param('not line[bus1] == line[bus0]', id='the-columns-swapped-and-negated'),
         ],
     )
     def test_one_pair_written_either_way_round_is_one_fact(self, swapped: str):
-        """`ends[bus1] != ends[bus0]` is the negation of `ends[bus0] == ends[bus1]`, so the two are apart."""
-        assert refusals(to_spec(THREE_ENDS), {'same': 'ends[bus0] == ends[bus1]', 'other': swapped}) == [], (
+        """`line[bus1] != line[bus0]` is the negation of `line[bus0] == line[bus1]`, so the two are apart."""
+        assert refusals(to_spec(THREE_ENDS), {'same': 'line[bus0] == line[bus1]', 'other': swapped}) == [], (
             'a line has its two columns equal or different, not both'
         )
 
 
-class TestAConditionReadThroughARelation:
-    """`at(<condition>, by=r[c])` reads one row of `r`, so two reads through one `by=` reach one label."""
+class TestAConditionReadThroughAMapping:
+    """`at(<condition>, by=d[c])` reads one row of `d`, so two reads through one `by=` reach one label."""
 
     @pytest.mark.parametrize(
         'cases',
         [
             pytest.param(
-                {'a': "at(kind == 'a', by=tech_of[tech])", 'b': "at(kind == 'b', by=tech_of[tech])"},
+                {'a': "at(kind == 'a', by=unit[tech])", 'b': "at(kind == 'b', by=unit[tech])"},
                 id='two-labels-through-one-row',
             ),
             pytest.param(
-                {'a': "at(kind == 'a', by=tech_of[tech])", 'rest': "not at(kind == 'a', by=tech_of[tech])"},
+                {'a': "at(kind == 'a', by=unit[tech])", 'rest': "not at(kind == 'a', by=unit[tech])"},
                 id='a-read-and-its-negation',
             ),
             pytest.param(
-                {'a': "at(kind == 'a', by=tech_of[tech])", 'left_out': 'not tech_of'},
-                id='a-read-and-the-missing-row',
+                {'a': "at(kind == 'a', by=unit[tech])", 'left_out': 'not unit[tech]'},
+                id='a-read-and-the-missing-label',
             ),
             pytest.param(
-                {'a': "at(kind == 'a', by=tech_of[tech]) and cap > 1", 'b': "at(kind == 'b', by=tech_of[tech])"},
+                {'a': "at(kind == 'a', by=unit[tech]) and cap > 1", 'b': "at(kind == 'b', by=unit[tech])"},
                 id='a-read-beside-an-atom-of-the-unit',
             ),
             pytest.param(
                 {
-                    'a': "at(at(kind == 'a', by=up[parent]), by=tech_of[tech])",
-                    'b': "at(at(kind == 'b', by=up[parent]), by=tech_of[tech])",
+                    'a': "at(at(kind == 'a', by=tech[parent]), by=unit[tech])",
+                    'b': "at(at(kind == 'b', by=tech[parent]), by=unit[tech])",
                 },
                 id='one-read-inside-another-on-both-sides',
             ),
@@ -707,37 +715,37 @@ class TestAConditionReadThroughARelation:
     def test_reads_through_one_row_are_told_apart_by_what_they_read(self, cases: dict[str, str]):
         """A unit's technology has one kind, so the two cases claim no unit together.
 
-        The prover refused every condition read through a relation as
+        The prover refused every condition read through a mapping as
         undecidable, so the cases did not load.
         """
-        assert refusals(to_spec(FLEET), cases) == [], 'one row of tech_of reaches one kind'
+        assert refusals(to_spec(FLEET), cases) == [], 'one row of unit[tech] reaches one kind'
 
     @pytest.mark.parametrize(
         ('cases', 'witness'),
         [
             pytest.param(
-                {'a': "at(kind == 'a', by=tech_of[tech])", 'not_b': "at(kind != 'b', by=tech_of[tech])"},
-                "where kind through tech_of[tech] is 'a'.",
+                {'a': "at(kind == 'a', by=unit[tech])", 'not_b': "at(kind != 'b', by=unit[tech])"},
+                "where kind through unit[tech] is 'a'.",
                 id='overlapping-reads-through-one-row',
             ),
             pytest.param(
-                {'a': "at(kind == 'a', by=tech_of[tech])", 'b': "at(kind == 'b', by=backup_of[tech])"},
-                "where kind through tech_of[tech] is 'a', kind through backup_of[tech] is 'b'.",
-                id='reads-through-two-relations',
+                {'a': "at(kind == 'a', by=unit[tech])", 'b': "at(kind == 'b', by=unit[backup])"},
+                "where kind through unit[tech] is 'a', kind through unit[backup] is 'b'.",
+                id='reads-through-two-mappings',
             ),
             pytest.param(
-                {'a': "at(kind == 'a', by=tech_of[tech])", 'b': "kind == 'b'"},
-                "where kind through tech_of[tech] is 'a', kind is 'b'.",
+                {'a': "at(kind == 'a', by=unit[tech])", 'b': "kind == 'b'"},
+                "where kind through unit[tech] is 'a', kind is 'b'.",
                 id='a-read-and-the-same-parameter-at-the-coordinate',
             ),
             pytest.param(
-                {'own': 'not is_a', 'read': 'at(is_a, by=tech_of[tech])'},
-                "where kind is anything else, kind through tech_of[tech] is 'a'.",
+                {'own': 'not is_a', 'read': 'at(is_a, by=unit[tech])'},
+                "where kind is anything else, kind through unit[tech] is 'a'.",
                 id='one-condition-at-the-coordinate-and-through-a-row',
             ),
             pytest.param(
-                {'a': "at(at(kind == 'a', by=up[parent]), by=tech_of[tech])", 'b': "at(kind == 'b', by=up[parent])"},
-                "where kind through up[parent] through tech_of[tech] is 'a', kind through up[parent] is 'b'.",
+                {'a': "at(at(kind == 'a', by=tech[parent]), by=unit[tech])", 'b': "at(kind == 'b', by=tech[parent])"},
+                "where kind through tech[parent] through unit[tech] is 'a', kind through tech[parent] is 'b'.",
                 id='a-read-inside-another-and-the-inner-read-alone',
             ),
         ],

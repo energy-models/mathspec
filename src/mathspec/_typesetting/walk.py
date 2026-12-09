@@ -48,10 +48,10 @@ from mathspec.program import (
     ParameterReference,
     Partition,
     Power,
-    RelationComparison,
-    RelationDefined,
-    RelationPairComparison,
     Sum,
+    TableComparison,
+    TableDefined,
+    TablePairComparison,
     Translate,
     TranslatedCondition,
     VariableDefined,
@@ -66,7 +66,7 @@ if TYPE_CHECKING:
     from mathspec._syntax import BinaryOperator
     from mathspec._typesetting.format import Format
     from mathspec._typesetting.symbols import Symbols
-    from mathspec.program import Link, Piecewise, Program
+    from mathspec.program import Link, Piecewise, Program, Table
 
 _PRECEDENCE: dict[BinaryOperator, int] = {'+': 1, '-': 1, '*': 2, '/': 2, '**': 3}
 _ATOM = 5
@@ -79,8 +79,8 @@ AlignedComparison = (
     | CountComparison
     | DimensionComparison
     | DimensionPosition
-    | RelationComparison
-    | RelationPairComparison
+    | TableComparison
+    | TablePairComparison
 )
 
 _COMPARISONS: dict[ComparisonOperator, OperatorName] = {
@@ -188,6 +188,13 @@ class _Context:
         text, members = self.tuples.get(dim, ('', {}))
         return members.get(read) if text and at.get(dim) == text else None
 
+    def unspread(self, dim: str, at: Mapping[str, str]) -> Mapping[str, str]:
+        """*at* with the tuple a spread fixed for *dim* written without its brackets, so a mapping reads ``zone(g, t)``."""
+        text, members = self.tuples.get(dim, ('', {}))
+        if not text or at.get(dim) != text:
+            return at
+        return {**at, dim: self.walk.format.joined(list(members.values()), '')}
+
     def reducing(self, dim: str) -> tuple[str, _Context]:
         """A dummy index for a reduction over *dim*, and the context its body reads under.
 
@@ -281,42 +288,42 @@ class Walk:
             return operator
         return self.format.superscript(operator, step.within)
 
-    def _relation_read(self, name: str, at: Mapping[str, str], read: str) -> str:
-        """Relation *name*'s column *read* as a function at the columns *at* fixes: ``bus(g)``, ``zone_of(g, p)`` or ``ends.bus0(l)``.
+    def _table_read(self, name: str, table: Table, at: Mapping[str, str], read: str) -> str:
+        """Column *read* of the table of *name* as a function at the key *at* fixes: ``bus(g)`` or ``zone(u, p)``.
 
-        *at* maps each key role to the index it is read at. The function is
-        named after the relation alone where the key determines one column, and
-        after the column read otherwise. The relation an alias implies sends
-        each label to itself, so its read is the index it is read at.
+        *table* is the view read, and *at* maps each of its key columns to the
+        index it is read at. A mapping prints as a function named after the
+        mapping, applied to the key. An alias sends each label to itself, so
+        its read is the index it is read at.
         """
-        lk = self.program.relations[name]
         if (dimension := self.program.dimensions.get(name)) is not None and dimension.alias == read:
             return at[name]
-        function = name if len(lk.values) == 1 else f'{name}.{read}'
-        return self.format.apply(self.format.upright(function), self.format.joined([at[k] for k in lk.key], ''))
+        return self.format.apply(self.format.upright(read), self.format.joined([at[k] for k in table.key], ''))
 
-    def _relation_row(self, name: str, at: Mapping[str, str]) -> str:
-        """That relation *name* has a row at the key *at* fixes.
+    def _table_row(self, name: str, table: Table, at: Mapping[str, str], column: str | None = None) -> str:
+        """That the table of *name* has a row at the key *at* fixes, and with *column*, a label in that mapping.
 
-        A keyed table is a function, so the claim is that it is defined there:
-        ``gen_zone(g, t) is defined``. A bare one is a set of rows, and every
-        column of it is a key column, so the row is written out:
-        ``(g, b) ∈ connection``.
+        A mapping is a function, so the claim is that it is defined there:
+        ``bus1(l) is defined``. Without a column the claim is that the tuple
+        is one the dimension lists: ``(u, p) ∈ C``.
         """
-        lk = self.program.relations[name]
-        key = self.format.joined([at[k] for k in lk.key], '')
-        if lk.values:
-            return f'{self.format.apply(self.format.upright(name), key)} {self.format.prose(" is defined")}'
-        return f'{self.format.parenthesise(key)} {self._op("in")} {self.format.upright(name)}'
+        key = self.format.joined([at[k] for k in table.key], '')
+        if column is not None:
+            return f'{self.format.apply(self.format.upright(column), key)} {self.format.prose(" is defined")}'
+        return f'{self.format.parenthesise(key)} {self._op("in")} {self.symbols.set[name]}'
 
-    def _frame_key(self, name: str, ctx: _Context) -> dict[str, str]:
-        """Relation *name*'s key roles at the frame's own indices of their dimensions."""
-        lk = self.program.relations[name]
-        return {k: ctx.subscript(lk.dim(k)) for k in lk.key}
+    def _frame_key(self, table: Table, ctx: _Context) -> dict[str, str]:
+        """The key columns of *table* at the frame's own indices of their dimensions."""
+        return {k: ctx.subscript(table.dim(k)) for k in table.key}
 
-    def _value_read(self, name: str, column: str, ctx: _Context) -> str:
-        """A keyed relation's value *column* read at the frame's own indices of its key: ``period_of(t)``."""
-        return self._relation_read(name, self._frame_key(name, ctx), column)
+    def _value_read(self, name: str, column: str, dims: Iterable[str], ctx: _Context) -> str:
+        """A value *column* of the table of *name*, in the view a read at *dims* uses, at the frame's own indices of its key."""
+        table = self.program.table(name, dims)
+        return self._table_read(name, table, self._frame_key(table, ctx), column)
+
+    def _partition_read(self, partition: Partition, column: str, ctx: _Context) -> str:
+        """A column *partition* groups by, read at the frame's own indices of the key of its table."""
+        return self._table_read(partition.name, partition.table, self._frame_key(partition.table, ctx), column)
 
     def _tuple(self, reads: list[str]) -> str:
         """Several reads as one group label: the read alone where there is one, a bracketed tuple otherwise."""
@@ -486,7 +493,7 @@ class Walk:
         return self.format.summation(domain, body), _PRECEDENCE['+']
 
     def _looked_up(self, columns: JoinColumns, ctx: _Context) -> _Context:
-        """*ctx* with each dimension *columns* drops read at the relation, as ``at`` re-indexes a leaf.
+        """*ctx* with each dimension *columns* drops read at the table, as ``at`` re-indexes a leaf.
 
         A spread reads the dimension at the tuple of its members' indices, ``(p, u)``.
         """
@@ -494,27 +501,29 @@ class Walk:
         if columns.spreads:
             return ctx.spread(columns.name, at)
         for read in columns.dropped:
-            rendered = ctx.member(columns.name, at, read) or self._relation_read(columns.name, at, read)
+            rendered = ctx.member(columns.name, at, read) or self._table_read(
+                columns.name, columns.table, ctx.unspread(columns.name, at), read
+            )
             ctx = ctx.looked_up(columns.dim(read), rendered)
         return ctx
 
     def _grouping(self, join: JoinColumns, dummies: Mapping[str, str], ctx: _Context) -> list[str]:
         """The conditions a grouped sum's domain carries for one join: what it fixes of the row it joins on.
 
-        A join fixes its relation's key either way, so each value column it
+        A join fixes its table's key either way, so each value column it
         names — joined on or grouped by, one read at the key either way — is
         that column read there. One that fixes none of them asks only that the
         row is there, because a value column it does not touch is not read,
-        and a bare relation has no value column to read at all.
+        and a bare table has no value column to read at all.
         """
         at = {
             **{r: dummies[join.dim(r)] for r in join.dropped},
             **{r: ctx.subscript(join.dim(r)) for r in join.grouped},
         }
-        fixed = [r for r in self.program.relations[join.name].values if r in at]
+        fixed = [r for r in join.table.values if r in at]
         if not fixed:
-            return [self._relation_row(join.name, at)]
-        return [f'{self._relation_read(join.name, at, r)} {self._op("equal")} {at[r]}' for r in fixed]
+            return [self._table_row(join.name, join.table, at)]
+        return [f'{self._table_read(join.name, join.table, at, r)} {self._op("equal")} {at[r]}' for r in fixed]
 
     def _group(self, partition: Partition | None) -> str:
         """A ``within=`` as the superscript its translation operator carries.
@@ -526,7 +535,7 @@ class Walk:
         if partition is None:
             return ''
         at = {r: self.symbols.index[partition.dim(r)] for r in (partition.along, *partition.joined)}
-        return self._tuple([self._relation_read(partition.name, at, r) for r in partition.grouped])
+        return self._tuple([self._table_read(partition.name, partition.table, at, r) for r in partition.grouped])
 
     def _width(self, width: int | str) -> str:
         """``sum_back``'s ``window=``: a number, or a parameter's own symbol.
@@ -591,8 +600,9 @@ class Walk:
         if isinstance(node, JoinedCondition):
             return self._boolean(node.operand.root, self._looked_up(node.columns, ctx))
 
-        if isinstance(node, RelationDefined):
-            return self._relation_row(node.name, self._frame_key(node.name, ctx)), comparison
+        if isinstance(node, TableDefined):
+            table = self.program.table(node.name, node.dims)
+            return self._table_row(node.name, table, self._frame_key(table, ctx), node.column), comparison
 
         if isinstance(node, Not):
             return (
@@ -613,10 +623,10 @@ class Walk:
         assert_never(node)
 
     def sides(self, node: AlignedComparison, ctx: _Context) -> tuple[str, str]:
-        """One comparison as its two sides, the relation symbol leading the right.
+        """One comparison as its two sides, the comparison sign leading the right.
 
         Split so that a line whose whole condition is one comparison aligns on
-        the relation, as a constraint does.
+        the sign, as a constraint does.
         """
         if isinstance(node, ParameterComparison):
             left, right = ctx.indexed(self.symbols.name[node.name], list(node.dims)), self._literal(node.value)
@@ -628,15 +638,15 @@ class Walk:
             grouping = (
                 None
                 if node.partition is None
-                else self._tuple([self._value_read(node.partition.name, c, ctx) for c in node.partition.grouped])
+                else self._tuple([self._partition_read(node.partition, c, ctx) for c in node.partition.grouped])
             )
             left = self._position(ctx.subscript(node.name), grouping)
             right = self._ordinal(node.name, node.position, grouping)
-        elif isinstance(node, RelationComparison):
-            left, right = self._value_read(node.name, node.column, ctx), self._literal(node.value)
-        elif isinstance(node, RelationPairComparison):
-            left = self._value_read(node.name, node.column, ctx)
-            right = self._value_read(node.other, node.other_column, ctx)
+        elif isinstance(node, TableComparison):
+            left, right = self._value_read(node.name, node.column, node.dims, ctx), self._literal(node.value)
+        elif isinstance(node, TablePairComparison):
+            left = self._value_read(node.name, node.column, node.dims, ctx)
+            right = self._value_read(node.other, node.other_column, node.dims, ctx)
         elif isinstance(node, CountComparison):
             index, inner = ctx.reducing(node.over)
             counted = self.format.set_of(
@@ -947,7 +957,7 @@ class Walk:
         return Line(label=name, left=left, right=right, condition=self._quantifier(frame, condition))
 
     def _link(self, link: Link, ctx: _Context) -> tuple[str, str]:
-        """One link's point coordinate and its breakpoints, each a family where the link walks a relation.
+        """One link's point coordinate and its breakpoints, each a family where the link walks a table.
 
         A walked link is one coordinate per fine index that maps to the curve's
         own, so it prints as the family over those, which is what ties them to
@@ -967,7 +977,7 @@ class Walk:
     def _walked(self, link: Link, ctx: _Context) -> tuple[str, _Context]:
         """The fine indices a walked link's family runs over, and the context its members read under.
 
-        The members are every index the join adds whose row in the relation
+        The members are every index the join adds whose row in the table
         reads the curve's own coordinate at the columns it drops.
         """
         walk = link.walk
@@ -978,7 +988,7 @@ class Walk:
             dummies[role], inner = inner.reducing(walk.dim(role))
         at = {**{r: ctx.subscript(walk.dim(r)) for r in walk.kept}, **dummies}
         conditions = [
-            f'{self._relation_read(walk.name, at, r)} {self._op("equal")} {ctx.subscript(walk.dim(r))}'
+            f'{self._table_read(walk.name, walk.table, at, r)} {self._op("equal")} {ctx.subscript(walk.dim(r))}'
             for r in walk.dropped
         ]
         members = self.format.joined([self._membership(walk.dim(r), dummies[r]) for r in walk.added], '')
@@ -1040,8 +1050,8 @@ class Walk:
         """The factor an ``activity:`` puts on the locus, or ``''`` where the entry has none.
 
         The gate prints as each curve reads it: the variable on the curve's
-        own frame, or read through its relation. Where some curve does not read
-        it, off a masked variable or where a relation declared
+        own frame, or read through its table. Where some curve does not read
+        it, off a masked variable or where a table declared
         ``missing: absent`` has no row, the factor is the gate where it is
         read and 1 elsewhere: the two rows the expansion writes
         there, because a gate that is not there takes its row with it and would

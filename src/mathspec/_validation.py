@@ -24,7 +24,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 from mathspec._dimensions import aliased, keyed, overlaps, shared_refusal, spreads
-from mathspec._grammar import NAME, columns_of, parse
+from mathspec._grammar import NAME, NAME_RULE, columns_of, is_lexical_name, parse
 from mathspec._operators import OPERATOR_NAMES
 from mathspec._piecewise import Emitted as EmittedCurve
 from mathspec._piecewise import gate_of
@@ -33,16 +33,15 @@ from mathspec._sos import coefficients
 from mathspec._syntax import FunctionCallNode, NameNode
 from mathspec._yaml import read_spec
 from mathspec.errors import SchemaError, did_you_mean, listed, unordered
-from mathspec.program import Relation
-from mathspec.spec import NUMERIC_DTYPES, MissingBySpec, Spec, implied_relations, labels_of, side_columns
+from mathspec.spec import NUMERIC_DTYPES, MissingBySpec, Spec, labels_of, tables_of
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Sequence
     from pathlib import Path
 
     from mathspec._syntax import ColumnsNode
-    from mathspec.program import Program
-    from mathspec.spec import PiecewiseLinkSpec, PiecewiseSpec, RelationSpec
+    from mathspec.program import Program, Table
+    from mathspec.spec import PiecewiseLinkSpec, PiecewiseSpec
 
 
 def to_spec(spec: str | Path | Mapping[str, object] | Spec) -> Spec:
@@ -115,7 +114,7 @@ def reference_errors(spec: Spec) -> list[str]:
         *_frame_dimensions(spec),
         *_members(spec),
         *_opaque_tuples(spec),
-        *_relation_targets(spec),
+        *_mappings(spec),
         *_aliases(spec),
         *_missing_by(spec),
         *_bound_names(spec),
@@ -135,7 +134,6 @@ def _flat_namespace(spec: Spec) -> list[tuple[str, Iterable[str]]]:
     """Each kind of entry whose names share the one namespace an expression reads."""
     return [
         ('dimension', spec.dimensions),
-        ('relation', spec.relations),
         ('parameter', spec.parameters),
         ('given parameter', spec.given.parameters),
         ('variable', spec.variables),
@@ -149,36 +147,18 @@ def _flat_namespace(spec: Spec) -> list[tuple[str, Iterable[str]]]:
 
 
 def _name_collisions(spec: Spec) -> Iterator[str]:
-    """A name is declared once, and never as an operator, of an expression or of a where string.
-
-    A relation that a dimension implies is not declared, so it collides with
-    nothing. A relation the file declares under the name of such a dimension,
-    with the same columns and key, is the implied one written twice, and the
-    rewrite deletes it; any other collides with the dimension as usual.
-    """
-    implied = implied_relations(spec)
+    """A name is declared once, and never as an operator, of an expression or of a where string."""
     seen: dict[str, str] = {}
     for kind, group in _flat_namespace(spec):
         for name in group:
             if name in OPERATOR_NAMES:
                 yield f"{kind.capitalize()} '{name}' collides with the built-in operator '{name}'. Rename the {kind}."
-            if kind == 'relation' and name in implied and _restates(spec.relations[name], implied[name]):
-                reads = ', '.join(f'{name}[{column}]' for column in implied[name].values)
-                yield (
-                    f"Relation '{name}' collides with the relation that dimension '{name}' implies, read as {reads}. "
-                    f"Delete '{name}' under relations:."
-                )
-            elif name in seen:
+            if name in seen:
                 yield (
                     f"{kind.capitalize()} '{name}' collides with the {seen[name]} of the same name. Rename one of them."
                 )
             else:
                 seen[name] = kind
-
-
-def _restates(declared: RelationSpec, implied: Relation) -> bool:
-    """Whether *declared* has the columns and key of *implied*, whatever else it says."""
-    return (declared.pairs, declared.key_roles) == (implied.columns, implied.key)
 
 
 def _given_constraint_collisions(spec: Spec) -> Iterator[str]:
@@ -221,7 +201,7 @@ def _frame_dimensions(spec: Spec) -> Iterator[str]:
 def _members(spec: Spec) -> Iterator[str]:
     """A dimension lists plain, declared dimensions as its members, each once.
 
-    The relation the entry implies names a column after each member, so one
+    The table of the dimension has a column named after each member, so one
     dimension twice is two columns of one name; a second name for it is an
     alias.
     """
@@ -261,7 +241,7 @@ def _opaque_tuples(spec: Spec) -> Iterator[str]:
             join = (
                 f'and spread each operand onto them: {spreads(group, spec)}'
                 if kind in ('Constraint', 'Named expression')
-                else f'with where: {keyed(group, spec)}'
+                else f'with where: {keyed(group)}'
             )
             rewrite = f'Write the entry over the members, dims: [{", ".join(flat)}], {join}'
             yield shared_refusal(
@@ -284,46 +264,49 @@ def _opaque_tuples(spec: Spec) -> Iterator[str]:
             )
 
 
-def _relation_targets(spec: Spec) -> Iterator[str]:
-    """A relation has at least two columns over declared dimensions, each named once, and a key naming some of them."""
-    for lname, lk in spec.relations.items():
-        if len(lk.pairs) < 2:
+def _mappings(spec: Spec) -> Iterator[str]:
+    """A mapping is under a dimension that is no alias, refers to a declared dimension, and is a column name of its own.
+
+    A mapping is named after the dimension it refers to or after no dimension,
+    so a name in a call reads the same as a column and as a dimension. The
+    table of the subject already has a column for each member, so a mapping
+    takes the name of none, and not the name of the subject, which is the key.
+    """
+    for subject, mappings in spec.mappings.items():
+        declared = spec.dimensions.get(subject)
+        if declared is None:
             yield (
-                f"Relation '{lname}' has {len(lk.pairs)} column(s), and needs at least two under 'key:' and "
-                f"'values:'. For a label on one dimension, declare a parameter instead."
+                f"mappings: '{subject}' is no declared dimension, and a mapping gives each label of a dimension a "
+                f'label of another. {did_you_mean(subject, spec.dimensions, label="Dimensions")}'
             )
-        if not lk.key_roles:
-            yield f"Relation '{lname}' names no key column. Name the columns that identify a row under 'key:'."
-        for side, written in (('key', lk.key), ('values', lk.values)):
-            yield from (
-                f"Relation '{lname}' names dimension '{d}' twice under '{side}:'. Give the two columns roles: "
-                f'{side}: {{{d}0: {d}, {d}1: {d}}}.'
-                for d, count in Counter(dim for _, dim in side_columns(written)).items()
-                if count > 1 and not isinstance(written, Mapping)
+            continue
+        if declared.alias is not None:
+            yield (
+                f"mappings: '{subject}' is an alias of '{declared.alias}', and an alias has no mappings of its own. "
+                f'Declare them on the dimension it is an alias of: mappings: {declared.alias}:.'
             )
-        yield from (
-            f"Relation '{lname}' names column '{role}' under both 'key:' and 'values:'. Rename the value column: "
-            f'values: {{<name>: {dict(lk.pairs)[role]}}}.'
-            for role in dict.fromkeys(lk.key_roles)
-            if role in lk.value_roles
-        )
-        yield from (
-            undeclared_dimension('Relation', lname, d) for d in dict.fromkeys(lk.dims) if d not in spec.dimensions
-        )
-        yield from (
-            f"Relation '{lname}' names column '{role}' after dimension '{role}', but the column is over "
-            f"'{dim}'. Rename the column after what it holds."
-            for role, dim in lk.pairs
-            if role in spec.dimensions and role != dim
-        )
-        if lk.value_roles:
-            yield from (
-                f"Relation '{lname}' has two key columns over '{d}' "
-                f'({[k for k in lk.key_roles if dict(lk.pairs)[k] == d]}). Key the table by one column over '
-                f"each dimension, or move one of them to 'values:'."
-                for d, count in Counter(dict(lk.pairs)[k] for k in lk.key_roles).items()
-                if count > 1
-            )
+            continue
+        for name, mapping in mappings.items():
+            shown = f"Mapping '{subject}[{name}]'"
+            if not is_lexical_name(name):
+                yield f'{shown}: {name!r} is not a name. {NAME_RULE}'
+            if mapping.dim not in spec.dimensions:
+                yield undeclared_dimension('Mapping', f'{subject}[{name}]', mapping.dim)
+            if name == subject:
+                yield (
+                    f'{shown} has the name of its subject, which is the key column of the table. Rename the '
+                    f'mapping after what it holds: {subject}: {{<name>: {{dim: {mapping.dim}}}}}.'
+                )
+            elif name in declared.members:
+                yield (
+                    f"{shown} has the name of a member of '{subject}', and {subject}[{name}] already reads the "
+                    f'member. Rename the mapping after what it holds.'
+                )
+            elif name in spec.dimensions and name != mapping.dim:
+                yield (
+                    f"{shown} is named after dimension '{name}', but its dim: is '{mapping.dim}'. Rename the "
+                    f'mapping after what it holds.'
+                )
 
 
 def _aliases(spec: Spec) -> Iterator[str]:
@@ -346,19 +329,16 @@ def _aliases(spec: Spec) -> Iterator[str]:
 
 
 def _missing_by(spec: Spec) -> Iterator[str]:
-    """A ``missing: {by: ...}`` names a value column of a relation over a dimension with ``one_of``, so each ``fill:`` label is checked at load."""
-    relations = {
-        **{n: Relation(lk.pairs, lk.key_roles) for n, lk in spec.relations.items()},
-        **implied_relations(spec),
-    }
+    """A ``missing: {by: ...}`` names a value column of a table over a dimension with ``one_of``, so each ``fill:`` label is checked at load."""
+    tables = tables_of(spec)
     for name, p in spec.parameters.items():
         if not isinstance(by := p.missing, MissingBySpec):
             continue
-        selected = _by_column(name, p.dims, by.by, relations)
+        selected = _by_column(name, p.dims, by.by, tables)
         if isinstance(selected, str):
             yield selected
             continue
-        target = relations[selected.relation].dim(selected.columns[0])
+        target = tables[selected.table].view(p.dims).dim(selected.columns[0])
         if target not in spec.dimensions:
             continue
         if (labels := labels_of(spec, target).one_of) is None:
@@ -391,34 +371,36 @@ def _no_labels(spec: Spec, target: str) -> str:
     return f'{shown} {why}, so fill: cannot be checked. Name a column over a str dimension that declares one_of.'
 
 
-def _by_column(name: str, dims: Sequence[str], by: str, relations: Mapping[str, Relation]) -> ColumnsNode | str:
-    """The column *by* names, or why it is not one value column of a relation keyed by dimensions in *dims*.
+def _by_column(name: str, dims: Sequence[str], by: str, tables: Mapping[str, Table]) -> ColumnsNode | str:
+    """The column *by* names, or why it is not one value column of a table whose key is over dimensions in *dims*.
 
-    *relations* are those ``at(..., by=)`` reads: the declared ones and those
-    a dimension implies. A bare relation name is refused as ``at(..., by=)``
-    refuses it, so a relation may gain a value column without changing what
-    the file means.
+    The table is read in the view a parameter over *dims* reads
+    ([`view`][mathspec.program.Table.view]). A bare dimension name is
+    refused as ``at(..., by=)`` refuses it, so a dimension may gain a mapping
+    without changing what the file means.
     """
     context = f"Parameter '{name}': missing: by: {by}"
     selected = columns_of(by)
     if selected is None and re.fullmatch(NAME, by) is None:
         return (
-            f"Parameter '{name}': missing: by: {by!r} is not a relation with its column in brackets. "
-            f'Write by: <relation>[<column>].'
+            f"Parameter '{name}': missing: by: {by!r} is not a dimension with its column in brackets. "
+            f'Write by: <dimension>[<column>].'
         )
-    rname = by if selected is None else selected.relation
-    if (lk := relations.get(rname)) is None:
+    rname = by if selected is None else selected.table
+    if (keyed := tables.get(rname)) is None:
         return (
-            f"{context} names '{rname}', which is not a relation. {did_you_mean(rname, relations, label='Relations')}"
+            f"{context} names '{rname}', which is no dimension with a column to read. "
+            f'{did_you_mean(rname, tables, label="Dimensions with members or mappings")}'
         )
+    lk = keyed.view(dims)
     if not lk.values:
         return (
-            f"{context} names '{rname}', which has no value column, so it gives a coordinate no label. "
-            f'Name a relation with a value column.'
+            f"{context} names '{rname}', which has no mapping, so it gives a coordinate no label. "
+            f'Declare one under mappings: {rname}:.'
         )
     pick = f"Write by: {rname}[<column>], with a value column of '{rname}': {list(lk.values)}."
     if selected is None:
-        return f'{context} names the relation and none of its columns. {pick}'
+        return f'{context} names the dimension and none of its columns. {pick}'
     if len(selected.columns) > 1:
         return f'{context} names {len(selected.columns)} columns, and a missing row reads one label. {pick}'
     column = selected.columns[0]
@@ -434,13 +416,13 @@ def _by_column(name: str, dims: Sequence[str], by: str, relations: Mapping[str, 
     if stray := [d for d in map(lk.dim, lk.key) if d not in dims]:
         return (
             f"{context} names '{rname}', which is keyed by {stray}, and the parameter is not over them "
-            f'(dims {list(dims)}). Key the relation by dimensions of the parameter.'
+            f'(dims {list(dims)}). Name a dimension of the parameter, or one whose members it is over.'
         )
     return selected
 
 
 def _bound_names(spec: Spec) -> Iterator[str]:
-    """A named bound is a numeric parameter, declared here or given, bare or looked up through a relation."""
+    """A named bound is a numeric parameter, declared here or given, bare or looked up through a table."""
     parameters = {**spec.parameters, **spec.given.parameters}
     for vname, vdef in spec.variables.items():
         for side in ('lower', 'upper'):
@@ -463,7 +445,7 @@ def _bound_names(spec: Spec) -> Iterator[str]:
             detail = (
                 f"'{name}' is not a declared parameter. Declare it under 'parameters:', or write a number"
                 if name is not None
-                else f'bounds take a number, a parameter name or at(parameter, by=relation[column]), not an '
+                else f'bounds take a number, a parameter name or at(parameter, by=dimension[column]), not an '
                 f'expression (got {val!r}). Precompute it as a parameter'
             )
             yield f"Variable '{vname}' bounds.{side}: {detail}."
@@ -580,8 +562,8 @@ def _piecewise_references(spec: Spec) -> Iterator[str]:
             continue
         if (activity := gate_of(pw.activity)) is None:
             yield (
-                f'{context}: activity: {pw.activity!r} is neither a variable nor one read through a relation. '
-                f'Write activity: <variable>, or activity: at(<variable>, by=<relation>[<column>]).'
+                f'{context}: activity: {pw.activity!r} is neither a variable nor one read through a mapping. '
+                f'Write activity: <variable>, or activity: at(<variable>, by=<subject>[<mapping>]).'
             )
             continue
         if activity not in spec.variables:

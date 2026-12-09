@@ -48,7 +48,7 @@
     },
     "BoundsSpec": {
       "additionalProperties": false,
-      "description": "Variable bounds \u2014 each side is a finite number, a parameter name, ``at(parameter, by=relation[column])``, or ``None`` where it is open.\n\nAn omitted bound leaves the variable unbounded on that side, not\nimplicitly non-negative. An infinity is refused: an open side is ``null``,\nand the other infinity leaves no value at all.",
+      "description": "Variable bounds \u2014 each side is a finite number, a parameter name, ``at(parameter, by=subject[mapping])``, or ``None`` where it is open.\n\nAn omitted bound leaves the variable unbounded on that side, not\nimplicitly non-negative. An infinity is refused: an open side is ``null``,\nand the other infinity leaves no value at all.",
       "properties": {
         "lower": {
           "anyOf": [
@@ -167,7 +167,7 @@
     },
     "DimensionSpec": {
       "additionalProperties": false,
-      "description": "A declared dimension, the dtype its coordinates must be, and whether their order means anything.\n\nA dimension is an axis and nothing else: it declares that the axis exists\nand what its coordinates are typed as. Which coordinates there are is data,\nand arrives when the data is attached; a ``one_of`` only names the labels a\ncoordinate may have. The maps its members carry \u2014 a\ngenerator's bus, a snapshot's period \u2014 are top-level ``relations:``\n([`RelationSpec`][]), keyed by their own name.",
+      "description": "A declared dimension, the dtype its coordinates must be, and whether their order means anything.\n\nA dimension is an axis and nothing else: it declares that the axis exists\nand what its coordinates are typed as. Which coordinates there are is data,\nand arrives when the data is attached; a ``one_of`` only names the labels a\ncoordinate may have. The labels its own labels have in other dimensions,\nsuch as the bus of a generator or the period of a snapshot, are its\n``mappings:`` ([`MappingSpec`][]).",
       "properties": {
         "alias": {
           "anyOf": [
@@ -636,9 +636,45 @@
       "title": "MacroSpec",
       "type": "object"
     },
+    "MappingSpec": {
+      "additionalProperties": false,
+      "description": "A mapping: one label of the dimension ``dim:`` for each label of its subject, the dimension the entry is under.\n\nWritten in YAML under its subject, with ``dim:`` always written::\n\n    mappings:\n      generator:\n        bus: {dim: bus}\n      line:\n        bus0: {dim: bus}\n        bus1: {dim: bus, missing: absent}\n      connection:\n        bus: {dim: bus}\n\nThe name of the mapping is a column of the table of its subject, beside the\nmembers of the subject. A call reads it as ``subject[mapping]``:\n``sum(by=)`` totals along it, ``at(by=)`` reads through it, ``within=``\nworks in each group of labels it sends to one label, and a condition\ncompares it or tests that a label has one. The labels are data, and\narrive in the table of the subject, one column per mapping.",
+      "properties": {
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "dim": {
+          "title": "Dim",
+          "type": "string"
+        },
+        "missing": {
+          "default": "refused",
+          "enum": [
+            "refused",
+            "absent"
+          ],
+          "title": "Missing",
+          "type": "string"
+        }
+      },
+      "required": [
+        "dim"
+      ],
+      "title": "MappingSpec",
+      "type": "object"
+    },
     "MissingBySpec": {
       "additionalProperties": false,
-      "description": "A ``missing:`` that reads a missing row by the label a relation gives its coordinate.\n\n``by:`` names one value column of a relation keyed by dimensions of the\nparameter, as ``relation[column]``. ``fill:`` maps labels of that column to\na reading each, and ``otherwise:`` reads every other coordinate,\n``refused`` where it is left out. Each reading is one that a plain\n``missing:`` takes::\n\n    relations:\n      component_of: {key: entity, values: component}\n    parameters:\n      sign:\n        dims: [entity]\n        missing:\n          by: component_of[component]\n          fill: {Load: -1, ShuntImpedance: -1}\n          otherwise: 1",
+      "description": "A ``missing:`` that reads a missing row by the label a mapping gives its coordinate.\n\n``by:`` names one mapping of a dimension of the parameter, or of a\ndimension whose members the parameter is over, as ``subject[mapping]``. ``fill:`` maps labels of that mapping to\na reading each, and ``otherwise:`` reads every other coordinate,\n``refused`` where it is left out. Each reading is one that a plain\n``missing:`` takes::\n\n    mappings:\n      entity:\n        component: {dim: component}\n    parameters:\n      sign:\n        dims: [entity]\n        missing:\n          by: entity[component]\n          fill: {Load: -1, ShuntImpedance: -1}\n          otherwise: 1",
       "properties": {
         "by": {
           "title": "By",
@@ -822,7 +858,7 @@
       "anyOf": [
         {
           "additionalProperties": false,
-          "description": "One link of a piecewise entry: an expression tied to the curve through a values parameter.\n\nWritten in YAML as ``[expression, values]`` or ``[expression, values,\nsign]``, and serialised back to exactly that form, so a round trip through\n[`Spec.to_yaml`][] reproduces the file.\n\nA link that names ``by: relation[column]`` reads the curve's weights\nthrough the relation, as ``at`` reads an array, and is written as a\nmapping. Its row is the entry's ``dims:`` with the dims the lookup reads\nreplaced by the key columns it arrives at, so one link emits a row per fine\ncoordinate and each reads the curve of the coarse coordinate it maps to.",
+          "description": "One link of a piecewise entry: an expression tied to the curve through a values parameter.\n\nWritten in YAML as ``[expression, values]`` or ``[expression, values,\nsign]``, and serialised back to exactly that form, so a round trip through\n[`Spec.to_yaml`][] reproduces the file.\n\nA link that names ``by: subject[mapping]`` reads the curve's weights\nthrough the mapping, as ``at`` reads an array, and is written as a\nYAML mapping. Its row is the entry's ``dims:`` with the dims the lookup reads\nreplaced by the subject it arrives at, so one link emits a row per fine\ncoordinate and each reads the curve of the coarse coordinate it maps to.",
           "properties": {
             "by": {
               "anyOf": [
@@ -874,7 +910,7 @@
     },
     "PiecewiseSpec": {
       "additionalProperties": false,
-      "description": "Expressions tied to one breakpoint-indexed piecewise curve per coordinate of ``dims:``.\n\nMirrors ``linopy.Spec.add_piecewise_formulation``. ``links:`` maps a name\nto ``[expression, values_parameter]`` or ``[expression, values_parameter,\nsign]``: *expression* is any affine expression string over ``dims:``,\n*values_parameter* names a parameter carrying ``along`` and no dim the\nlink's row lacks, and *sign* bounds the link by the curve instead of\npinning it. The name is the link's row in the expansion, ``<entry>_<link>``.\n\n``dims:`` alone decides how many curves the entry builds: one set of\nweights per coordinate of it. ``where:`` says which of those coordinates\nhave a curve, and how far each runs along ``along`` where it reads that\ndim too; ``activity:`` whether a curve that exists is switched on. A link\nthat walks a relation builds a row per fine coordinate, each reading the\none curve its coarse coordinate has, so how many expressions a curve ties\nis data.",
+      "description": "Expressions tied to one breakpoint-indexed piecewise curve per coordinate of ``dims:``.\n\nMirrors ``linopy.Spec.add_piecewise_formulation``. ``links:`` maps a name\nto ``[expression, values_parameter]`` or ``[expression, values_parameter,\nsign]``: *expression* is any affine expression string over ``dims:``,\n*values_parameter* names a parameter carrying ``along`` and no dim the\nlink's row lacks, and *sign* bounds the link by the curve instead of\npinning it. The name is the link's row in the expansion, ``<entry>_<link>``.\n\n``dims:`` alone decides how many curves the entry builds: one set of\nweights per coordinate of it. ``where:`` says which of those coordinates\nhave a curve, and how far each runs along ``along`` where it reads that\ndim too; ``activity:`` whether a curve that exists is switched on. A link\nthat walks a mapping builds a row per fine coordinate, each reading the\none curve its coarse coordinate has, so how many expressions a curve ties\nis data.",
       "properties": {
         "activity": {
           "anyOf": [
@@ -949,82 +985,6 @@
         "links"
       ],
       "title": "PiecewiseSpec",
-      "type": "object"
-    },
-    "RelationSpec": {
-      "additionalProperties": false,
-      "description": "A named relation between dimensions: the columns a row is keyed by, and the columns that key determines.\n\nEach side is a dimension, a list of them, or a mapping of column name to\ndimension where two columns share one. ``key:`` is the claim the language\nchecks when the data is attached: one row per key tuple, so every ``values:`` column is a\nfunction of it. A relation with no ``values:`` is **bare** \u2014 every column is\nin its key, a row is its own identity, and nothing reads it::\n\n    relations:\n      gen_bus: {key: generator, values: bus}\n      gen_bt: {key: [generator], values: [bus, technology]}\n      zone_of: {key: [generator, period], values: zone}\n      ends: {key: line, values: {bus0: bus, bus1: bus}}\n      connection: {key: [generator, bus]}\n\nA sum joins the table on the columns ``over=`` names and every other key\ncolumn, and groups by the columns ``by=relation[...]`` names. A lookup\njoins on the columns it names. The entry fixes no direction. A\ncolumn is named after its own dimension or after none, so a name in a\ncall reads the same as a column and as a dimension. The map itself is\ndata, and arrives with the rest of it, under the relation's name, one\ncolumn per role.",
-      "properties": {
-        "description": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Description"
-        },
-        "key": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
-            }
-          ],
-          "title": "Key"
-        },
-        "missing": {
-          "default": "refused",
-          "enum": [
-            "refused",
-            "absent"
-          ],
-          "title": "Missing",
-          "type": "string"
-        },
-        "values": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Values"
-        }
-      },
-      "required": [
-        "key"
-      ],
-      "title": "RelationSpec",
       "type": "object"
     },
     "SosSpec": {
@@ -1207,6 +1167,17 @@
       "title": "Macros",
       "type": "object"
     },
+    "mappings": {
+      "additionalProperties": {
+        "additionalProperties": {
+          "$ref": "#/$defs/MappingSpec"
+        },
+        "type": "object"
+      },
+      "default": {},
+      "title": "Mappings",
+      "type": "object"
+    },
     "objective": {
       "anyOf": [
         {
@@ -1232,14 +1203,6 @@
       },
       "default": {},
       "title": "Piecewise",
-      "type": "object"
-    },
-    "relations": {
-      "additionalProperties": {
-        "$ref": "#/$defs/RelationSpec"
-      },
-      "default": {},
-      "title": "Relations",
       "type": "object"
     },
     "sos": {
