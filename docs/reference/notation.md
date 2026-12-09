@@ -7,7 +7,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 This page lists each construct of the language beside the math that
 [the typesetter](typeset.md) prints for it. Each section has the math of one
-kind of construct, and the legend lists the symbol of each dimension, relation and parameter.
+kind of construct, and the legend lists the symbol of each dimension, mapping and parameter.
 
 Each construct is printed as its YAML and then its equation. Most of the YAML
 comes from one test spec,

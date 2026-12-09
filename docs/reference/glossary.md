@@ -36,12 +36,6 @@ An [engine](#tool) attaches data: it combines tables of data with a spec. A
 rule about the data, such as "every generator has a cost", can be checked only
 after the data is attached. mathspec checks no such rule itself.
 
-## Bare relation
-
-A bare relation is a relation with no `values:`, so every column identifies a
-row. A bare relation lists which combinations of labels exist, and a `where:`
-on it is true where a row exists ([relations](language/relations.md)).
-
 ## Base
 
 A base is a whole spec that another party extends, such as the spec that a
@@ -67,8 +61,8 @@ line](cli.md)).
 ## Column
 
 A column is one variable at one coordinate, so a variable indexed over
-`generator` has one column per generator. In a data table or a relation, a
-column is one named field of the table.
+`generator` has one column per generator. In a data table or in the
+[table](#table) of a dimension, a column is one named field of the table.
 
 ## Compile
 
@@ -97,7 +91,7 @@ and a constraint has one row at each coordinate.
 ## Data preparation
 
 Before the data is attached, data preparation is the work of turning raw data
-into the tables that a spec declares as parameters and relations. You compute
+into the tables that a spec declares as dimensions, mappings and parameters. You compute
 in data preparation anything that the mathspec language cannot state
 ([what counts as data preparation](../about/limits.md#data-preparation)).
 
@@ -154,10 +148,10 @@ does not build](reading.md#what-a-program-does-not-build)).
 
 ## Group
 
-A group is the set of rows of a relation that share one label in a value
-column. `within=<relation>[<column>]` makes `shift`, `sum_back` or
-`position()` work separately in each group, such as each season of a year
-([partitions](language/relations.md#partitions)).
+A group is the set of labels of a dimension that a column of its
+[table](#table) sends to one label. `within=<dimension>[<column>]` makes
+`shift`, `sum_back` or `position()` work separately in each group, such as
+each season of a year ([partitions](language/mappings.md#partitions)).
 
 ## Label
 
@@ -184,17 +178,22 @@ expression before any tool reads it. A file declares its own macros under
 
 A member is a dimension that another dimension lists under `over:`. A label
 of the listing dimension combines one label of each member, and a call reads
-a member through the relation that the dimension declares
+a member through the [table](#table) of the dimension
 ([`over`](language/dimensions.md#over)). No entry is over a dimension and its
 member, or over two dimensions that share a member
 ([two dimensions that share a member](language/dimensions.md#two-dimensions-that-share-a-member)).
 
 ## Missing row
 
-A missing row is a coordinate for which the table of a parameter or a relation
-has no row. The `missing:` key of the entry sets how a tool treats that
+A missing row is a coordinate for which the table of a parameter has no row. The `missing:` key of the entry sets how a tool treats that
 coordinate ([`missing` on a
 parameter](language/absence.md#missing-on-a-parameter)).
+
+## Mapping
+
+A mapping gives every label of one dimension, its [subject](#subject), one
+label of another dimension, such as the bus of each generator. A call reads it
+as `subject[mapping]`, as in `generator[bus]` ([mappings](language/mappings.md)).
 
 ## Model
 
@@ -248,8 +247,8 @@ program in this sense.
 ## Row
 
 A row is one constraint at one coordinate, so a constraint indexed over
-`snapshot` has one row per snapshot. In a data table or a relation, a row is
-one line of the table ([missing row](#missing-row)).
+`snapshot` has one row per snapshot. In a data table or in the [table](#table)
+of a dimension, a row is one line of the table ([missing row](#missing-row)).
 
 ## Rung
 
@@ -286,12 +285,27 @@ A special ordered set (SOS) is an `sos:` entry over one dimension of one
 variable. With `type: 1`, at most one element is non-zero. With `type: 2`, at
 most two consecutive elements are non-zero ([sos](language/piecewise.md#sos)).
 
+## Subject
+
+The subject of a [mapping](#mapping) is the dimension whose labels the mapping
+gives a label. It is the key under `mappings:` that the mapping sits under,
+and the name before the brackets in `generator[bus]`.
+
 ## Surface
 
 A surface is the fragment that declares what the other fragments of a library
 share, such as the flows, the balances and the objective. Each other fragment
 is written against the surface ([the coupling
 surface](../examples/library/surface.md)).
+
+## Table
+
+The table of a dimension has one row per label of the dimension, and a column
+for each of its [members](#member), the dimension it aliases, and its
+[mappings](#mapping). Each dimension with members, an alias or mappings has
+one. An entry over the members of a dimension, and not over the dimension,
+reads the table keyed by the members, which is its flat view
+([the table of a dimension](language/mappings.md#the-table-of-a-dimension)).
 
 ## Term
 
