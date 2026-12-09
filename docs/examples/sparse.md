@@ -34,17 +34,18 @@ dimensions:
   port: { description: an output of a unit }
   bus: { description: a node of the network }
   period: { dtype: int, ordered: true, description: a step of the horizon }
-
-relations:
   connection:
     description: the ports a unit has, and the bus each feeds
-    key: [unit, port]
-    values: bus
+    over: [unit, port]
     missing: absent
   active:
     description: the periods a unit runs in
-    key: [unit, period]
+    over: [unit, period]
     missing: absent
+
+mappings:
+  connection:
+    bus: { dim: bus }
 
 parameters:
   efficiency: { dims: [unit, port, period], where: connection, missing: 1, description: share of the output a port delivers }
@@ -85,17 +86,19 @@ Units that feed buses through the ports they have, and run only in the periods t
 
 | Symbol | Meaning |
 |---|---|
-| $`\mathcal{B}`$ | index $`b`$ — `bus` with $`\mathrm{connection}: \mathcal{O} \times \mathcal{U} \to \mathcal{B}`$, `connection` is `absent` where the data has no row — a node of the network |
-| $`\mathcal{T}`$ | index $`t`$ — `period` with $`\mathrm{active} \subseteq \mathcal{T} \times \mathcal{U}`$, `active` is `absent` where the data has no row — a step of the horizon |
-| $`\mathcal{O}`$ | index $`o`$ — `port` with $`\mathrm{connection}: \mathcal{O} \times \mathcal{U} \to \mathcal{B}`$, `connection` is `absent` where the data has no row — an output of a unit |
-| $`\mathcal{U}`$ | index $`u`$ — `unit` with $`\mathrm{active} \subseteq \mathcal{T} \times \mathcal{U},\ \mathrm{connection}: \mathcal{O} \times \mathcal{U} \to \mathcal{B}`$, `active` is `absent` where the data has no row, `connection` is `absent` where the data has no row — a converter |
+| $`\mathcal{A}`$ | index $`a`$ — `active`, $`\mathcal{A} \subseteq \mathcal{T} \times \mathcal{U}`$ — the periods a unit runs in |
+| $`\mathcal{B}`$ | index $`b`$ — `bus` with $`\mathrm{bus}: \mathcal{C} \to \mathcal{B}`$ — a node of the network |
+| $`\mathcal{C}`$ | index $`c`$ — `connection`, $`\mathcal{C} \subseteq \mathcal{O} \times \mathcal{U}`$ with $`\mathrm{bus}: \mathcal{C} \to \mathcal{B}`$ — the ports a unit has, and the bus each feeds |
+| $`\mathcal{T}`$ | index $`t`$ — `period` — a step of the horizon |
+| $`\mathcal{O}`$ | index $`o`$ — `port` — an output of a unit |
+| $`\mathcal{U}`$ | index $`u`$ — `unit` — a converter |
 
 #### Parameters
 
 | Symbol | Meaning |
 |---|---|
 | $`\mathrm{capacity}`$ | `capacity` over $`\mathcal{U}`$ — the most a unit produces in a period |
-| $`\mathrm{efficiency}`$ | `efficiency` over $`\mathcal{T} \times \mathcal{O} \times \mathcal{U}`$, only where $`\mathrm{connection}(o,\ u) \text{ is defined}`$, $`1`$ where the data has no row — share of the output a port delivers |
+| $`\mathrm{efficiency}`$ | `efficiency` over $`\mathcal{T} \times \mathcal{O} \times \mathcal{U}`$, only where $`\left( o,\ u \right) \in \mathcal{C}`$, $`1`$ where the data has no row — share of the output a port delivers |
 | $`\mathrm{load}`$ | `load` over $`\mathcal{B} \times \mathcal{T}`$ — demand to be met |
 | $`\mathrm{ramp}`$ | `ramp` over $`\mathcal{U}`$ — the most a unit's output rises from one period to the next |
 
@@ -111,13 +114,13 @@ Units that feed buses through the ports they have, and run only in the periods t
 **`flow`**
 
 ```math
-\mathit{flow}_{t,o,u} \ge 0 \qquad \forall\, t \in \mathcal{T},\ o \in \mathcal{O},\ u \in \mathcal{U} \,:\, \mathrm{connection}(o,\ u) \text{ is defined}
+\mathit{flow}_{t,o,u} \ge 0 \qquad \forall\, t \in \mathcal{T},\ o \in \mathcal{O},\ u \in \mathcal{U} \,:\, \left( o,\ u \right) \in \mathcal{C}
 ```
 
 **`output`**
 
 ```math
-\mathit{output}_{t,u} \ge 0 \qquad \forall\, t \in \mathcal{T},\ u \in \mathcal{U} \,:\, \left( t,\ u \right) \in \mathrm{active}
+\mathit{output}_{t,u} \ge 0 \qquad \forall\, t \in \mathcal{T},\ u \in \mathcal{U} \,:\, \left( t,\ u \right) \in \mathcal{A}
 ```
 
 #### Objective
@@ -131,7 +134,7 @@ Units that feed buses through the ports they have, and run only in the periods t
 **`balance`**
 
 ```math
-\sum_{o \in \mathcal{O},\ u \in \mathcal{U} \,:\, \mathrm{connection}(o,\ u) = b} \mathrm{efficiency}_{t,o,u} \cdot \mathit{flow}_{t,o,u} \ge \mathrm{load}_{b,t} \qquad \forall\, b \in \mathcal{B},\ t \in \mathcal{T}
+\sum_{o \in \mathcal{O},\ u \in \mathcal{U} \,:\, \mathrm{bus}(o,\ u) = b} \mathrm{efficiency}_{t,o,u} \cdot \mathit{flow}_{t,o,u} \ge \mathrm{load}_{b,t} \qquad \forall\, b \in \mathcal{B},\ t \in \mathcal{T}
 ```
 
 **`port_limit`**

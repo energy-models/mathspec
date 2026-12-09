@@ -40,19 +40,18 @@ dimensions:
   vintage: { dtype: int, description: the period a capacity was built in }
   process: { description: a technology }
   timeslice: { description: "a slice of the year, at any level of the timeslice tree" }
-
-relations:
   rtp_vintyr:
     description: the vintages of a process that exist in a period (RTP_VINTYR)
-    key: [region, vintage, period, process]
+    over: [region, vintage, period, process]
     missing: absent
   prc_ts:
     description: the timeslices a process operates at (PRC_TS)
-    key: [region, process, timeslice]
+    over: [region, process, timeslice]
     missing: absent
+  ts: { alias: timeslice, description: "a timeslice at or below another one" }
   ts_map:
     description: each timeslice and the timeslices at or below it (TS_MAP)
-    key: { region: region, s: timeslice, ts: timeslice }
+    over: [region, timeslice, ts]
     missing: absent
 
 parameters:
@@ -83,7 +82,7 @@ constraints:
     dims: [region, period, process, timeslice]
     where: coef_af_up
     expression: >-
-      sum(sum(act, over=vintage), over=ts, by=ts_map[s])
+      sum(at(sum(act, over=vintage), by=ts[timeslice]), over=ts, by=ts_map[timeslice])
       <= coef_af_up * prc_capact * g_yrfr * cap
 
 objective:
@@ -99,11 +98,15 @@ Capacity transfer and capacity–activity from TIMES: EQ\_CPT and the upper form
 
 | Symbol | Meaning |
 |---|---|
-| $`\mathcal{T}`$ | index $`t`$ — `period` with $`\mathrm{rtp\_vintyr} \subseteq \mathcal{T} \times \mathcal{P} \times \mathcal{R} \times \mathcal{V}`$, `rtp_vintyr` is `absent` where the data has no row — a milestone year |
-| $`\mathcal{P}`$ | index $`p`$ — `process` with $`\mathrm{prc\_ts} \subseteq \mathcal{P} \times \mathcal{R} \times \mathcal{S},\ \mathrm{rtp\_vintyr} \subseteq \mathcal{T} \times \mathcal{P} \times \mathcal{R} \times \mathcal{V}`$, `prc_ts` is `absent` where the data has no row, `rtp_vintyr` is `absent` where the data has no row — a technology |
-| $`\mathcal{R}`$ | index $`r`$ — `region` with $`\mathrm{prc\_ts} \subseteq \mathcal{P} \times \mathcal{R} \times \mathcal{S},\ \mathrm{rtp\_vintyr} \subseteq \mathcal{T} \times \mathcal{P} \times \mathcal{R} \times \mathcal{V},\ \mathrm{ts\_map} \subseteq \mathcal{R} \times \mathcal{S} \times \mathcal{S}`$, `prc_ts` is `absent` where the data has no row, `rtp_vintyr` is `absent` where the data has no row, `ts_map` is `absent` where the data has no row — a region of the model |
-| $`\mathcal{S}`$ | index $`s`$ — `timeslice` with $`\mathrm{prc\_ts} \subseteq \mathcal{P} \times \mathcal{R} \times \mathcal{S},\ \mathrm{ts\_map} \subseteq \mathcal{R} \times \mathcal{S} \times \mathcal{S}`$, `prc_ts` is `absent` where the data has no row, `ts_map` is `absent` where the data has no row — a slice of the year, at any level of the timeslice tree |
-| $`\mathcal{V}`$ | index $`v`$ — `vintage` with $`\mathrm{rtp\_vintyr} \subseteq \mathcal{T} \times \mathcal{P} \times \mathcal{R} \times \mathcal{V}`$, `rtp_vintyr` is `absent` where the data has no row — the period a capacity was built in |
+| $`\mathcal{T}`$ | index $`t`$ — `period` — a milestone year |
+| $`\mathcal{C}`$ | index $`c`$ — `prc_ts`, $`\mathcal{C} \subseteq \mathcal{P} \times \mathcal{R} \times \mathcal{S}`$ — the timeslices a process operates at (PRC\_TS) |
+| $`\mathcal{P}`$ | index $`p`$ — `process` — a technology |
+| $`\mathcal{R}`$ | index $`r`$ — `region` — a region of the model |
+| $`\mathcal{I}`$ | index $`i`$ — `rtp_vintyr`, $`\mathcal{I} \subseteq \mathcal{T} \times \mathcal{P} \times \mathcal{R} \times \mathcal{V}`$ — the vintages of a process that exist in a period (RTP\_VINTYR) |
+| $`\mathcal{S}`$ | index $`s`$ — `timeslice` — a slice of the year, at any level of the timeslice tree |
+| $`\mathcal{S}`$ | index $`s'`$ — `ts`, an alias of `timeslice` — a timeslice at or below another one |
+| $`\mathcal{M}`$ | index $`m`$ — `ts_map`, $`\mathcal{M} \subseteq \mathcal{R} \times \mathcal{S} \times \mathcal{S}`$ — each timeslice and the timeslices at or below it (TS\_MAP) |
+| $`\mathcal{V}`$ | index $`v`$ — `vintage` — the period a capacity was built in |
 
 #### Parameters
 
@@ -130,7 +133,7 @@ Capacity transfer and capacity–activity from TIMES: EQ\_CPT and the upper form
 **`act`**
 
 ```math
-\mathit{act}_{t,p,r,s,v} \ge 0 \qquad \forall\, t \in \mathcal{T},\ p \in \mathcal{P},\ r \in \mathcal{R},\ s \in \mathcal{S},\ v \in \mathcal{V} \,:\, \left( t,\ p,\ r,\ v \right) \in \mathrm{rtp\_vintyr} \wedge \left( p,\ r,\ s \right) \in \mathrm{prc\_ts}
+\mathit{act}_{t,p,r,s,v} \ge 0 \qquad \forall\, t \in \mathcal{T},\ p \in \mathcal{P},\ r \in \mathcal{R},\ s \in \mathcal{S},\ v \in \mathcal{V} \,:\, \left( t,\ p,\ r,\ v \right) \in \mathcal{I} \wedge \left( p,\ r,\ s \right) \in \mathcal{C}
 ```
 
 **`cap`**
@@ -156,7 +159,7 @@ Capacity transfer and capacity–activity from TIMES: EQ\_CPT and the upper form
 **`eq_capact_up`**
 
 ```math
-\sum_{s' \in \mathcal{S} \,:\, \left( r,\ s,\ s' \right) \in \mathrm{ts\_map}} \sum_{v \in \mathcal{V}} \mathit{act}_{t,p,r,s',v} \le \mathrm{coef\_af\_up}_{t,p,r,s} \cdot \mathrm{prc\_capact}_{p,r} \cdot \mathrm{g}^{\mathrm{yrfr}}_{r,s} \cdot \mathit{cap}_{t,p,r} \qquad \forall\, t \in \mathcal{T},\ p \in \mathcal{P},\ r \in \mathcal{R},\ s \in \mathcal{S} \,:\, \mathrm{coef\_af\_up}_{t,p,r,s} \text{ is defined}
+\sum_{s' \in \mathcal{S} \,:\, \left( r,\ s,\ s' \right) \in \mathcal{M}} \sum_{v \in \mathcal{V}} \mathit{act}_{t,p,r,s',v} \le \mathrm{coef\_af\_up}_{t,p,r,s} \cdot \mathrm{prc\_capact}_{p,r} \cdot \mathrm{g}^{\mathrm{yrfr}}_{r,s} \cdot \mathit{cap}_{t,p,r} \qquad \forall\, t \in \mathcal{T},\ p \in \mathcal{P},\ r \in \mathcal{R},\ s \in \mathcal{S} \,:\, \mathrm{coef\_af\_up}_{t,p,r,s} \text{ is defined}
 ```
 
 **`eq_cpt`**
