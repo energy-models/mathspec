@@ -3,18 +3,20 @@
 # SPDX-License-Identifier: MIT
 
 description: >-
-  A sum that keeps a key column: `sum(array, over=dim, by=relation[c])` joins
-  on the column over `dim` and groups by column `c`. The sum also joins on the
-  key column that the call does not list. It keeps that column, so each zone
+  A sum that keeps a member: `sum(array, over=dim, by=dimension[c])` joins
+  on the member `dim` and groups by the mapping `c`. The sum also joins on the
+  member that the call does not list. It keeps that member, so each zone
   gets one total per period.
 
 dimensions:
   generator: { dtype: str }
   period: { dtype: int }
   zone: { dtype: str }
+  zone_of: { over: [generator, period], missing: refused }
 
-relations:
-  zone_of: { key: [generator, period], values: zone }
+mappings:
+  zone_of:
+    zone: { dim: zone }
 
 parameters:
   demand: { dims: [zone, period] }

@@ -13,11 +13,9 @@ dimensions:
   process: { description: a technology that carries trade }
   from_region: { alias: region, description: the region an export leaves }
   from_commodity: { alias: commodity, description: the commodity an export leaves as }
-
-relations:
   top_ire:
     description: the processes that carry each link from a region and commodity to another (TOP_IRE)
-    key: [from_region, from_commodity, region, commodity, process]
+    over: [from_region, from_commodity, region, commodity, process]
     missing: absent
 
 parameters:

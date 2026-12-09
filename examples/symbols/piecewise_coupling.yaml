@@ -4,7 +4,7 @@
 
 # The sidecar symbol table for `examples/piecewise_coupling.yaml`. The weights
 # are named after the entry that declared them, which reads well in the file
-# and badly in an equation that carries the name twice with a relation applied
+# and badly in an equation that carries the name twice with a mapping applied
 # to its first index. Papers write the convex-combination weight as lambda.
 
 notation: latex
