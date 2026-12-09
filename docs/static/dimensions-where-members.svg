@@ -3,8 +3,8 @@ SPDX-FileCopyrightText: mathspec contributors
 SPDX-License-Identifier: CC-BY-4.0
 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 156" width="760" height="156" style="max-width: 100%; height: auto" role="img" aria-labelledby="rwb-t rwb-d" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13">
-  <title id="rwb-t">A bare relation in a where condition keeps the pairs it lists</title>
-  <desc id="rwb-d">The bare relation connection is a table with three rows: wind and north, gas and north, and gas and south. The variable flow, declared with where connection, is a table with the same three pairs of generator and bus. The pair wind and south, which connection does not list, has no row, so flow is absent there.</desc>
+  <title id="rwb-t">A dimension with members in a where condition keeps the tuples it lists</title>
+  <desc id="rwb-d">The dimension connection, over unit and port, is a table with three rows: u1 and out, u2 and out, and u2 and heat. The variable flow, declared with where connection, is a table with the same three pairs of unit and port. The pair u1 and heat, which connection does not list, has no row, so flow is absent there.</desc>
   <defs>
     <marker id="rwb-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto">
       <path d="M0,0 L8,4 L0,8 z" fill="currentColor"/>
@@ -19,13 +19,13 @@ SPDX-License-Identifier: CC-BY-4.0
   </g>
   <g fill="currentColor">
     <text x="16" y="122" font-weight="bold">connection</text>
-    <text x="94" y="122" fill-opacity="0.7">a relation</text>
+    <text x="94" y="122" fill-opacity="0.7">a dimension</text>
     <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">
-      <text x="24" y="146" font-weight="bold">generator</text>
-      <text x="110" y="146" font-weight="bold">bus</text>
-      <text x="24" y="170">wind</text><text x="110" y="170">north</text>
-      <text x="24" y="188">gas</text><text x="110" y="188">north</text>
-      <text x="24" y="206">gas</text><text x="110" y="206">south</text>
+      <text x="24" y="146" font-weight="bold">unit</text>
+      <text x="110" y="146" font-weight="bold">port</text>
+      <text x="24" y="170">u1</text><text x="110" y="170">out</text>
+      <text x="24" y="188">u2</text><text x="110" y="188">out</text>
+      <text x="24" y="206">u2</text><text x="110" y="206">heat</text>
     </g>
   </g>
   <g fill="none" stroke="currentColor" stroke-width="1">
@@ -37,18 +37,18 @@ SPDX-License-Identifier: CC-BY-4.0
   </g>
   <g fill="currentColor" font-size="12">
     <text x="198" y="164">where: connection</text>
-    <text x="198" y="194" fill-opacity="0.7">keeps the pairs</text>
-    <text x="198" y="209" fill-opacity="0.7">the relation lists</text>
+    <text x="198" y="194" fill-opacity="0.7">keeps the tuples</text>
+    <text x="198" y="209" fill-opacity="0.7">the dimension lists</text>
   </g>
   <g fill="currentColor">
     <text x="324" y="122" font-weight="bold">flow</text>
     <text x="360" y="122" fill-opacity="0.7">a variable</text>
     <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">
-      <text x="332" y="146" font-weight="bold">generator</text>
-      <text x="418" y="146" font-weight="bold">bus</text>
-      <text x="332" y="170">wind</text><text x="418" y="170">north</text>
-      <text x="332" y="188">gas</text><text x="418" y="188">north</text>
-      <text x="332" y="206">gas</text><text x="418" y="206">south</text>
+      <text x="332" y="146" font-weight="bold">unit</text>
+      <text x="418" y="146" font-weight="bold">port</text>
+      <text x="332" y="170">u1</text><text x="418" y="170">out</text>
+      <text x="332" y="188">u2</text><text x="418" y="188">out</text>
+      <text x="332" y="206">u2</text><text x="418" y="206">heat</text>
     </g>
   </g>
   <g fill="none" stroke="currentColor" stroke-width="1">
@@ -57,7 +57,7 @@ SPDX-License-Identifier: CC-BY-4.0
     <rect x="324" y="218" width="250" height="24" rx="3" stroke-dasharray="4 3" stroke-opacity="0.6"/>
   </g>
   <g fill="currentColor" font-size="12">
-    <text x="332" y="234" fill-opacity="0.7" font-style="italic">no row for (wind, south): flow is absent</text>
+    <text x="332" y="234" fill-opacity="0.7" font-style="italic">no row for (u1, heat): flow is absent</text>
   </g>
   <g fill="none" stroke="currentColor" stroke-width="1">
     <rect x="600" y="138" width="14" height="14" stroke-dasharray="4 3" stroke-opacity="0.6"/>

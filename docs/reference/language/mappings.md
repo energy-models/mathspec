@@ -1,0 +1,431 @@
+<!--
+SPDX-FileCopyrightText: mathspec contributors
+SPDX-License-Identifier: CC-BY-4.0
+-->
+
+# Mappings
+
+A **mapping** gives every label of one [dimension](dimensions.md), its
+**subject**, one label of another dimension, such as the bus of each generator.
+This page lists the keys of `mappings:`, the table that a dimension with
+mappings has, the data that the table expects, and how each operator uses a
+table.
+
+## `mappings`
+
+Each key under `mappings:` names a subject. Each key under the subject
+declares one mapping, which gives every label of the subject one label of the
+dimension that `dim:` names.
+
+```yaml
+dimensions:
+  bus: { dtype: str }
+  generator: { dtype: str }
+  line: { dtype: str }
+mappings:
+  generator:
+    bus: { dim: bus } # each generator is on one bus
+  line:
+    bus0: { dim: bus }
+    bus1: { dim: bus, missing: absent } # a line may have an open end
+```
+
+A call reads a mapping as `subject[mapping]`, so `generator[bus]` is the bus
+of a generator and `line[bus0]` is the first end of a line.
+
+| Key           | What it sets                                                                        | Default   |
+| ------------- | ----------------------------------------------------------------------------------- | --------- |
+| `dim`         | required. The dimension whose label the mapping gives each label of the subject     |           |
+| `missing`     | [`refused` or `absent`](#missing): whether every label of the subject needs a label | `refused` |
+| `description` | free text                                                                           | `null`    |
+
+A mapping always writes `dim:`, and has no shorter form. A mapping is named
+after the dimension that `dim:` names, or after no dimension, so two mappings
+into one dimension, such as `bus0` and `bus1`, each take a name of their own.
+The typesetter prints a mapping as a function from its subject into its
+dimension, so `generator[bus]` prints as
+$`\mathrm{bus}: \mathcal{G} \to \mathcal{B}`$.
+
+At load, mathspec refuses a mapping in five cases:
+
+- The subject is no declared dimension.
+- The subject is an [alias](dimensions.md#alias), which takes no mappings of
+  its own.
+- `dim:` names no declared dimension.
+- The mapping is named after a dimension that `dim:` does not name.
+- The mapping has the name of its subject or of one of its
+  [members](dimensions.md#over), which are already columns of
+  [its table](#the-table-of-a-dimension).
+
+With `generator: { period: { dim: zone } }`, mathspec prints:
+
+```text
+Mapping 'generator[period]' is named after dimension 'period', but its dim: is 'zone'. Rename the mapping after what it holds.
+```
+
+mathspec suggests one rewrite, which is to rename the mapping.
+
+### Cardinalities
+
+How many labels each label may have (the cardinality) sets how the file
+states a fact. A fact with one label per label is a mapping. A fact that
+pairs labels with any number of partners is a
+[dimension with members](dimensions.md#over), which lists the combinations
+that exist:
+
+| What the file states                         | Written                                                                                                                               | Cardinality                     |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| each generator has one bus                   | `mappings: { generator: { bus: { dim: bus } } }`                                                                                      | many-to-one                     |
+| a generator may connect to several buses     | `dimensions: { connection: { over: [generator, bus] } }`                                                                              | many-to-many                    |
+| a generator has one zone in each period      | `dimensions: { gen_period: { over: [generator, period], missing: refused } }` and `mappings: { gen_period: { zone: { dim: zone } } }` | many-to-one, from a pair        |
+| a snapshot has a month, a week and a weekday | `mappings: { snapshot: { month: { dim: month }, week: { dim: week }, weekday: { dim: weekday } } }`                                   | three mappings of one subject   |
+| a line has two ends, both buses              | `mappings: { line: { bus0: { dim: bus }, bus1: { dim: bus } } }`                                                                      | two mappings into one dimension |
+| a snapshot has a representative snapshot     | `mappings: { snapshot: { rep: { dim: snapshot } } }`                                                                                  | many-to-one, onto itself        |
+| a snapshot has neighbours                    | `dimensions: { next_snapshot: { alias: snapshot }, neighbour: { over: [snapshot, next_snapshot] } }`                                  | many-to-many, onto itself       |
+
+Two members over one dimension are an alias beside the dimension, as in the
+last row, never two mappings.
+
+## The table of a dimension
+
+Each dimension with mappings, [members](dimensions.md#over) or an
+[alias](dimensions.md#alias) has one **table**, named after the dimension. A
+row of the table is one label of the dimension, and the table has these
+columns:
+
+- the column of the dimension itself, which is the key of the table
+- one column per member, or one column of the dimension that the alias
+  aliases, each named after its dimension
+- one column per mapping, named after the mapping
+
+A call reads any column but the key as `subject[column]`. With
+`connection: { over: [unit, port] }` and a mapping `bus` of `connection`, the
+table `connection` has the key `connection` and the columns `port`, `unit` and
+`bus`:
+
+| `connection` | `port` | `unit` | `bus`   |
+| ------------ | ------ | ------ | ------- |
+| `(out, u1)`  | `out`  | `u1`   | `north` |
+| `(heat, u1)` | `heat` | `u1`   | `south` |
+| `(out, u2)`  | `out`  | `u2`   | `south` |
+
+`connection[unit]` reads a member, `connection[bus]` reads a mapping, and
+`from_region[region]` reads the dimension of the alias `from_region`. An entry
+over the members of `connection`, and not over `connection`, reads the same
+table keyed by `port` and `unit`
+([the two views of the table](dimensions.md#the-two-views-of-the-table)).
+
+### The data contract
+
+With data attached, the table has one data table, named after the dimension.
+The data table of a dimension without members has the column of its labels
+and one column per mapping. The data table of a dimension with members has one
+column per member and one per mapping, and no column of its own name, because
+the tuple of its members is the label. An alias has no data table, because
+each of its labels maps to the same label of its dimension.
+
+So the data for the mappings of `line` above is a table `line` with the
+columns `line`, `bus0` and `bus1`. A piece of software that reads a spec
+([a tool](../glossary.md#tool)) requires four things of the data table:
+
+- The table has one row per label of the dimension, so a generator with two
+  rows, on two buses, is refused.
+- Every value in a column is a label of the dimension of the column, and a
+  value that matches no label is refused.
+- A null is refused, except in the column of a mapping that declares
+  [`missing: absent`](#missing).
+- The order of the rows has no meaning, because the order comes from the
+  [dimension](dimensions.md#ordered).
+
+A dimension with members adds its own rules for the tuples
+([the data contract of a dimension with members](dimensions.md#the-data-contract)).
+
+A mapping has no `where:`, so its labels come from the data alone. A tool
+therefore knows them before it evaluates any condition, such as the
+[`where:` of a parameter](parameters-variables-constraints.md#where).
+
+An [assumption](assumptions.md) can require the labels of a mapping. For
+`line[bus1]` [above](#mappings), `{holds: "line[bus1]", where: "closed"}`
+requires an end for every closed line, where `closed` is a `bool` parameter
+over `line`.
+
+## `missing`
+
+`missing:` sets whether every label of the subject needs a label of the
+mapping. For `generator[bus]` the subject is `generator`, so every generator
+needs a bus.
+
+```yaml
+dimensions:
+  bus: { dtype: str }
+  line: { dtype: str }
+mappings:
+  line:
+    bus0: { dim: bus } # refused: every line has a first end
+    bus1: { dim: bus, missing: absent } # an open end is meant
+```
+
+<figure class="diagram">
+--8<-- "docs/static/mappings-missing.svg"
+</figure>
+
+At `l3`, the data gives `line[bus1]` no label, so `line[bus1]` is absent
+there.
+
+| `missing:`            | Result                                                                                                                       |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `refused`, by default | a tool refuses the data when it is attached, and names the label of the subject with no label                                |
+| `absent`              | a label of the subject with no label maps to nothing, so a line with no `bus1` ends at no bus, which is [absent](absence.md) |
+
+Each mapping sets its own `missing:`, so `line[bus0]` above is `refused` and
+`line[bus1]` is `absent`. No number can replace a missing label, so at load
+mathspec refuses a value such as `missing: 0`:
+
+```text
+mappings.line.bus1.missing: missing: 0 on a mapping, which takes refused or absent. A label of the subject with no label here is refused, or has none.
+```
+
+mathspec lists the two values that a mapping takes.
+
+The typeset legend lists `` `line[bus1]` is `absent` where the data gives no label ``
+beside each dimension of the mapping, and nothing for `refused`.
+
+## How a table is used
+
+A table fixes no direction, so the same table can map generators to buses or
+buses to generators. A call **joins** the expression it acts on (its operand)
+to the table on their shared columns. It then **groups** the rows that it has
+joined. In a call, `subject[column]` names one column of the table, and
+`subject[column, …]` names several. The subject appears once, so one call uses
+one table.
+
+| Kind              | What it does                                                                    | Written as                                         |
+| ----------------- | ------------------------------------------------------------------------------- | -------------------------------------------------- |
+| join and group by | rows of the operand match rows of the table, and each group is added up         | `sum(x, over=d, by=s[c])`                          |
+| join              | each row of the operand matches one row of the table, and takes its value       | `at(x, by=s[c])`                                   |
+| partition         | the dimensions stay, and the rows are grouped                                   | `shift`, `sum_back`, `position` with `within=s[c]` |
+| test              | a coordinate stays where the mapping gives a label, or where a comparison holds | `s[c]`, alone or in a comparison, in a condition   |
+
+Four rules apply to every use of a table in a call:
+
+1. A call lists every column it uses.
+2. A column that the call does not list is not used.
+3. The key of a table cannot change in a call.
+4. A dimension that no column of the table is over passes through to the
+   result.
+
+Under the first rule, mathspec refuses `at(x, by=generator)`, and the message
+lists the columns of the table:
+
+```text
+Constraint 'c': at(by=generator) names the dimension and none of its columns. Write by=generator[<column>], with a column of 'generator': ['bus'].
+```
+
+### Sums
+
+`sum(x, over=d, by=s[c])` sums `x` over the columns in `over=`, grouped by the
+columns in `by=`. As in `sum(x, over=d)`, `over=` lists what the result loses
+and `by=` lists what it gains, and either one may be a list. A sum through a
+table adds each row of `x` only to the groups that the table lists for it. A
+row that the table does not list is left out.
+
+<figure class="diagram">
+--8<-- "docs/static/mappings-sum-by.svg"
+</figure>
+
+`north` adds up `wind` and `gas`, and `south` is `solar` alone.
+
+Each column of the table is either **joined on** or not, and either
+**grouped by** or not, and the call sets both:
+
+| Column of the table                   | Joined on | Grouped by | In the result |
+| ------------------------------------- | --------- | ---------- | ------------- |
+| a column in `over=`                   | yes       | no         | removed       |
+| a column in `by=`                     | no        | yes        | added         |
+| a key column the call does not list   | yes       | yes        | kept          |
+| another column the call does not list | no        | no         | not used      |
+
+With `gen_period: { over: [generator, period], missing: refused }` and its
+mapping `zone`, `connection: { over: [generator, bus] }`, and a variable `p`
+over `[generator, period]`, three sums have three results. `p` is over the
+members of each dimension, so each sum reads the table keyed by the members:
+
+| Call                                          | Joins on            | Groups by         | Result              |
+| --------------------------------------------- | ------------------- | ----------------- | ------------------- |
+| `sum(p, over=generator, by=gen_period[zone])` | `generator, period` | `zone, period`    | `[period, zone]`    |
+| `sum(p, over=period, by=gen_period[zone])`    | `period, generator` | `zone, generator` | `[generator, zone]` |
+| `sum(p, over=generator, by=connection[bus])`  | `generator`         | `bus`             | `[bus, period]`     |
+
+Six more rules apply to a sum through a table:
+
+- The operand is over every column that the call joins on, and over none that
+  it groups by. A column that the operand is over is joined on.
+- A name in `over=` is a column of the table, or else a dimension. With the
+  mapping `rep` of `snapshot`, `sum(x, over=snapshot, by=snapshot[rep])` joins
+  on the key column `snapshot` and groups by `rep`.
+- Where two columns are over one dimension, the name in `by=` selects which
+  one, so `sum(x, over=line, by=line[bus1])` groups each line by its second
+  end.
+- A name in both `over=` and `by=` is refused.
+- A dimension in `over=` that no column is named after is summed away after
+  the call groups the rows. So
+  `sum(p, over=[generator, snapshot], by=generator[bus])` adds up each bus
+  over every snapshot.
+- A sum adds up several rows per group, and where the columns grouped by are
+  the whole key, every group is one row. A sum whose groups are one row each
+  is a join with no group-by, which is `at`.
+
+The sum by every member of a dimension is the one such sum that loads. With
+`assignment: { over: [unit, period] }`, every group of
+`sum(y, over=assignment, by=assignment[unit, period])` has at most one row.
+The sum is 0 at a unit and period that `assignment` does not list, and the
+[spread `at(y, by=assignment[unit, period])`](operators.md#at-by-the-members-of-a-dimension)
+is absent there. So in the first active period of a unit, this expression is 0:
+
+```text
+at(shift(sum(y, over=assignment, by=assignment[unit, period]), along=period, offset=1, edge=0), by=assignment[unit, period])
+```
+
+The same expression with the spread in place of the sum has no row there.
+
+Under the first rule, with `load` over `[bus]`, mathspec refuses
+`sum(load * p, over=generator, by=generator[bus])` and prints:
+
+```text
+Constraint 'c': sum(by=generator[bus]) groups by ['bus'], which the expression already carries.
+Move the factor carrying ['bus'] outside the operator, or group by a column over another dimension.
+```
+
+`load * sum(p, over=generator, by=generator[bus])` is accepted, because the
+sum no longer has `load` inside it.
+
+Under the last rule, with `p` over `[generator, period, zone]`, mathspec
+refuses `sum(p, over=zone, by=gen_period[generator, period])` and prints:
+
+```text
+Constraint 'cap': sum(by=gen_period[generator, period]): the columns this sum groups by, ['generator', 'period'], hold the whole key ['generator', 'period'], so every group is one row and the sum adds nothing. Write at(..., by=gen_period[zone]), or group by a value column.
+```
+
+mathspec suggests the rewrite: `at`, which takes one row per group.
+
+### Lookups
+
+`at(x, by=s[c])` takes the value of `x` at the label in column `c`, once for
+every row of the table. It joins `x` on the columns in `by=` and groups by the
+key, so every group is one row. A lookup adds up nothing, and each row of the
+result is the value of `x` at one coordinate. With a variable `build` over
+`[bus]`, `at(build, by=line[bus0])` has one row per line:
+
+<figure class="diagram">
+--8<-- "docs/static/mappings-at.svg"
+</figure>
+
+Lines `l1` and `l2` both take the value of `build` at `north`, and `l3` takes
+it at `south`.
+
+Four rules apply to a lookup:
+
+- A lookup reads only columns that are not the key, so a key column in `by=`
+  is refused.
+- The result gains the subject, unless the operand is already over it. A key
+  column over a dimension that the operand is over is joined on too, unless a
+  column in `by=` already matches that dimension. With a mapping `zone` of
+  `generator` and `price` over `[zone, period]`,
+  `at(price, by=generator[zone])` joins on `zone`, and its result is
+  `[generator, period]`. `at(x, by=snapshot[rep])` joins on `rep` alone, so the
+  result gains the key column `snapshot`.
+- No two columns in `by=` are over one dimension, because the operand has one
+  coordinate along each of its dimensions.
+- A lookup through the table of a dimension with members lands on the
+  dimension, whichever view a sum would read. So `by=` names a column for each
+  member that the operand is over. With `price` over `[zone, period]`,
+  `at(price, by=gen_period[zone, period])` is over `gen_period`. On an operand
+  over the dimension, `at` by every member spreads it onto the members
+  instead ([`at` by the members of a dimension](operators.md#at-by-the-members-of-a-dimension)).
+
+With `at(build, by=line[line])`, mathspec prints:
+
+```text
+Constraint 'c': at(by=line[line]) names ['line'], a key column of 'line'. A lookup reads value columns at the key. Name one of the value columns, ['bus0', 'bus1'], or sum through the key column.
+```
+
+### Partitions
+
+`shift(x, along=d, within=s[c])`, `sum_back(x, along=d, within=s[c])` and
+`position(d, within=s[c])` step along the key column over `d`. They join on the
+other key columns, and split the rows into groups by the columns in
+`within=`. The dimensions of the result do not change. The result is absent at
+a coordinate that the table maps to [no group](operators.md#within). With the
+mapping `season` of `snapshot`,
+`shift(soc, along=snapshot, offset=1, edge='wrap', within=snapshot[season])`
+steps back within each season:
+
+<figure class="diagram">
+--8<-- "docs/static/mappings-partition.svg"
+</figure>
+
+The first snapshot of each season takes the value of the last snapshot of the
+same season, and no value crosses from winter to summer.
+
+`within=` may list two columns over one dimension, but not a key column. A
+dimension with members and no mapping makes no groups, so with
+`sp: { over: [snapshot, period] }`, mathspec refuses `within=sp[period]`:
+
+```text
+Constraint 'd': shift(within=sp[period]): 'sp' has no mapping, so it makes no groups. Declare the mapping to group by under mappings: sp:.
+```
+
+mathspec suggests the rewrite: a mapping that names the group.
+
+### Tests
+
+A condition tests a table at the coordinates of its own entry. It compares a
+column, written `s[c]`, against a label, compares two columns, or tests that a
+mapping gives a label. [Conditions](expressions.md#conditions) lists when two
+columns may be compared. A comparison reads one column, so
+`snapshot[month, weekday] == 'x'` is refused, and mathspec suggests the
+rewrite:
+
+```text
+Variable 'x': 'snapshot[month, weekday]' names 2 columns, and a comparison reads one column of 'snapshot'. Compare each column on its own: snapshot[month] == … AND snapshot[weekday] == ….
+```
+
+mathspec suggests the rewrite: one comparison for each column, joined by `AND`.
+
+A mapping alone in a condition, such as `line[bus1]`, is true where the
+mapping gives the row a label:
+
+```yaml
+dimensions:
+  bus: { dtype: str }
+  line: { dtype: str }
+mappings:
+  line:
+    bus0: { dim: bus }
+    bus1: { dim: bus, missing: absent }
+variables:
+  f: { dims: [line], where: "line[bus1] AND line[bus0] != line[bus1]" }
+```
+
+```math
+f_{l} \in \mathbb{R} \qquad \forall\, l \in \mathcal{L} \,:\, \mathrm{bus1}(l) \text{ is defined} \wedge \mathrm{bus0}(l) \neq \mathrm{bus1}(l)
+```
+
+`f` exists at each line with two ends on two different buses. A mapping under
+`missing: refused` gives every label a label, so mathspec refuses it alone in
+a condition. With `where: "line[bus0]"`, mathspec prints:
+
+```text
+Variable 'f': 'line[bus0]' is true at every coordinate, because every line has a label there. Remove it, or declare the mapping missing: absent under mappings: line:.
+```
+
+The name of a dimension with members alone in a condition is true at the
+tuples that the dimension lists, in an entry over its members
+([the flat use of a dimension](dimensions.md#an-entry-over-the-members)).
+
+!!! info "See also"
+
+    - [Dimensions](dimensions.md#over), for the members of a dimension and the
+      two views of its table.
+    - [Tables as linear maps](../../about/tables-as-linear-maps.md), for the
+      same calls written as matrices.

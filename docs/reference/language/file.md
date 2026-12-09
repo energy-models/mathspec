@@ -18,7 +18,7 @@ declares only `dimensions:` loads.
 | ------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `given`       | what this file uses and another file declares ([given](parameters-variables-constraints.md#given))                 |
 | `dimensions`  | the sets of labels that entries are indexed over ([dimensions](dimensions.md))                                     |
-| `relations`   | named tables that map one dimension onto another ([relations](relations.md))                                       |
+| `mappings`    | the label that each label of a dimension has in another dimension ([mappings](mappings.md))                        |
 | `parameters`  | the data the spec expects ([parameters](parameters-variables-constraints.md#parameters))                           |
 | `conditions`  | named conditions, used by name in a `where:`, a `when:` or a `holds:` ([conditions](named.md#conditions))          |
 | `variables`   | what the solver decides ([variables](parameters-variables-constraints.md#variables))                               |

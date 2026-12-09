@@ -3,14 +3,14 @@ SPDX-FileCopyrightText: mathspec contributors
 SPDX-License-Identifier: CC-BY-4.0
 -->
 
-# Relations as linear maps
+# Tables as linear maps
 
 A [`sum`](../reference/language/operators.md#sum) or an
-[`at`](../reference/language/operators.md#at) through a table that maps
-coordinates ([a relation](../reference/language/relations.md)) is the product
-of a matrix and a vector. The relations page describes the same sum in
-database words, "joined on" and "grouped by". The matrix form is the sum in
-the form a paper uses.
+[`at`](../reference/language/operators.md#at) through the
+[table of a dimension](../reference/language/mappings.md#the-table-of-a-dimension)
+is the product of a matrix and a vector. The mappings page describes the same
+sum in database words, "joined on" and "grouped by". The matrix form is the
+sum in the form a paper uses.
 
 Every formula below is over this spec:
 
@@ -19,8 +19,10 @@ dimensions:
   snapshot: { dtype: int }
   generator: { dtype: str }
   zone: { dtype: str }
-relations:
-  gen_zone: { key: [generator, snapshot], values: zone, missing: absent }
+  placement: { over: [generator, snapshot] }
+mappings:
+  placement:
+    zone: { dim: zone }
 parameters:
   zone_cap: { dims: [snapshot, zone] }
 variables:
@@ -28,27 +30,30 @@ variables:
 constraints:
   zonal:
     dims: [snapshot, zone]
-    expression: sum(p, over=generator, by=gen_zone[zone]) <= zone_cap
+    expression: sum(p, over=generator, by=placement[zone]) <= zone_cap
   looked_up:
     dims: [snapshot, generator]
-    where: gen_zone
-    expression: p <= at(zone_cap, by=gen_zone[zone])
+    where: placement
+    expression: p <= at(at(zone_cap, by=placement[snapshot, zone]), by=placement[generator, snapshot])
 objective:
   sense: minimize
   expression: sum(p)
 ```
 
-`zonal` contains a sum of `p` through `gen_zone`, and `looked_up` a lookup of
-`zone_cap` through `gen_zone`. The spec loads.
+`placement` lists the pairs of a generator and a snapshot that exist, and its
+mapping `zone` gives each pair one zone. `zonal` contains a sum of `p` through
+the table of `placement`, and `looked_up` a lookup of `zone_cap` through the
+same table. The spec loads.
 
-## The indicator of a relation
+## The indicator of a table
 
-A relation with columns over the dimensions $`D_1, \dots, D_n`$ is a set of
+A table with columns over the dimensions $`D_1, \dots, D_n`$ is a set of
 rows, so it is a subset $`R \subseteq D_1 \times \dots \times D_n`$. Its
 **indicator** $`\mathbf{1}_R`$ is $`1`$ at a row of the table and $`0`$
-everywhere else. [`key:`](../reference/language/relations.md#relations)
-declares that the set has one row per combination of key labels (a key
-tuple). So a relation with `key: K` and `values: V` is the set of pairs
+everywhere else. The table of `placement` has one row per pair that the
+dimension lists, keyed by its members (a key tuple). A
+[mapping](../reference/language/mappings.md#mappings) gives each key tuple one
+label. So a table with key $`K`$ and a mapping onto $`V`$ is the set of pairs
 $`(k, f(k))`$ of a function $`f: K \to V`$ (its graph), and
 
 ```math
@@ -57,27 +62,32 @@ $`(k, f(k))`$ of a function $`f: K \to V`$ (its graph), and
 
 The bracket is $`1`$ where $`f(k) = v`$ and $`0`$ elsewhere.
 
-By default the function has a value at every key tuple (it is total). With data attached, the tool that builds the model
+By default a mapping has a label at every row of the table (it is total).
+With data attached, the tool that builds the model
 ([an engine](../reference/glossary.md#tool)) checks for
-[one row per key tuple](../reference/language/relations.md#the-data-contract).
-The engine refuses a key tuple with no row.
-Under [`missing: absent`](../reference/language/relations.md#missing), the
-function has no value at a key tuple with no row (it is partial). With $`\mathcal{G}`$, $`\mathcal{T}`$ and $`\mathcal{Z}`$ the sets of
-generators, snapshots and zones, `gen_zone` in the spec above is the graph of
-a partial $`f: \mathcal{G} \times \mathcal{T} \to \mathcal{Z}`$.
+[a label in every row](../reference/language/mappings.md#the-data-contract).
+The engine refuses a row with no label. Under
+[`missing: absent`](../reference/language/mappings.md#missing), the mapping
+has no value at a row with no label (it is partial).
 
-A relation with no `values:`
-([a bare relation](../reference/glossary.md#bare-relation)) is a subset with no function behind it. So one generator may sit in several
-rows, each with its own zone. By default a bare relation also lists every key tuple, so one
-that does not must declare `missing: absent`.
+A dimension with members lists only the tuples that exist, so its key tuples
+are a subset of the product of its members. With $`\mathcal{G}`$,
+$`\mathcal{T}`$ and $`\mathcal{Z}`$ the sets of generators, snapshots and
+zones, `placement` is a subset
+$`\mathcal{L} \subseteq \mathcal{G} \times \mathcal{T}`$. Its mapping `zone` is total on $`\mathcal{L}`$, so it is the
+graph of a function that is partial on $`\mathcal{G} \times \mathcal{T}`$:
 
-Every column of a bare relation is in its key, so the relation has no value
-column for `at` to read. At load, mathspec refuses `at` through a bare relation.
+```math
+f: \mathcal{L} \to \mathcal{Z}, \qquad \mathcal{L} \subseteq \mathcal{G} \times \mathcal{T}.
+```
+
+A dimension with members and no mapping is a subset with no function behind
+it. Its table has only key columns, so it has no column for `at` to read.
 
 ## A join and group-by as a contraction
 
-`sum(p, over=generator, by=gen_zone[zone])` multiplies the indicator of
-`gen_zone` by `p`, and sums over the one index that they share and that the
+`sum(p, over=generator, by=placement[zone])` multiplies the indicator of
+the table of `placement` by `p`, and sums over the one index that they share and that the
 call lists in `over=`:
 
 ```math
@@ -89,20 +99,20 @@ y_{t,z} = \sum_{g} \mathbf{1}_R(g, t, z) \cdot p_{g,t} = \sum_{g \,:\, f(g,\,t) 
 </figure>
 
 With the data in the figure, the join pairs each row of `p` with the row of
-`gen_zone` that has the same generator and snapshot. The group-by adds the two
+`placement` that has the same generator and snapshot. The group-by adds the two
 pairs in zone `north` at snapshot `0`, so the result `y` has three rows.
 
 The typesetter [prints](../reference/notation.md) the right-hand form. The left-hand form is a sum over an index that two factors share (a
-**tensor contraction**). The relations page describes each column of the
-relation by two properties. Each pair of properties is a position that an
+**tensor contraction**). The mappings page describes each column of the
+table by two properties. Each pair of properties is a position that an
 index can take in the formula:
 
-| On the relations page                                         | In the formula                                                       |
+| On the mappings page                                          | In the formula                                                       |
 | ------------------------------------------------------------- | -------------------------------------------------------------------- |
 | joined on, the column in `over=`                              | $`g`$ is on both factors and summed. It is not in the result.        |
 | grouped by, the column in `by=`                               | $`z`$ is on the indicator alone and not summed. It is in the result. |
 | joined on and grouped by, a key column the call does not name | $`t`$ is on both factors and not summed. It is in the result.        |
-| neither, a value column the call does not name                | The column is not in the formula, and the sum does not use it.       |
+| neither, a mapping the call does not name                     | The column is not in the formula, and the sum does not use it.       |
 
 The result has the **free indices**, which are the indices that are not
 summed. They are the indices of the operand and of the indicator together,
@@ -119,17 +129,18 @@ formula needs each of them:
   factors and not be summed. Then the product would match the two occurrences
   of $`z`$, and the result would gain no extra index (an axis) for $`z`$. You
   write that match outside the operator, as in
-  `zone_cap * sum(p, over=generator, by=gen_zone[zone])`.
+  `zone_cap * sum(p, over=generator, by=placement[zone])`.
 
 At each $`t`$, the matrix $`M_t[z, g] = \mathbf{1}_R(g, t, z)`$ has one row
 per zone and one column per generator, with entries of zero and one, and
 $`y_t = M_t\, p_t`$. Over all snapshots, the key column that the call does not name makes the
-matrix zero outside one block per snapshot (**block-diagonal**). A relation keyed by one column has one block.
+matrix zero outside one block per snapshot (**block-diagonal**). A table keyed by one dimension has one block.
 
-## A lookup through a relation
+## A lookup through a table
 
-`at(zone_cap, by=gen_zone[zone])` joins the same table, and sums over the
-other index:
+`at(zone_cap, by=placement[snapshot, zone])` joins the same table, and sums
+over the other index. It joins on `snapshot` and `zone`, so it lands on
+`placement`, with one value per key tuple $`(g, t) \in \mathcal{L}`$:
 
 ```math
 w_{g,t} = \sum_{z} \mathbf{1}_R(g, t, z) \cdot \mathrm{zone\_cap}_{t,z} = \mathrm{zone\_cap}_{t,\, f(g,\,t)}
@@ -139,7 +150,7 @@ w_{g,t} = \sum_{z} \mathbf{1}_R(g, t, z) \cdot \mathrm{zone\_cap}_{t,z} = \mathr
 --8<-- "docs/static/linear-maps-at.svg"
 </figure>
 
-With the data in the figure, each row of `gen_zone` takes the value of
+With the data in the figure, each row of `placement` takes the value of
 `zone_cap` at its snapshot and zone. So at snapshot `0`, wind and gas both
 take the value at `north`, and no row takes the value at `south`.
 
@@ -152,6 +163,14 @@ It has no term elsewhere. So the contraction is the composition
 $`\mathrm{zone\_cap} \circ f`$, which is a **pullback**: the value of
 `zone_cap` at $`f(g, t)`$.
 
+`at` [always lands on the dimension](../reference/language/dimensions.md#the-two-views-of-the-table),
+here `placement`. `looked_up` is over `generator` and `snapshot`, so its outer
+`at(..., by=placement[generator, snapshot])` spreads the value from
+`placement` onto its members. That map is the indicator of $`\mathcal{L}`$ in
+$`\mathcal{G} \times \mathcal{T}`$: each tuple keeps its value, and every
+other pair of a generator and a snapshot has none. The typesetter prints the
+two maps together as $`\mathrm{zone\_cap}_{t,\mathrm{zone}(g,\ t)}`$.
+
 That one term is the difference between `at` and `sum`, and mathspec decides
 the difference at load from the call alone. Where the columns a call groups by
 include the whole key, every group is one row. An `at` is evaluated at the
@@ -160,8 +179,7 @@ dimension with members, `at` by every member groups by the members instead.
 The members of a tuple identify it, so a group is at most one row. A `sum`
 with one row per group adds up nothing, so mathspec refuses it, and the
 message suggests `at`. The sum by every member loads, because it is 0 where
-`at` is absent
-([relations](../reference/language/relations.md#sums-through-a-relation)).
+`at` is absent ([sums](../reference/language/mappings.md#sums)).
 
 The two maps are **adjoint**. The sum of elementwise products (the inner
 product) does not change when the matrix moves to the other side, flipped
@@ -221,52 +239,53 @@ At two kinds of position the matrix product has no term.
   $`\mathrm{zone\_cap} \circ f`$ is undefined where $`f`$ is undefined, so
   `at` has no row there (it is [absent](../reference/glossary.md#absence)), and
   [absence spreads](../reference/language/absence.md#how-absence-travels) to
-  the row. Under the default, no key tuple is outside the domain. With
-  [`where: gen_zone`](../reference/language/absence.md#where), `looked_up`
-  declares the domain of $`f`$ in the spec, so a reader sees which rows exist
-  without opening the data.
+  the row. The domain is $`\mathcal{L}`$, the tuples that `placement` lists.
+  With [`where: placement`](../reference/language/absence.md#where),
+  `looked_up` declares the domain of $`f`$ in the spec, so a reader sees which
+  rows exist without opening the data.
 
 <figure class="diagram">
 --8<-- "docs/static/linear-maps-empty.svg"
 </figure>
 
 With the data in the figure, no generator maps to `south`, so both rows of
-`zonal` at `south` are empty groups with no variable. `gen_zone` has no row for
-`gas` at snapshot `1`, so the lookup has no row there either.
+`zonal` at `south` are empty groups with no variable. `placement` lists no
+pair of `gas` and snapshot `1`, so the lookup has no row there either.
 
 ## Partitions and tests
 
-The other two uses of a relation, a
-[partition](../reference/language/relations.md#partitions) and a
-[test](../reference/language/relations.md#tests), are not matrix products. An
+The other two uses of a table, a
+[partition](../reference/language/mappings.md#partitions) and a
+[test](../reference/language/mappings.md#tests), are not matrix products. An
 operator with `within=`, such as `shift`, works separately on each set of
 members that $`f`$ sends to one value (a fibre). The dimensions of the result
-do not change. With `season_of: { key: snapshot, values: season }`,
-`shift(soc, along=snapshot, offset=1, edge='wrap', within=season_of[season])`
+do not change. With the mapping `snapshot[season]`,
+`shift(soc, along=snapshot, offset=1, edge='wrap', within=snapshot[season])`
 steps back within each season:
 
 <figure class="diagram">
---8<-- "docs/static/relations-partition.svg"
+--8<-- "docs/static/mappings-partition.svg"
 </figure>
 
-Each season is one fibre of `season_of`, so no value crosses from winter to
-summer.
+Each season is one fibre of `snapshot[season]`, so no value crosses from
+winter to summer.
 
-A test is the indicator itself. In a `where`, the name of a
-relation is $`\mathbf{1}_R`$ at the coordinate of the entry.
+A test is the indicator itself. In a `where`, the name of a dimension with
+members is $`\mathbf{1}_R`$ at the coordinate of the entry, as `where:
+placement` is in `looked_up`.
 
-You can now judge the dimensions of a sum or an `at` through a relation, and
+You can now judge the dimensions of a sum or an `at` through a table, and
 why the language has no `join` operator.
 
 !!! info "See also"
 
-    - [relations](../reference/language/relations.md), for every key a relation
+    - [mappings](../reference/language/mappings.md), for every key a mapping
       accepts
     - [how dimensions combine](../reference/language/expressions.md#how-dimensions-combine),
       for the rule that sets the free indices of every expression
     - [how absence travels](../reference/language/absence.md#how-absence-travels),
       for figures of the rows that absence removes
-    - [sums through a relation](../reference/language/relations.md#sums-through-a-relation),
+    - [sums](../reference/language/mappings.md#sums),
       for the message mathspec prints when it refuses a sum with one row per group
     - [constructs the language already has](limits.md#constructs-the-language-already-has),
       for the refused `join` operator and what you write instead
