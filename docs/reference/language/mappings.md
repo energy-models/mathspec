@@ -303,7 +303,7 @@ Under the last rule, with `p` over `[generator, period, zone]`, mathspec
 refuses `sum(p, over=zone, by=gen_period[generator, period])` and prints:
 
 ```text
-Constraint 'cap': sum(by=gen_period[generator, period]): the columns this sum groups by, ['generator', 'period'], hold the whole key ['generator', 'period'], so every group is one row and the sum adds nothing. Write at(..., by=gen_period[zone]), or group by a value column.
+Constraint 'cap': sum(by=gen_period[generator, period]): the columns this sum groups by, ['generator', 'period'], hold the whole key ['generator', 'period'], so every group is one row and the sum adds nothing. Write at(p, by=gen_period[generator, period, zone]), or group by another column of 'gen_period'.
 ```
 
 mathspec suggests the rewrite: `at`, which takes one row per group.
@@ -346,7 +346,7 @@ Four rules apply to a lookup:
 With `at(build, by=line[line])`, mathspec prints:
 
 ```text
-Constraint 'c': at(by=line[line]) names ['line'], a key column of 'line'. A lookup reads value columns at the key. Name one of the value columns, ['bus0', 'bus1'], or sum through the key column.
+Constraint 'c': at(by=line[line]) names ['line'], a key column of 'line'. A lookup reads the other columns at the key. Name one of them, ['bus0', 'bus1'], or sum through the key column.
 ```
 
 ### Partitions

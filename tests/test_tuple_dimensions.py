@@ -455,7 +455,7 @@ def _curve(along: str) -> dict[str, Any]:
         ),
         pytest.param(
             {'variables.w': {'dims': ['unit', 'port']}, **_constraint('w <= flow', ['unit', 'port'])},
-            'or spread flow onto the members: at(flow, by=connection[port, unit]).',
+            'spread the other onto the members: at(flow, by=connection[port, unit]).',
             {
                 'variables.w': {'dims': ['unit', 'port']},
                 **_constraint('w <= at(flow, by=connection[port, unit])', ['unit', 'port']),
@@ -763,7 +763,7 @@ def test_a_spread_loads_in_an_entry_that_is_no_constraint(patch, read, dims):
             DimensionError,
             (
                 "Variable 'w': at(by=connection[port]) lists ['port'] of the members ['port', 'unit']",
-                'at(..., by=connection[port, unit])',
+                'at(<operand>, by=connection[port, unit])',
             ),
             id='a-partial-list-in-a-condition',
         ),
@@ -771,9 +771,10 @@ def test_a_spread_loads_in_an_entry_that_is_no_constraint(patch, read, dims):
             _constraint('w <= flow', ['unit', 'port', 'snapshot']),
             DimensionError,
             (
-                "an operand over ['port', 'unit'] meets one over 'connection'",
-                'at(w, by=connection[port, unit])',
-                'spread flow onto the members: at(flow, by=connection[port, unit])',
+                "w is over 'port' and 'unit', and flow is over 'connection'",
+                "In an entry over 'connection', read the first at each tuple: at(w, by=connection[port, unit])",
+                "In an entry over 'port' and 'unit', spread the other onto the members: "
+                'at(flow, by=connection[port, unit])',
             ),
             id='an-operand-over-every-member-meets-the-dimension',
         ),
@@ -1129,13 +1130,13 @@ def test_a_member_read_inside_a_spread_prints_as_the_index_of_the_member(fmt):
             _constraint('sum(flow, over=unit) >= 0', ['connection', 'snapshot']),
             (
                 "'unit' is a member of 'connection'",
-                'sum(..., over=connection, by=connection[port])',
+                'sum(flow, over=connection, by=connection[port])',
             ),
             id='over-names-a-member',
         ),
         pytest.param(
             _constraint('sum(flow, over=unit, by=connection[port]) >= 0', ['port', 'snapshot']),
-            ("over=unit names a member of 'connection'", 'sum(..., over=connection, by=connection[port])'),
+            ("over=unit names a member of 'connection'", 'sum(flow, over=connection, by=connection[port])'),
             id='over-names-a-member-beside-by',
         ),
         pytest.param(
@@ -1148,44 +1149,46 @@ def test_a_member_read_inside_a_spread_prints_as_the_index_of_the_member(fmt):
         ),
         pytest.param(
             _constraint('sum(flow, over=[unit, port]) >= 0', ['snapshot']),
-            ("'unit' is a member of 'connection'", 'Write sum(..., over=connection).'),
+            ("'unit' is a member of 'connection'", 'Write sum(flow, over=connection).'),
             id='over-names-every-member',
         ),
         pytest.param(
             _constraint('sum(shipped, over=region) >= 0', ['trade']),
-            ("'region' is a member of 'trade'", 'Write sum(..., over=trade, by=trade[from_region]).'),
+            ("'region' is a member of 'trade'", 'Write sum(shipped, over=trade, by=trade[from_region]).'),
             id='over-names-a-member-beside-its-alias',
         ),
         pytest.param(
             _constraint('flow <= capacity', ['connection', 'snapshot']),
             (
-                "an operand over ['unit'] meets one over 'connection'",
-                'at(capacity, by=connection[unit])',
-                'sum(flow, over=connection, by=connection[unit])',
+                "capacity is over 'unit', and flow is over 'connection', which lists it as a member",
+                "In an entry over 'connection', read the first at each tuple: at(capacity, by=connection[unit])",
+                "In an entry over 'unit', sum the other to the member: sum(flow, over=connection, by=connection[unit])",
             ),
             id='a-member-operand-meets-the-tuple',
         ),
         pytest.param(
             _constraint('flow <= capacity', ['unit', 'snapshot']),
-            ("meets one over 'connection'", 'sum(flow, over=connection, by=connection[unit])'),
+            ("flow is over 'connection'", 'sum(flow, over=connection, by=connection[unit])'),
             id='a-member-operand-meets-the-tuple-in-a-frame-over-the-member',
         ),
         pytest.param(
             {'objective': {'sense': 'minimize', 'expression': 'sum(flow * capacity)'}},
             (
-                "The objective: an operand over ['unit'] meets one over 'connection'",
+                "The objective: capacity is over 'unit', and flow is over 'connection'",
                 'at(capacity, by=connection[unit])',
             ),
             id='a-member-operand-meets-the-tuple-in-a-product',
         ),
         pytest.param(
             _constraint('sum(flow * capacity, over=unit) <= 1', ['connection', 'snapshot']),
-            ("meets one over 'connection'", 'at(capacity, by=connection[unit])'),
+            ("flow is over 'connection'", 'at(capacity, by=connection[unit])'),
             id='a-member-operand-meets-the-tuple-under-a-sum',
         ),
         pytest.param(
             {'assumptions.a': 'at(rating, by=connection[unit, port]) > capacity'},
-            ("Assumption 'a': an operand over ['unit'] meets one over 'connection'",),
+            (
+                "Assumption 'a': capacity is over 'unit', and at(rating, by=connection[port, unit]) is over 'connection'",
+            ),
             id='a-member-operand-meets-the-tuple-in-an-assumption',
         ),
         pytest.param(
@@ -1200,12 +1203,16 @@ def test_a_member_read_inside_a_spread_prints_as_the_index_of_the_member(fmt):
                     'where': 'at(rating, by=connection[unit, port]) > capacity',
                 },
             },
-            ("piecewise 'curve' where: an operand over ['unit'] meets one over 'connection'",),
+            (
+                "piecewise 'curve' where: capacity is over 'unit', and at(rating, by=connection[port, unit]) is over 'connection'",
+            ),
             id='a-member-operand-meets-the-tuple-in-a-piecewise-where-its-assumptions-repeat',
         ),
         pytest.param(
             {'variables.flow.where': 'at(rating, by=connection[unit, port]) > capacity'},
-            ("Variable 'flow': an operand over ['unit'] meets one over 'connection'",),
+            (
+                "Variable 'flow': capacity is over 'unit', and at(rating, by=connection[port, unit]) is over 'connection'",
+            ),
             id='a-member-operand-meets-the-tuple-in-a-condition',
         ),
         pytest.param(
@@ -1577,12 +1584,16 @@ def test_a_listed_pair_prints_as_membership_of_the_dimension(fmt):
     [
         pytest.param(
             {'constraints.probe': {'dims': _PAIRS, 'expression': 'flow <= at(cap, by=connection[bus])'}},
-            ("an operand over ['port', 'unit'] meets one over 'connection'", 'at(flow, by=connection[port, unit])'),
+            (
+                "flow is over 'port' and 'unit', and at(cap, by=connection[bus]) is over 'connection'",
+                "In an entry over 'port' and 'unit', spread the other onto the members: "
+                'at(at(cap, by=connection[bus]), by=connection[port, unit]).',
+            ),
             id='at-lands-on-the-dimension',
         ),
         pytest.param(
             {'constraints.probe': {'dims': _PAIRS, 'expression': 'flow <= 1', 'where': "connection[unit] == 'gas'"}},
-            ("'unit' is a key column of 'connection' here", 'Compare the coordinate itself, unit == ...'),
+            ("'unit' is a key column of 'connection' here", 'Compare the coordinate itself, unit == <label>'),
             id='a-member-column-in-a-frame-over-the-members',
         ),
         pytest.param(
@@ -1592,7 +1603,10 @@ def test_a_listed_pair_prints_as_membership_of_the_dimension(fmt):
         ),
         pytest.param(
             {'constraints.probe': {'dims': ['snapshot'], 'expression': 'sum(flow, over=connection) >= 0'}},
-            ("sum(over=connection) but the expression has only the dims ['port', 'snapshot', 'unit']",),
+            (
+                "sum(over=connection) but the expression has only the dims ['port', 'snapshot', 'unit']",
+                'Write sum(flow, over=[port, unit]).',
+            ),
             id='a-sum-over-the-dimension-of-an-operand-over-the-members',
         ),
         pytest.param(

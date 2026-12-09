@@ -26,6 +26,7 @@ from mathspec._operators import (
     edge_error,
     unknown_operator_message,
 )
+from mathspec._spelling import spelled
 from mathspec._syntax import (
     MAX_DEPTH,
     AndNode,
@@ -247,7 +248,7 @@ class ExpressionResolver:
                     f"{self.context}: '{node.name}' is a dimension, and a dimension is "
                     f'not a value. To use its coordinates as data, declare a parameter over it.'
                     + (
-                        f' To read through its columns, write sum(x, over=<column>, by={node.name}[<column>]).'
+                        f' To read through its columns, write sum(<operand>, over=<column>, by={node.name}[<column>]).'
                         if node.name in self.ns.tables
                         else ''
                     )
@@ -655,7 +656,7 @@ class ExpressionResolver:
             return None
         if shape.key == (name,) and _has_fixed_columns(ns, name) and name not in (*from_roles, *into_roles):
             if name in operand.dims:
-                rewrite = f'sum(..., over={name}, by={columns})'
+                rewrite = f'sum({spelled(operand)}, over={name}, by={columns})'
             else:
                 read = operand_over((operand,), (shape.dim(r) for r in from_roles), name)
                 rewrite = f'sum(at({read}, by={name}[{", ".join(from_roles)}]), over={name}, by={columns})'
@@ -668,10 +669,12 @@ class ExpressionResolver:
         if join is None:
             return None
         if join.one_row_per_group:
+            carried = (r for r in shape.key if shape.key != (name,) and shape.dim(r) in operand.dims)
+            read = (*carried, *from_roles)
             self.errors.append(
                 f'{self.context}: {call}: the columns this sum groups by, {list(join.grouped)}, hold the whole key '
                 f'{list(shape.key)}, so every group is one row and the sum adds nothing. Write '
-                f'{_lookup_rewrite(name, from_roles, plain)}, or group by a value column.'
+                f"{_lookup_rewrite(name, read, plain, spelled(operand))}, or group by another column of '{name}'."
             )
             return None
         return join, plain
@@ -684,7 +687,7 @@ class ExpressionResolver:
         The operand is joined on the named columns, and on each other key
         column over a dim it carries that the named columns do not already
         match. The rest of the key arrives. So a map into its own dimension
-        joins on the value column alone, and the key column arrives.
+        joins on the non-key column alone, and the key column arrives.
 
         An operand over a dimension with members, and over none of them, is
         spread onto the members instead ([`_spread`][]). A refusal names
@@ -694,14 +697,14 @@ class ExpressionResolver:
         shape = self.ns.tables[name]
         if not shape.values:
             self.errors.append(
-                f"{self.context}: {call}: '{name}' has every column in its key, so it has no value column for at() "
+                f"{self.context}: {call}: '{name}' has every column in its key, so it has no column for at() "
                 f'to read. Sum through it instead.'
             )
             return None
         if keyed := [r for r in columns.columns if r in shape.key]:
             self.errors.append(
-                f"{self.context}: {call} names {keyed}, a key column of '{name}'. A lookup reads value columns "
-                f'at the key. Name one of the value columns, {list(shape.values)}, or sum through the key column.'
+                f"{self.context}: {call} names {keyed}, a key column of '{name}'. A lookup reads the other "
+                f'columns at the key. Name one of them, {list(shape.values)}, or sum through the key column.'
             )
             return None
         if self.spreads(columns, inner):
@@ -725,7 +728,7 @@ class ExpressionResolver:
         name, call = columns.table, f'at(by={columns})'
         shape = self.ns.tables[name]
         members = tuple(r for r in shape.values if r in self.ns.spec.dimensions[name].members)
-        read = '...' if operand is None else operand_over((operand,), (name,), '')
+        read = '<operand>' if operand is None else operand_over((operand,), (name,), '')
         if left_out := [r for r in members if r not in columns.columns]:
             summed = f' To add up over {left_out}, write sum({read}, over={name}, by={columns}).'
             self.refuse_dims(
@@ -761,9 +764,9 @@ class ExpressionResolver:
         It reads the view of the table that *inner* selects
         ([`view`][mathspec.program.Table.view]). It steps along the one key
         column over *along_dim* (a key has one column per dimension), joins on
-        the other key columns and groups by the value columns *columns* names.
+        the other key columns and groups by the non-key columns *columns* names.
         ``None`` where the view has no key column over that dimension, or
-        *columns* names a column that is not a value column.
+        *columns* names a key column.
         """
         context = self.context
         name, within_roles = columns.table, columns.columns
@@ -786,7 +789,7 @@ class ExpressionResolver:
             return None
         if keyed := [r for r in within_roles if r in shape.key]:
             self.errors.append(
-                f"{context}: {call}: within= names {keyed}, a key column of '{name}'. Name one of its value "
+                f"{context}: {call}: within= names {keyed}, a key column of '{name}'. Name one of its other "
                 f'columns, {list(shape.values)}.'
             )
             return None
@@ -833,14 +836,14 @@ def _undeclared_dim(context: str, operator: str, call: str, name: str, ns: Names
     )
 
 
-def _lookup_rewrite(name: str, columns: tuple[str, ...], plain: tuple[str, ...]) -> str:
-    """The ``at`` a sum that groups by the whole key means, with its plain dims summed around it.
+def _lookup_rewrite(name: str, columns: tuple[str, ...], plain: tuple[str, ...], operand: str) -> str:
+    """The ``at`` a sum of *operand* that groups by the whole key means, with its plain dims summed around it.
 
     The columns the sum joins on become the columns ``at`` reads. A dim in
     ``over=`` with no column of the table is summed after the group-by, so
     the rewrite sums it around the ``at`` too, or that dim stays in the frame.
     """
-    lookup = f'at(..., by={name}[{", ".join(columns)}])'
+    lookup = f'at({operand}, by={name}[{", ".join(columns)}])'
     return f'sum({lookup}, over={shown(plain)})' if plain else lookup
 
 

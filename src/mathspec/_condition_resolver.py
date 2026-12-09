@@ -665,7 +665,7 @@ class ConditionResolver:
         return None
 
     def _table_pair(self, left: _Entry, op: ComparisonOperator, right: _Entry) -> TablePairComparison | None:
-        """``dimension[a] <op> dimension[b]``: a value column of each, read at keys over the same dimensions."""
+        """``dimension[a] <op> dimension[b]``: a non-key column of each, read at keys over the same dimensions."""
         ns = self.ns
         left_column, right_column = self._table_column(left, op), self._table_column(right, op)
         if left_column is None or right_column is None:
@@ -679,7 +679,7 @@ class ConditionResolver:
         return TablePairComparison(left.name, left_column, right.name, right_column, op, dims)
 
     def _table_column(self, side: _Entry, op: ComparisonOperator) -> str | None:
-        """The value column a where-comparison on the table *side* names reads, or the refusal.
+        """The non-key column a where-comparison on the table *side* names reads, or the refusal.
 
         A comparison reads one label per coordinate, so the column is one the
         key of the view determines: a mapping, or a member where the frame is
@@ -691,7 +691,7 @@ class ConditionResolver:
         if column in shape.key:
             self.errors.append(
                 f"{context}: '{spelling}': '{column}' is a key column of '{name}' here, where the entry is over the "
-                f'members. Compare the coordinate itself, {shape.dim(column)} {op} ..., or a mapping.'
+                f"members. Compare the coordinate itself, {shape.dim(column)} {op} <label>, or compare a mapping of '{name}'."
             )
             return None
         if column not in shape.values:
@@ -864,6 +864,13 @@ def _declared_rhs_error(
         return (
             f'{context}: {comparison} compares {str(left)!r} against the column {value!r}. Compare against a '
             f'literal, or put a column of a dimension on the left too.'
+        )
+    if left.column is not None:
+        return (
+            f'{context}: {comparison} compares the column {str(left)!r} against dimension {value!r}. A condition '
+            f'compares a column against a literal or another column, and never against a coordinate. To read an '
+            f'operand over {value!r} at the label the column gives, write at(<operand>, by={left}). To add up over '
+            f'{left.name!r} for each {value}, write sum(<operand>, over={left.name}, by={left}).'
         )
     return (
         f'{context}: {comparison} compares against dimension {value!r}, and two dimensions cannot be '

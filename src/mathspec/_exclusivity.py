@@ -201,7 +201,7 @@ class Subject:
 class Lookup:
     """One ``at(<condition>, by=dimension[columns])``, kept to what decides the label it reaches.
 
-    ``at`` names value columns and groups by the whole key, so a coordinate
+    ``at`` names non-key columns and groups by the whole key, so a coordinate
     reads one row. A spread groups by every member instead, and a tuple of
     member labels is at most one row too, which is absent where the
     dimension does not list the tuple. Two reads that name the same table

@@ -510,11 +510,11 @@ class Walk:
     def _grouping(self, join: JoinColumns, dummies: Mapping[str, str], ctx: _Context) -> list[str]:
         """The conditions a grouped sum's domain carries for one join: what it fixes of the row it joins on.
 
-        A join fixes its table's key either way, so each value column it
+        A join fixes its table's key either way, so each non-key column it
         names — joined on or grouped by, one read at the key either way — is
         that column read there. One that fixes none of them asks only that the
-        row is there, because a value column it does not touch is not read,
-        and a bare table has no value column to read at all.
+        row is there, because a non-key column it does not touch is not read,
+        and a bare table has no non-key column to read at all.
         """
         at = {
             **{r: dummies[join.dim(r)] for r in join.dropped},

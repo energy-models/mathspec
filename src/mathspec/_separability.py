@@ -187,6 +187,6 @@ def separabilities(program: Program) -> dict[str, Separability]:
 
 
 def _read_through(columns: JoinColumns) -> str:
-    """The dimension whose table *columns* reads, with the value columns whose labels decide the reach, as a file writes them."""
+    """The dimension whose table *columns* reads, with the non-key columns whose labels decide the reach, as a file writes them."""
     read = [role for role in (*columns.joined, *columns.grouped) if role in columns.table.values]
     return f'{columns.name}[{", ".join(read)}]' if read else columns.name

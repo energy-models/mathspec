@@ -427,7 +427,7 @@ dimension. mathspec also refuses a `fill:` label that the `one_of` does not
 list. For `by: entity`, it prints:
 
 ```text
-Parameter 'sign': missing: by: entity names the dimension and none of its columns. Write by: entity[<column>], with a value column of 'entity': ['component'].
+Parameter 'sign': missing: by: entity names the dimension and none of its columns. Write by: entity[<column>], with a column of 'entity': ['component'].
 ```
 
 mathspec refuses a NaN, a quoted number and `missing: null` at load, and in

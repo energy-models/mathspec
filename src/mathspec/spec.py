@@ -1404,6 +1404,22 @@ class Spec(_StrictSpec):
         except ValidationError as exc:
             raise schema_error(exc) from None
 
+    @field_validator('mappings', mode='before')
+    @classmethod
+    def _dim_is_written(cls, v: object) -> object:
+        """A mapping always writes ``dim:``, so a bare dimension name gets the entry it stands for."""
+        if not isinstance(v, dict):
+            return v
+        for subject, entries in v.items():
+            for name, entry in entries.items() if isinstance(entries, dict) else ():
+                if isinstance(entry, str):
+                    msg = (
+                        f"mapping '{subject}[{name}]' is written as the bare name {entry!r}. A mapping names its "
+                        f'dimension under dim:. Write {name}: {{dim: {entry}}}.'
+                    )
+                    raise ValueError(msg)
+        return v
+
     @field_validator('version')
     @classmethod
     def _check_version(cls, v: int) -> int:
@@ -1571,7 +1587,7 @@ def labels_of(spec: Spec, name: str) -> DimensionSpec:
 def tables_of(spec: Spec) -> dict[str, Table]:
     """The table of each dimension that has an alias, members or mappings, under the name of the dimension.
 
-    The key of a table is the dimension itself. Its value columns are the
+    The key of a table is the dimension itself. Its non-key columns are the
     dimension it aliases or its members, each named after its dimension, and
     its mappings, each named as the file names it. A mapping under
     ``missing: absent`` is [`partial`][mathspec.program.Table.partial]. A

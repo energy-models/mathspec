@@ -470,7 +470,7 @@ constraints:
 
 #### Sum through two mappings
 
-one table read to two value columns: the domain carries a condition per column
+one table read to two mappings: the domain carries a condition per column
 
 ```yaml
 constraints:
@@ -500,7 +500,7 @@ constraints:
 
 #### Shift within one mapping
 
-a partition grouped by one named value column of a two-value table, and a position within both
+a partition grouped by one of two mappings, and a position within both
 
 ```yaml
 constraints:
@@ -622,7 +622,7 @@ constraints:
 
 #### Sum between the two members
 
-the same table read between its two key columns: no value column is read, so the domain asks only that the row is there
+the same table read between its two key columns: no mapping is read, so the domain asks only that the row is there
 
 ```yaml
 constraints:

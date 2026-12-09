@@ -410,7 +410,7 @@ reads the coordinate itself. With `where: "connection[unit] == 'u1'"` on
 `flow`, mathspec prints:
 
 ```text
-Variable 'flow': 'connection[unit]': 'unit' is a key column of 'connection' here, where the entry is over the members. Compare the coordinate itself, unit == ..., or a mapping.
+Variable 'flow': 'connection[unit]': 'unit' is a key column of 'connection' here, where the entry is over the members. Compare the coordinate itself, unit == <label>, or compare a mapping of 'connection'.
 ```
 
 An entry over one member only does not reach every column of the key. With
@@ -434,11 +434,11 @@ meets the members. With a parameter `cap` over `[bus]`, and a constraint
 `flow <= at(cap, by=connection[bus])`, mathspec prints:
 
 ```text
-Constraint 'limit': an operand over ['port', 'unit'] meets one over 'connection'. 'port', 'unit' are members of 'connection', which is one dimension here. Read the operand at each tuple: at(flow, by=connection[port, unit]), or spread ... onto the members: at(..., by=connection[port, unit]).
+Constraint 'limit': flow is over 'port' and 'unit', and at(cap, by=connection[bus]) is over 'connection', which lists them as members and is one dimension here. In an entry over 'connection', read the first at each tuple: at(flow, by=connection[port, unit]). In an entry over 'port' and 'unit', spread the other onto the members: at(at(cap, by=connection[bus]), by=connection[port, unit]).
 ```
 
-The rewrite that loads is the spread of the lookup,
-`at(at(cap, by=connection[bus]), by=connection[unit, port])`.
+`limit` is over the members, so the second rewrite loads: the spread of the
+lookup, `at(at(cap, by=connection[bus]), by=connection[port, unit])`.
 
 ### One dimension in every operator
 
@@ -448,7 +448,7 @@ entry over the dimension. With `flow <= capacity` in `limit` above, mathspec
 prints:
 
 ```text
-Constraint 'limit': an operand over ['unit'] meets one over 'connection'. 'unit' is a member of 'connection', which is one dimension here. Read the operand at each tuple: at(capacity, by=connection[unit]), or sum flow to the member: sum(flow, over=connection, by=connection[unit]).
+Constraint 'limit': capacity is over 'unit', and flow is over 'connection', which lists it as a member and is one dimension here. In an entry over 'connection', read the first at each tuple: at(capacity, by=connection[unit]). In an entry over 'unit', sum the other to the member: sum(flow, over=connection, by=connection[unit]).
 ```
 
 mathspec suggests the lookup through the table of the dimension, or the sum
@@ -460,7 +460,7 @@ A sum over a member is refused the same way. With `sum(flow, over=unit)`,
 mathspec prints:
 
 ```text
-Constraint 'balance': sum(over=unit) but the expression has only the dims ['connection', 'snapshot']. 'unit' is a member of 'connection', which is one dimension here. Write sum(..., over=connection, by=connection[port]).
+Constraint 'balance': sum(over=unit) but the expression has only the dims ['connection', 'snapshot']. 'unit' is a member of 'connection', which is one dimension here. Write sum(flow, over=connection, by=connection[port]).
 ```
 
 mathspec suggests the sum over the dimension, grouped by the other member.

@@ -125,9 +125,11 @@ def reference_errors(spec: Spec) -> list[str]:
     ]
 
 
-def undeclared_dimension(kind: str, name: str, dimension: str) -> str:
-    """The one wording for an entry naming a dimension the file does not declare."""
-    return f"{kind} '{name}' references undeclared dimension '{dimension}'. Declare it under 'dimensions:'."
+def undeclared_dimension(kind: str, name: str, dimension: str, declared: Iterable[str] = ()) -> str:
+    """The one wording for an entry naming a dimension the file does not declare, with the near match in *declared*."""
+    meant = did_you_mean(dimension, declared, listing=False)
+    meant = f' {meant}' if meant else ''
+    return f"{kind} '{name}' references undeclared dimension '{dimension}'.{meant} Declare it under 'dimensions:'."
 
 
 def _flat_namespace(spec: Spec) -> list[tuple[str, Iterable[str]]]:
@@ -291,8 +293,8 @@ def _mappings(spec: Spec) -> Iterator[str]:
             if not is_lexical_name(name):
                 yield f'{shown}: {name!r} is not a name. {NAME_RULE}'
             if mapping.dim not in spec.dimensions:
-                yield undeclared_dimension('Mapping', f'{subject}[{name}]', mapping.dim)
-            if name == subject:
+                yield undeclared_dimension('Mapping', f'{subject}[{name}]', mapping.dim, spec.dimensions)
+            elif name == subject:
                 yield (
                     f'{shown} has the name of its subject, which is the key column of the table. Rename the '
                     f'mapping after what it holds: {subject}: {{<name>: {{dim: {mapping.dim}}}}}.'
@@ -329,7 +331,7 @@ def _aliases(spec: Spec) -> Iterator[str]:
 
 
 def _missing_by(spec: Spec) -> Iterator[str]:
-    """A ``missing: {by: ...}`` names a value column of a table over a dimension with ``one_of``, so each ``fill:`` label is checked at load."""
+    """A ``missing: {by: ...}`` names a non-key column of a table over a dimension with ``one_of``, so each ``fill:`` label is checked at load."""
     tables = tables_of(spec)
     for name, p in spec.parameters.items():
         if not isinstance(by := p.missing, MissingBySpec):
@@ -372,7 +374,7 @@ def _no_labels(spec: Spec, target: str) -> str:
 
 
 def _by_column(name: str, dims: Sequence[str], by: str, tables: Mapping[str, Table]) -> ColumnsNode | str:
-    """The column *by* names, or why it is not one value column of a table whose key is over dimensions in *dims*.
+    """The column *by* names, or why it is not one non-key column of a table whose key is over dimensions in *dims*.
 
     The table is read in the view a parameter over *dims* reads
     ([`view`][mathspec.program.Table.view]). A bare dimension name is
@@ -398,7 +400,7 @@ def _by_column(name: str, dims: Sequence[str], by: str, tables: Mapping[str, Tab
             f"{context} names '{rname}', which has no mapping, so it gives a coordinate no label. "
             f'Declare one under mappings: {rname}:.'
         )
-    pick = f"Write by: {rname}[<column>], with a value column of '{rname}': {list(lk.values)}."
+    pick = f"Write by: {rname}[<column>], with a column of '{rname}': {list(lk.values)}."
     if selected is None:
         return f'{context} names the dimension and none of its columns. {pick}'
     if len(selected.columns) > 1:

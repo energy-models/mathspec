@@ -17,6 +17,7 @@ from __future__ import annotations
 from itertools import combinations
 from typing import TYPE_CHECKING, assert_never
 
+from mathspec._spelling import spelled
 from mathspec.errors import DimensionError, case_context, listed
 from mathspec.program import (
     Cases,
@@ -66,7 +67,7 @@ def check_node(node: Sum | Join | Translate | WindowSum, spec: Spec, context: st
     if isinstance(node, Sum):
         _check_sum(node, inner, spec, context)
     elif isinstance(node, Join):
-        join_dims(node.columns, inner, context, 'the expression', spec)
+        join_dims(node.columns, inner, context, 'the expression', spec, spelled(node.operand))
     else:
         _check_translation(node, inner, spec, context)
 
@@ -87,7 +88,7 @@ def _check_sum(node: Sum, inner: frozenset[str], spec: Spec, context: str) -> No
         return
     for summed in node.over:
         if summed.dimension not in inner:
-            rewrite = _sum_through(summed.dimension, {s.dimension for s in node.over}, inner, spec)
+            rewrite = _sum_through(summed.dimension, node, inner, spec)
             raise DimensionError(
                 _not_carried(
                     context, f'sum(over={summed})', inner, rewrite or 'Remove the sum, or correct the dimension'
@@ -95,28 +96,41 @@ def _check_sum(node: Sum, inner: frozenset[str], spec: Spec, context: str) -> No
             )
 
 
-def _sum_through(summed: str, over: set[str], inner: frozenset[str], spec: Spec) -> str | None:
-    """The rewrite for a sum over *summed*, a member of a dimension the operand carries, or ``None``.
+def _sum_through(summed: str, node: Sum, inner: frozenset[str], spec: Spec) -> str | None:
+    """The rewrite for the sum *node* over *summed*, which the operand reaches only through its members, or ``None``.
 
-    A dimension with members is one dimension in a sum, so the sum is over it
-    and groups by the members the call does not sum away.
+    A dimension with members is one dimension in a sum, so a sum over a
+    member of a dimension the operand carries is over that dimension, and
+    groups by the members the call does not sum away. A sum over a dimension
+    whose members the operand carries is over the members.
     """
+    over, operand = {axis.dimension for axis in node.over}, spelled(node.operand)
+    members = spec.dimensions[summed].members if summed in spec.dimensions else ()
+    if members and set(members) <= inner:
+        rest = sorted((over - {summed}) | set(members))
+        return (
+            f"The operand is over {listed(sorted(members))}, the members of '{summed}', and not over '{summed}'. "
+            f'Write sum({operand}, over=[{", ".join(rest)}])'
+        )
     for name in sorted(inner):
         members = spec.dimensions[name].members
         if summed not in members:
             continue
         kept = [member for member in members if member not in over]
         by = f', by={name}[{", ".join(kept)}]' if kept else ''
-        return f"'{summed}' is a member of '{name}', which is one dimension here. Write sum(..., over={name}{by})"
+        return f"'{summed}' is a member of '{name}', which is one dimension here. Write sum({operand}, over={name}{by})"
     return None
 
 
-def join_dims(columns: JoinColumns, inner: frozenset[str], context: str, operand: str, spec: Spec) -> frozenset[str]:
+def join_dims(
+    columns: JoinColumns, inner: frozenset[str], context: str, operand: str, spec: Spec, read: str = '<operand>'
+) -> frozenset[str]:
     """The dims *inner* has once *columns* joins it, an expression's or a condition's alike.
 
     The dims joined on go and the dims grouped by arrive. A column both
     joined on and grouped by keeps its dim. The call a refusal quotes is
-    ``at`` where each group is one row, and ``sum`` otherwise.
+    ``at`` where each group is one row, and ``sum`` otherwise. *read* is the
+    text of the operand, which a rewrite wraps.
 
     Raises:
         DimensionError: *operand* does not carry a dim the call joins on,
@@ -168,6 +182,9 @@ def join_dims(columns: JoinColumns, inner: frozenset[str], context: str, operand
             shared_refusal(f'{context}: {call} is over', '', result, group, members, operand, rewrite, spec)
         )
     one, stray = beside[0]
+    if lookup and one == columns.name and one not in inner and columns.table.key == (one,):
+        named = ', '.join((*columns.dropped, *stray))
+        rewrite = f"Read {listed(stray)} through '{one}' too: at({read}, by={one}[{named}])"
     raise DimensionError(
         f"{context}: {call} is over '{one}' and its member {listed(stray)}, so {operand} would pair every "
         f'{one} with every {listed(stray, quoted=False)}. {rewrite}.'
@@ -459,14 +476,18 @@ def _member_rewrite(
 
 
 def operand_over(operands: Iterable[Expression], over: Iterable[str], without: str) -> str:
-    """The outermost name in *operands* over every dim in *over* and not over *without*, or ``...`` where none is.
+    """The text of the outermost name in *operands* over every dim in *over* and not over *without*.
 
     A named expression is a name the file wrote, so the walk takes it before
-    the body it stands for.
+    the body it stands for. Where no name is over them, the text is the
+    outermost operand that is, as [`spelled`][mathspec._spelling.spelled]
+    writes it, so that a rewrite never prints a placeholder for an operand
+    the file wrote.
     """
     wanted, named = set(over), ParameterReference | VariableReference | ExpressionReference
-    found = (n for n in walk(*operands) if isinstance(n, named) and wanted <= set(n.dims) and without not in n.dims)
-    return next((n.name for n in found), '...')
+    over_them = [n for n in walk(*operands) if wanted <= set(n.dims) and without not in n.dims]
+    names = (n.name for n in over_them if isinstance(n, named))
+    return next(names, spelled(over_them[0]) if over_them else '<operand>')
 
 
 def check_meeting(left: Expression, right: Expression, spec: Spec, context: str, text: str) -> None:
@@ -488,21 +509,32 @@ def check_meeting(left: Expression, right: Expression, spec: Spec, context: str,
         for name in sorted(set(one.dims) - set(other.dims)):
             members = spec.dimensions[name].members
             if stray := sorted((set(members) & set(other.dims)) - set(one.dims)):
-                read = operand_over((one,), (name,), stray[0])
-                if stray == sorted(members):
-                    onto_members = f', or spread {read} onto the members: at({read}, by={name}[{", ".join(members)}])'
-                else:
-                    columns = ', '.join(stray)
-                    onto_members = f', or sum {read} to the member: sum({read}, over={name}, by={name}[{columns}])'
-                raise DimensionError(
-                    f"{context}: an operand over {stray} meets one over '{name}'. "
-                    f'{_at_member(stray, frozenset({name}), spec, (other,))}{onto_members}.'
-                )
+                raise DimensionError(_meeting_refusal(context, name, stray, spelled(one), spelled(other), spec))
     named = {*left.dims, *right.dims}
     for group, shared in overlaps(named, spec)[0]:
         rewrite = f'Spread each operand onto its members: {spreads(group, spec, (left, right))}'
         subject = f'{context}: {text} is over'
         raise DimensionError(shared_refusal(subject, '', named, group, shared, 'the expression', rewrite, spec))
+
+
+def _meeting_refusal(context: str, name: str, stray: list[str], over_name: str, over_members: str, spec: Spec) -> str:
+    """The refusal of *over_name*, an operand over the dimension *name*, meeting *over_members*, one over its members *stray*.
+
+    Which operand moves depends on the dims of the entry, which the meeting
+    does not know, so the refusal gives the rewrite for each.
+    """
+    members = spec.dimensions[name].members
+    at_tuple = f'at({over_members}, by={name}[{", ".join(stray)}])'
+    if stray == sorted(members):
+        other = f'spread the other onto the members: at({over_name}, by={name}[{", ".join(members)}])'
+    else:
+        other = f'sum the other to the member: sum({over_name}, over={name}, by={name}[{", ".join(stray)}])'
+    return (
+        f"{context}: {over_members} is over {listed(stray)}, and {over_name} is over '{name}', which lists "
+        f'{"them" if len(stray) > 1 else "it"} as {"members" if len(stray) > 1 else "a member"} and is one dimension '
+        f"here. In an entry over '{name}', read the first at each tuple: {at_tuple}. In an entry over "
+        f'{listed(stray)}, {other}.'
+    )
 
 
 def check_spec(spec: Spec, program: Program, bounds: Mapping[str, tuple[Expression | None, Expression | None]]) -> None:

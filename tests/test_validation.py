@@ -1354,7 +1354,7 @@ class TestAConditionIsAnOperand:
             ),
             pytest.param(
                 'at(flag, by=g[g])',
-                ("at(by=g[g]) names ['g'], a key column of 'g'. A lookup reads value columns at the key",),
+                ("at(by=g[g]) names ['g'], a key column of 'g'. A lookup reads the other columns at the key",),
                 id='a-read-of-a-key-column',
             ),
             pytest.param(
@@ -1664,6 +1664,11 @@ class TestRulesDecidedWithoutData:
                 id='mapping-onto-undeclared',
             ),
             pytest.param(
+                {'mappings.g.x': 'h'},
+                ("mapping 'g[x]' is written as the bare name 'h'", 'Write x: {dim: h}.'),
+                id='mapping-written-as-a-bare-dimension-name',
+            ),
+            pytest.param(
                 {'dimensions.z': {}, 'mappings.g.z': {'dim': 'h'}},
                 ("Mapping 'g[z]' is named after dimension 'z', but its dim: is 'h'",),
                 id='mapping-named-after-a-dimension-it-is-not-onto',
@@ -1749,7 +1754,7 @@ class TestRulesDecidedWithoutData:
                     'mappings.g.z': {'dim': 'z'},
                     'objective': {'expression': 'sum(shift(p, along=g, offset=1, edge=0, within=g[g]))'},
                 },
-                ("within= names ['g'], a key column of 'g'. Name one of its value columns",),
+                ("within= names ['g'], a key column of 'g'. Name one of its other columns",),
                 id='a-partition-grouped-within-a-key-column',
             ),
             pytest.param(
@@ -1794,7 +1799,7 @@ class TestRulesDecidedWithoutData:
                 (
                     "the columns this sum groups by, ['g'], hold the whole key ['g']",
                     'so every group is one row and the sum adds nothing',
-                    'at(..., by=g[h])',
+                    'at(q, by=g[h])',
                 ),
                 id='a-sum-grouped-by-the-whole-key-is-a-lookup',
             ),
@@ -1816,7 +1821,10 @@ class TestRulesDecidedWithoutData:
             ),
             pytest.param(
                 {'dimensions.rel': {'over': ['g', 'h']}, 'variables.q.where': "rel[g] == 'x'"},
-                ("'g' is a key column of 'rel' here, where the entry is over the members", 'g == ...'),
+                (
+                    "'g' is a key column of 'rel' here, where the entry is over the members",
+                    "Compare the coordinate itself, g == <label>, or compare a mapping of 'rel'.",
+                ),
                 id='where-compares-a-key-column',
             ),
             pytest.param({'variables.p.missing': 0}, ('missing: 0 needs a `where:`',), id='zero-without-a-mask'),
@@ -3371,7 +3379,7 @@ def test_a_fill_label_is_checked_against_the_labels_an_alias_reads():
         pytest.param(
             {'parameters.c.missing.by': 'g'},
             "Parameter 'c': missing: by: g names the dimension and none of its columns. Write by: g[<column>], "
-            "with a value column of 'g': ['h'].",
+            "with a column of 'g': ['h'].",
             id='a-bare-dimension',
         ),
         pytest.param(
@@ -3382,13 +3390,13 @@ def test_a_fill_label_is_checked_against_the_labels_an_alias_reads():
         pytest.param(
             {'parameters.c.missing.by': 'g[g]'},
             "Parameter 'c': missing: by: g[g] names 'g', a key column of 'g': it holds the coordinate, not a label "
-            "of it. Write by: g[<column>], with a value column of 'g': ['h'].",
+            "of it. Write by: g[<column>], with a column of 'g': ['h'].",
             id='a-key-column',
         ),
         pytest.param(
             {'parameters.c.missing.by': 'g[g, h]'},
             "Parameter 'c': missing: by: g[g, h] names 2 columns, and a missing row reads one label. Write by: "
-            "g[<column>], with a value column of 'g': ['h'].",
+            "g[<column>], with a column of 'g': ['h'].",
             id='several-columns',
         ),
         pytest.param(
@@ -4362,3 +4370,81 @@ def test_a_divisor_a_shift_fills_with_zero_is_refused(divisor, patch):
 def test_a_divisor_a_shift_fills_with_another_value_loads(divisor):
     spec = to_spec(varied(SMALL_MODEL, **{'constraints.cap': {'dims': ['g'], 'expression': f'p / ({divisor}) <= 1'}}))
     assert 'cap' in spec.program.constraints
+
+
+def test_a_misspelled_dim_of_a_mapping_is_an_undeclared_dimension_and_nothing_else():
+    """`dim: hh` on a mapping named `h` was refused for the name of the mapping too, as if the name were wrong."""
+    message = _refusal(**{'mappings.g.h': {'dim': 'hh'}})
+    assert message == (
+        "Mapping 'g[h]' references undeclared dimension 'hh'. Did you mean 'h'? Declare it under 'dimensions:'."
+    )
+
+
+#: A dimension with members and a mapping, and entries over the dimension and over its members.
+_PLACED: dict[str, Any] = {
+    'dimensions': {
+        'generator': {},
+        'period': {},
+        'zone': {},
+        'bus': {},
+        'placement': {'over': ['generator', 'period']},
+    },
+    'mappings': {'placement': {'zone': {'dim': 'zone'}}},
+    'parameters': {'price': {'dims': ['zone', 'period']}, 'limit': {'dims': ['zone']}},
+    'variables': {
+        'built': {'dims': ['placement']},
+        'p': {'dims': ['generator', 'period'], 'where': 'placement'},
+        'sold': {'dims': ['generator', 'period', 'zone']},
+    },
+}
+
+
+@pytest.mark.parametrize(
+    ('refused', 'said', 'rewrite'),
+    [
+        pytest.param(
+            'at(price, by=placement[zone])',
+            "is over 'placement' and its member 'period'",
+            'at(price, by=placement[zone, period])',
+            id='a-lookup-of-an-operand-over-a-member-too',
+        ),
+        pytest.param(
+            'sum(price, over=zone, by=placement[generator])',
+            "hold the whole key ['generator', 'period']",
+            'at(price, by=placement[period, zone])',
+            id='a-sum-grouped-by-the-whole-key-of-the-members',
+        ),
+        pytest.param(
+            'sum(sold, over=zone, by=placement[generator, period])',
+            "hold the whole key ['generator', 'period']",
+            'at(sold, by=placement[generator, period, zone])',
+            id='a-sum-grouped-by-every-member',
+        ),
+        pytest.param(
+            'p + at(limit, by=placement[zone])',
+            "p is over 'generator' and 'period', and at(limit, by=placement[zone]) is over 'placement'",
+            'at(at(limit, by=placement[zone]), by=placement[generator, period])',
+            id='a-lookup-that-lands-on-the-dimension-beside-the-members',
+        ),
+        pytest.param(
+            'sum(p + 2 * p, over=placement)',
+            "The operand is over 'generator' and 'period', the members of 'placement'",
+            'sum(p + (2 * p), over=[generator, period])',
+            id='a-sum-over-the-dimension-of-an-operand-over-the-members',
+        ),
+    ],
+)
+def test_a_refusal_through_a_dimension_with_members_names_a_rewrite_that_loads(refused, said, rewrite):
+    """The rewrite was itself refused, or held `...` where the operand goes."""
+    message = _refusal(_PLACED, **{'expressions.e': refused})
+    assert said in message
+    assert rewrite in message, 'the refusal prints the rewrite with the operand the file wrote'
+    assert '...' not in message, 'a rewrite holds no placeholder for an operand'
+    assert 'e' in to_spec(varied(_PLACED, **{'expressions.e': rewrite})).program.expressions
+
+
+def test_a_mapping_compared_with_a_dimension_names_what_to_write():
+    message = _refusal(**{'variables.q.where': 'g[h] == h'})
+    assert "'g[h] == h' compares the column 'g[h]' against dimension 'h'" in message
+    assert 'write at(<operand>, by=g[h])' in message
+    assert 'write sum(<operand>, over=g, by=g[h])' in message

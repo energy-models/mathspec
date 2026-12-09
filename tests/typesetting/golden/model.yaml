@@ -273,13 +273,13 @@ constraints:
   lookup: # at(), which re-indexes through a mapping instead of an offset
     dims: [snapshot, bus]
     expression: spill <= at(zone_cap, by=bus[zone])
-  grouped_once: # one table read to two value columns: the domain carries a condition per column
+  grouped_once: # one table read to two mappings: the domain carries a condition per column
     dims: [snapshot, bus, technology]
     expression: sum(p, over=generator, by=generator[bus, technology]) <= tech_cap
   looked_up_once: # the same table joined the other way, reading one slot through two columns
     dims: [generator]
     expression: units <= at(tech_cap, by=generator[bus, technology])
-  within_bus: # a partition grouped by one named value column of a two-value table, and a position within both
+  within_bus: # a partition grouped by one of two mappings, and a position within both
     dims: [generator]
     where: "position(generator, within=generator[bus, technology]) == 0"
     expression: units <= shift(units, along=generator, offset=1, edge=0, within=generator[bus])
@@ -299,7 +299,7 @@ constraints:
   zonal_history: # the same table summing its other key away
     dims: [generator, zone]
     expression: sum(p, over=snapshot, by=zoning[zone]) <= zone_cap
-  zonal_membership: # the same table read between its two key columns: no value column is read, so the domain asks only that the row is there
+  zonal_membership: # the same table read between its two key columns: no mapping is read, so the domain asks only that the row is there
     dims: [snapshot]
     expression: sum(units, over=generator, by=zoning[snapshot]) <= budget
   zonal_lookup: # the same table joined the other way, reading the slot the row's own snapshot puts the generator in

@@ -170,7 +170,7 @@ class MissingBy:
     its members, and then the table is read in its [`flat`][mathspec.program.Table.flat] view.
     """
     column: str
-    """The value column of [`by`][] that holds the label."""
+    """The mapping or the member of [`by`][] that holds the label."""
     fill: Mapping[str, ParameterReading]
     """The reading of a missing row, per label of [`column`][]."""
     otherwise: ParameterReading = 'refused'
@@ -532,7 +532,7 @@ class Table:
     each side sorted by name. ``key`` is the columns a row is identified by,
     and [`values`][] the rest. [`Program.tables`][] holds the table of a
     dimension under the name of the dimension, keyed by the dimension itself:
-    its value columns are the dimension it aliases or its members, each named
+    its non-key columns are the dimension it aliases or its members, each named
     after its dimension, and its mappings.
 
     The data has one table per dimension with members or mappings, named after
@@ -553,10 +553,10 @@ class Table:
     its dimension, where every label has a row, and the ``missing:`` of the dimension in a [`flat`][] view.
     """
     partial: tuple[str, ...] = ()
-    """The mappings under ``missing: absent``, sorted by name: the value columns in which a row may have no label."""
+    """The mappings under ``missing: absent``, sorted by name: the non-key columns in which a row may have no label."""
     flat: Table | None = None
     """The same table keyed by the members of the dimension, or ``None`` for a dimension without members. Its key is the
-    members, its value columns are the mappings, and the dimension itself is no column of it. A ``sum``, a ``within=``
+    members, its non-key columns are the mappings, and the dimension itself is no column of it. A ``sum``, a ``within=``
     and a condition read this view where their operand or frame is not over the dimension. A call or a partition that
     does so has this view as its ``table``, and a condition atom that does so has the members, not the dimension, in
     its ``dims``.
@@ -618,7 +618,7 @@ class JoinColumns:
     column of the table the result keeps: the columns that arrive, and the
     same unnamed key columns. Both are in the order of the table's
     ``columns``: the key's first, each side sorted by role. A column in neither
-    is not read, so a table may gain a value column without changing what a
+    is not read, so a table may gain a non-key column without changing what a
     call means.
 
     A column both joined on and grouped by stays in the frame. One joined on
@@ -708,7 +708,7 @@ class Partition:
     [`JoinColumns.table`][] is, and maps every role to its dimension and names
     the key.
     ``along`` is the one key column over the dimension stepped along, and
-    the frame keeps it. ``grouped`` is the value columns ``within=`` named,
+    the frame keeps it. ``grouped`` is the non-key columns ``within=`` named,
     read at the row's key: the partition's group. ``joined`` is the other key
     columns, whose dimensions the frame carries. No column is dropped and
     none is added: the frame does not change.
@@ -739,7 +739,7 @@ class Dimension:
 
     dtype: DimensionDtype = 'str'
     """The dtype of the labels, as the file declares it. A tool checks the column of labels against it, as it checks a
-    value column against ``Parameter.dtype``. It is ``str`` when the file lists the labels under ``one_of``.
+    non-key column against ``Parameter.dtype``. It is ``str`` when the file lists the labels under ``one_of``.
     """
     one_of: tuple[str, ...] | None = None
     """The labels that the file lists under ``one_of:``, sorted by name, or ``None`` when it lists none. With data attached,
@@ -758,7 +758,7 @@ class Dimension:
     over: tuple[str, ...] = ()
     """The members of the dimension, sorted by name, or empty when the file lists none. A label is then one tuple of
     member labels, which ``dtype`` does not describe. The table of the same name in
-    [`Program.tables`][mathspec.program.Program.tables] has one value column per member.
+    [`Program.tables`][mathspec.program.Program.tables] has one non-key column per member.
     """
     missing: LabelMissing = 'absent'
     """Whether every combination of member labels needs a tuple: ``absent`` or ``refused``. It has no meaning for a
@@ -1536,7 +1536,7 @@ class DimensionPosition:
 
 @dataclass(frozen=True)
 class TableComparison:
-    """Compare one value column of a table against a literal — ``snapshot[period] == 2030``.
+    """Compare one non-key column of a table against a literal — ``snapshot[period] == 2030``.
 
     ``column`` is the column read, a member or a mapping, and ``dims`` the
     dimensions of the key of the view read ([`Program.table`][]): the leaf is
@@ -1553,7 +1553,7 @@ class TableComparison:
 
 @dataclass(frozen=True)
 class TablePairComparison:
-    """Compare a value column of one table with one of another, or of the same — ``line[bus0] != line[bus1]`` — row by row on the key.
+    """Compare a non-key column of one table with one of another, or of the same — ``line[bus0] != line[bus1]`` — row by row on the key.
 
     Both keys are over the same ``dims``, and the two columns are over one
     dimension, so a match is possible at all. Each table is read in the view

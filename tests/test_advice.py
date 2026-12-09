@@ -49,7 +49,10 @@ CURVED = varied(
 def test_a_dimension_nothing_reaches_is_named():
     (note,) = advice(UNREACHED)
     assert (note.kind, note.subject) == ('never-an-axis', 'h')
-    assert "dimension 'h' is never used" in str(note)
+    assert str(note) == (
+        "dimension 'h' is never used: nothing is indexed by it, nothing sums into it, and no mapping is declared "
+        'under it or names it as its dim:. Remove it, or keep it if the entries that use it are still to be written.'
+    )
 
 
 @pytest.mark.parametrize(
