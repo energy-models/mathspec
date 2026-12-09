@@ -26,18 +26,18 @@ A file cannot add an operator, and only
 | `sum(array)`                                               | `sum` removes every [dimension](dimensions.md) of `array`. The result is a scalar                                                                              |
 | `sum(array, over=dim)`                                     | `sum` removes `dim`                                                                                                                                           |
 | `sum(array, over=[a, …])`                                  | `sum` removes each dimension in the list                                                                                                                      |
-| `sum(array, over=dim, by=relation[c])`                     | `sum` removes `dim`, and groups the result by the column `c` of the [relation](relations.md). The call joins on the other key columns, so `array` and the result are indexed over them |
-| `sum(array, over=[dim, …], by=relation[c, …])`             | The call does the same with several dimensions and several columns of one relation, joins on them together, and groups by their product                            |
-| `at(array, by=relation[c])`                                | The result is `array` read at the value of the relation's column `c`, once per key of the relation. The result gains the key                                                |
+| `sum(array, over=dim, by=dimension[c])`                     | `sum` removes `dim`, and groups the result by the column `c` of the [table](mappings.md#the-table-of-a-dimension) of `dimension`. The call joins on the other key columns, so `array` and the result are indexed over them |
+| `sum(array, over=[dim, …], by=dimension[c, …])`             | The call does the same with several dimensions and several columns of one table, joins on them together, and groups by their product                            |
+| `at(array, by=dimension[c])`                                | The result is `array` read at the label in column `c` of the table of `dimension`, once per label of `dimension`. The result gains `dimension`                                                |
 | `shift(array, along=dim, offset=n)`                        | The result is the value `n` positions earlier along `dim`, and the vacated edge is [absent](absence.md)                                                                         |
 | `shift(array, along=dim, offset=n, edge='wrap')`           | The result is the value `n` positions earlier, counted cyclically, so nothing is vacated                                                                                    |
 | `shift(array, along=dim, offset=n, edge=v)`                | The result is the value `n` positions earlier, with the number `v` at the vacated edge                                                                                      |
 | `shift(array, along=dim, offset=p, edge=…)`                | The result is the value `p` positions earlier, with `p` an integer parameter read per entity                                                                                |
-| `shift(array, along=dim, offset=n, within=relation[c])`    | The result is the value `n` positions earlier inside each group that the relation's column `c` makes. Neighbours, edges and a wrap all belong to that group                 |
+| `shift(array, along=dim, offset=n, within=dimension[c])`    | The result is the value `n` positions earlier inside each group that column `c` of the table of `dimension` makes. Neighbours, edges and a wrap all belong to that group                 |
 | `sum_back(array, along=dim, window=n)`                     | The result is the sum of the last `n` positions along `dim`, ending at the position being written                                                                           |
 | `sum_back(array, along=dim, window=p)`                     | The result is the sum of the last `p` positions, with `p` an integer parameter read per entity                                                                              |
 | `sum_back(array, along=dim, window=p, edge='wrap')`        | Instead of stopping short at its start, the window reaches around the dimension                                                                               |
-| `sum_back(array, along=dim, window=n, within=relation[c])` | The window stays inside each group that the relation's column `c` makes                                                                                       |
+| `sum_back(array, along=dim, window=n, within=dimension[c])` | The window stays inside each group that column `c` of the table of `dimension` makes                                                                                       |
 
 `array` is any expression with the right dimensions, such as a parameter or a
 variable. [Every operator as math](#every-operator-as-math) lists the typeset
@@ -53,9 +53,9 @@ each dimension once. `sum(x, over=[a, b])` is the same as
 `sum(sum(x, over=a), over=b)`, and the [typesetter](../typeset.md) prints it as
 one sum over both sets.
 
-With `by=`, the sum adds up
-each group that a column of a [relation](relations.md) makes, and the result is
-indexed over that column. The balance at each bus (a nodal balance) is one
+With `by=`, the sum adds up each group that a column of the
+[table of a dimension](mappings.md#the-table-of-a-dimension) makes, such as a
+[mapping](mappings.md), and the result is indexed over that column. The balance at each bus (a nodal balance) is one
 `sum(by=)` per kind of component:
 
 ```yaml
@@ -63,10 +63,12 @@ dimensions:
   bus: { dtype: str }
   generator: { dtype: str }
   line: { dtype: str }
-relations:
-  gen_bus: { key: generator, values: bus }
-  line_from: { key: line, values: bus }
-  line_to: { key: line, values: bus }
+mappings:
+  generator:
+    bus: { dim: bus }
+  line:
+    bus0: { dim: bus }
+    bus1: { dim: bus }
 parameters:
   load: { dims: [bus] }
   cost: { dims: [generator] }
@@ -77,23 +79,23 @@ constraints:
   nodal_balance:
     dims: [bus]
     expression: >-
-      sum(p, over=generator, by=gen_bus[bus])
-      + sum(f, over=line, by=line_to[bus])
-      - sum(f, over=line, by=line_from[bus])
+      sum(p, over=generator, by=generator[bus])
+      + sum(f, over=line, by=line[bus1])
+      - sum(f, over=line, by=line[bus0])
       == load
 objective: { sense: minimize, expression: "sum(p * cost, over=generator)" }
 ```
 
 ```math
-\sum_{g \in \mathcal{G} \,:\, \mathrm{gen\_bus}(g) = b} p_{g} + \sum_{l \in \mathcal{L} \,:\, \mathrm{line\_to}(l) = b} f_{l} - \left( \sum_{l \in \mathcal{L} \,:\, \mathrm{line\_from}(l) = b} f_{l} \right) = \mathrm{load}_{b} \qquad \forall\, b \in \mathcal{B}
+\sum_{g \in \mathcal{G} \,:\, \mathrm{bus}(g) = b} p_{g} + \sum_{l \in \mathcal{L} \,:\, \mathrm{bus1}(l) = b} f_{l} - \left( \sum_{l \in \mathcal{L} \,:\, \mathrm{bus0}(l) = b} f_{l} \right) = \mathrm{load}_{b} \qquad \forall\, b \in \mathcal{B}
 ```
 
 <figure class="diagram">
 --8<-- "docs/static/operators-sum.svg"
 </figure>
 
-With the data in the figure, the sum through `gen_bus` adds `p` of `wind` and
-`gas` at bus `north`. The line `l1` leaves `north` and enters `south`. Each sum
+With the data in the figure, the sum by `generator[bus]` adds `p` of `wind`
+and `gas` at bus `north`. The line `l1` leaves `north` and enters `south`. Each sum
 removes `generator` or `line` and adds `bus`, so the constraint is indexed over
 `bus` alone.
 
@@ -110,24 +112,25 @@ sum.
 
 !!! info "See also"
 
-    - [How a relation is used](relations.md#how-a-relation-is-used), for
-      the dimensions that a call through a relation joins on, and those its result
+    - [How a table is used](mappings.md#how-a-table-is-used), for the
+      dimensions that a call through a table joins on, and those its result
       has.
 
 ## `at`
 
-`at` takes, for each key label of a relation, the value of an expression at
-the label that the relation maps it to. `at` adds nothing up (a
-[lookup](relations.md#lookups)), and takes one row for each key label. Here
-`at` takes,
-for every line, the build decision of its bus:
+`at` takes, for each label of a dimension, the value of an expression at the
+label that a column of its [table](mappings.md#the-table-of-a-dimension)
+gives it. `at` adds nothing up (a [lookup](mappings.md#lookups)), and takes
+one row for each label. Here `at` takes, for every line, the build decision of
+its bus:
 
 ```yaml
 dimensions:
   bus: { dtype: str }
   line: { dtype: str }
-relations:
-  line_bus: { key: line, values: bus }
+mappings:
+  line:
+    bus: { dim: bus }
 parameters:
   cap: { dims: [line] }
 variables:
@@ -136,20 +139,20 @@ variables:
 constraints:
   flow_needs_build:
     dims: [line]
-    expression: f <= cap * at(build, by=line_bus[bus])
+    expression: f <= cap * at(build, by=line[bus])
 objective: { sense: minimize, expression: "sum(build, over=bus)" }
 ```
 
 ```math
-f_{l} \le \mathrm{cap}_{l} \cdot \mathit{build}_{\mathrm{line\_bus}(l)} \qquad \forall\, l \in \mathcal{L}
+f_{l} \le \mathrm{cap}_{l} \cdot \mathit{build}_{\mathrm{bus}(l)} \qquad \forall\, l \in \mathcal{L}
 ```
 
 <figure class="diagram">
 --8<-- "docs/static/operators-at.svg"
 </figure>
 
-`at` removes the column in `by=`, `bus`, and adds the key, `line`, so `build`
-is read once per line.
+`at` removes the dimension of the column in `by=`, `bus`, and adds the
+subject, `line`, so `build` is read once per line.
 
 ### `at` by the members of a dimension
 
@@ -203,7 +206,7 @@ lists an [alias](dimensions.md#alias) beside it, as
 `at(moved, by=trade[from_region, region])` is over `from_region` and `region`.
 
 On an expression over the members, the same call is a lookup like any other.
-It [takes the value at the members of each tuple](dimensions.md#the-relation-of-the-dimension),
+It [takes the value at the members of each tuple](dimensions.md#the-table-of-the-dimension),
 and the result is over the dimension.
 
 ## `shift`
@@ -282,7 +285,7 @@ zero, or no row.
 
 ### `within=`
 
-`within=` takes a [partition](relations.md#partitions), such as one into
+`within=` takes a [partition](mappings.md#partitions), such as one into
 seasons, and the neighbour of a coordinate is then the one before it in its own
 group:
 
@@ -290,8 +293,9 @@ group:
 dimensions:
   snapshot: { dtype: int, ordered: true }
   season: { dtype: str }
-relations:
-  season_of: { key: snapshot, values: season }
+mappings:
+  snapshot:
+    season: { dim: season }
 parameters:
   inflow: { dims: [snapshot] }
 variables:
@@ -299,12 +303,12 @@ variables:
 constraints:
   season_balance:
     dims: [snapshot]
-    expression: soc == shift(soc, along=snapshot, offset=1, edge='wrap', within=season_of[season]) + inflow
+    expression: soc == shift(soc, along=snapshot, offset=1, edge='wrap', within=snapshot[season]) + inflow
 objective: { sense: minimize, expression: sum(soc) }
 ```
 
 ```math
-\mathit{soc}_{t} = \mathit{soc}_{t \ominus^{\mathrm{season\_of}(t)} 1} + \mathrm{inflow}_{t} \qquad \forall\, t \in \mathcal{T}
+\mathit{soc}_{t} = \mathit{soc}_{t \ominus^{\mathrm{season}(t)} 1} + \mathrm{inflow}_{t} \qquad \forall\, t \in \mathcal{T}
 ```
 
 <figure class="diagram">
@@ -369,14 +373,15 @@ Constraint 'arrives_after_its_lead': shift(offset=lead) steps along 'month', and
 `lead` then varies along `month`, the dimension that the shift moves along.
 
 mathspec reads the offset over the dimensions of the shifted expression, and
-over the dimension that a [`within=`](#within) column groups into. At load, mathspec refuses an offset over any other dimension. With a dimension `period`, a relation
-`period_of: { key: month, values: period }`, and `lead` declared over
-`[period]`, the spec loads under `within=period_of[period]`, with one offset
+over the dimension that a [`within=`](#within) column groups into. At load,
+mathspec refuses an offset over any other dimension. With a dimension
+`period`, a mapping `month: { period: { dim: period } }`, and `lead` declared
+over `[period]`, the spec loads under `within=month[period]`, with one offset
 per period. Without the `within=` on the shift, mathspec refuses the file and
 prints:
 
 ```text
-Constraint 'arrives_after_its_lead': shift(offset=lead): 'lead' varies over ['period'], which the expression does not carry (dims ['month', 'technology']). Declare 'lead' over dims the expression carries, or group by a relation into one of ['period'].
+Constraint 'arrives_after_its_lead': shift(offset=lead): 'lead' varies over ['period'], which the expression does not carry (dims ['month', 'technology']). Declare 'lead' over dims the expression carries, or group by a mapping into one of ['period'].
 ```
 
 `period` is neither a dimension of `order` nor a group of a `within=`.
@@ -446,7 +451,7 @@ Constraint 'stays_up_its_own_time': sum_back(edge=...) takes 'wrap' or nothing. 
 mathspec suggests the rewrite: the constant, written in the expression.
 
 As for [`shift`](#within), `within=` takes a
-[partition](relations.md#partitions), and the window then stays inside each
+[partition](mappings.md#partitions), and the window then stays inside each
 group.
 
 ## Every operator as math
@@ -482,7 +487,7 @@ The typesetter prints each form from the smallest spec that uses it.
 
     - [Absence and where](absence.md) for what each operator does with an absent
       input.
-    - [Relations](relations.md#how-a-relation-is-used) for the relation that `by=`
+    - [Mappings](mappings.md#how-a-table-is-used) for the table that `by=`
       and `within=` take.
     - [Macros](named.md#macros) for a composition of operators under one name.
     - [One construct per spec](../../examples/operators.md) for the smallest spec

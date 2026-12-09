@@ -338,14 +338,14 @@ compared with a literal, or a boolean parameter. A `cases:` with one case
 may compare expressions, because its `otherwise:` claims only what the
 case leaves.
 
-A `when:` may read a condition through a relation with
+A `when:` may read a condition through a [mapping](mappings.md) with
 [`at`](expressions.md#at-in-a-condition). Two reads that name the same
-relation and columns reach one row, so mathspec compares the conditions they
-read. With `tech_of: { key: unit, values: tech }`, the cases
-`at(kind == 'a', by=tech_of[tech])` and `at(kind == 'b', by=tech_of[tech])`
-claim no unit together. Reads through two relations reach two rows, so
-`at(kind == 'b', by=backup_of[tech])` in place of the second overlaps the
-first.
+mapping reach one row, so mathspec compares the conditions they read. With
+the mapping `unit: { tech: { dim: tech } }`, the cases
+`at(kind == 'a', by=unit[tech])` and `at(kind == 'b', by=unit[tech])` claim
+no unit together. Reads through two mappings reach two rows, so with a second
+mapping `backup` into `tech`, `at(kind == 'b', by=unit[backup])` in place of
+the second overlaps the first.
 
 A read [by the members of a dimension](operators.md#at-by-the-members-of-a-dimension)
 reaches one row too. With `connection: { over: [unit, port] }` and a boolean
@@ -394,14 +394,15 @@ dimensions:
   snapshot: { dtype: int }
   bus: { dtype: str }
   generator: { dtype: str }
-relations:
-  gen_bus: { key: generator, values: bus }
+mappings:
+  generator:
+    bus: { dim: bus }
 variables:
   gen_p: { dims: [snapshot, generator], bounds: { lower: 0 } }
 expressions:
   generation:
     description: what the fleet puts into a bus
-    expression: sum(gen_p, over=generator, by=gen_bus[bus])
+    expression: sum(gen_p, over=generator, by=generator[bus])
     adds_to: injection
 ```
 
