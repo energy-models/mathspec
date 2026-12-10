@@ -762,7 +762,8 @@ def _values_fit(
     coordinate: ``bp_power`` is per flow where the entry's frame is per
     converter, and comparing it against the frame would refuse it.
     """
-    if stray := [d for d in spec.parameters[link.values].dims if d != entry.along and d not in own]:
+    dims = {**spec.parameters, **spec.given.parameters}[link.values].dims
+    if stray := [d for d in dims if d != entry.along and d not in own]:
         rewrite = (
             f"Drop {stray} from '{link.values}', or add {stray} to dims:."
             if link.by is None
@@ -1036,7 +1037,7 @@ def refused_under_where(program: Program, spec: Spec) -> Iterator[str]:
         if not curve.ragged:
             continue
         for name in dict.fromkeys(link.values for link in curve.links):
-            if 'refused' not in spec.parameters[name].readings:
+            if name not in spec.parameters or 'refused' not in spec.parameters[name].readings:
                 continue
             missing = spec.parameters[name].missing
             curve_text = (

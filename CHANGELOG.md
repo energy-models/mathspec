@@ -12,6 +12,7 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 
 ## Upcoming version
 
+- fix(language): a curve reads given breakpoint tables
 - feat(api): a tool imports is_name from mathspec.spec ([#1086](https://github.com/energy-models/mathspec/pull/1086))
 - feat(api): a tool reads the symbols typeset prints ([#1087](https://github.com/energy-models/mathspec/pull/1087))
 - feat(language): a missing row reads per relation label ([#1008](https://github.com/energy-models/mathspec/pull/1008))

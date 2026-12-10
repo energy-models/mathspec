@@ -601,16 +601,17 @@ def _piecewise_references(spec: Spec) -> Iterator[str]:
 def _piecewise_link_shape(spec: Spec, name: str, pw: PiecewiseSpec, key: str, link: PiecewiseLinkSpec) -> Iterator[str]:
     """One link's values parameter exists as the link needs it."""
     context = f"piecewise '{name}' link '{key}'"
-    if link.values not in spec.parameters:
+    parameters = {**spec.parameters, **spec.given.parameters}
+    if link.values not in parameters:
         yield f"{context}: values references undeclared parameter '{link.values}'. Declare it under 'parameters:'."
-    elif (dtype := spec.parameters[link.values].dtype) not in NUMERIC_DTYPES:
+    elif (dtype := parameters[link.values].dtype) not in NUMERIC_DTYPES:
         yield (
             f"{context}: values parameter '{link.values}' is declared dtype: {dtype}, and a breakpoint is a "
             f'number. Declare it dtype: float or int.'
         )
-    elif pw.along not in spec.parameters[link.values].dims:
+    elif pw.along not in parameters[link.values].dims:
         yield (
-            f"{context}: values parameter '{link.values}' is over {list(spec.parameters[link.values].dims)}, without "
+            f"{context}: values parameter '{link.values}' is over {list(parameters[link.values].dims)}, without "
             f"'{pw.along}'. Add '{pw.along}' to its dims:."
         )
 

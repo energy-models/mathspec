@@ -214,6 +214,10 @@ expansion writes the link `power` of `chp` as the row `chp_power`.
 | _values_       | A parameter over the `along` dimension. Its other dimensions are dimensions of the row of the link.                                                     |
 | _sign_         | `<=`, `>=` or `==`. Without a sign, the link is `==` ([signs](#signs)).                                                                                 |
 
+The values parameter is declared in the file, or read under
+[`given:`](parameters-variables-constraints.md#given) where another file
+declares it.
+
 A link that [walks a relation](#a-link-that-walks-a-relation) is a mapping
 instead, with the keys `expression`, `values`, `by` and, where it has one,
 `sign`.

@@ -602,3 +602,59 @@ def test_the_composed_model_holds_a_definition_to_the_rules_of_where_it_is_read(
 def test_the_advice_names_a_given_expression():
     notes = {note.subject: note.text for note in advice(BALANCE) if note.kind == 'given'}
     assert 'injection' in notes and 'expression' in notes['injection']
+
+
+#: A curve whose breakpoint tables another file declares: this file reads them, and states the curve.
+CURVE = {
+    'dimensions': {'unit': {'dtype': 'str'}, 'bp': {'dtype': 'int', 'ordered': True}},
+    'given': {'parameters': {'x_bp': {'dims': ['unit', 'bp']}, 'y_bp': {'dims': ['unit', 'bp']}}},
+    'variables': {'x': {'dims': ['unit'], 'bounds': {'lower': 0}}, 'y': {'dims': ['unit']}},
+    'piecewise': {
+        'curve': {
+            'along': 'bp',
+            'dims': ['unit'],
+            'where': 'x_bp',
+            'method': 'incremental',
+            'links': {'x': ['x', 'x_bp'], 'y': ['y', 'y_bp']},
+        }
+    },
+    'objective': {'sense': 'minimize', 'expression': 'sum(y)'},
+}
+
+#: The fragment that declares the breakpoint tables, and what a missing row of each means.
+TABLES = {
+    'dimensions': CURVE['dimensions'],
+    'parameters': {
+        'x_bp': {'dims': ['unit', 'bp'], 'missing': 'absent'},
+        'y_bp': {'dims': ['unit', 'bp'], 'missing': 'absent'},
+    },
+}
+
+
+def test_a_curve_reads_its_breakpoints_from_a_given_parameter():
+    """A values parameter was looked up under `parameters:` alone, so a file that reads its breakpoint tables did not load."""
+    alone = to_spec(CURVE).expand('piecewise')
+    assert 'curve_x' in alone.constraints, 'the fragment expands on its own'
+    merged = merge([TABLES, CURVE]).expand('piecewise')
+    assert sorted(merged.constraints) == sorted(alone.constraints), 'and expands to the same rows once merged'
+
+
+def test_a_given_breakpoint_table_is_held_to_the_missing_rule_once_it_is_declared():
+    """What a missing row means is the declaring file's, so the ragged-curve rule waits for the merge."""
+    refused = {**TABLES, 'parameters': {**TABLES['parameters'], 'y_bp': {'dims': ['unit', 'bp']}}}
+    with pytest.raises(LanguageError, match="parameter 'y_bp' is refused where a row is missing"):
+        merge([refused, CURVE])
+
+
+@pytest.mark.parametrize(
+    ('entry', 'says'),
+    [
+        pytest.param({'dims': ['unit', 'bp'], 'dtype': 'str'}, 'a breakpoint is a number', id='a-text-table'),
+        pytest.param({'dims': ['unit']}, "without 'bp'", id='a-table-not-along-the-curve'),
+    ],
+)
+def test_a_given_breakpoint_table_is_held_to_the_shape_of_a_declared_one(entry, says):
+    given = {'parameters': {**CURVE['given']['parameters'], 'x_bp': entry}}
+    with pytest.raises(LanguageError) as raised:
+        to_spec({**CURVE, 'given': given})
+    assert says in str(raised.value)
