@@ -9,9 +9,11 @@ Units with ports is a specification of an optimisation model
 ([a spec](../reference/glossary.md#spec)) in which each unit attaches to buses
 through numbered ports. Each port number matches one of the `bus0`, `bus1`, …
 columns of an open-source power system modelling framework
-([PyPSA](https://pypsa.org)). The [relation](../reference/language/relations.md)
-`connection` lists the bus and the role of each port. Its key is the unit and
-the port, not the bus, so two ports of one unit may attach to the same bus.
+([PyPSA](https://pypsa.org)). The dimension
+`connection` lists the ports of each unit, and its
+[mappings](../reference/language/mappings.md) give each port a bus and a role.
+Its members are the unit and the port, not the bus, so two ports of one unit
+may attach to the same bus.
 
 `efficiency` is declared over every unit, port and snapshot. Its
 [`where:`](../reference/language/parameters-variables-constraints.md#where)
@@ -31,13 +33,15 @@ dimensions:
   unit: { description: "converters, such as an electrolyser or a heat pump" }
   port: { dtype: int, description: "an attachment of a unit, numbered as PyPSA's bus0, bus1, ..." }
   role: { description: input or output }
-
-relations:
   connection:
     description: the bus each port of a unit attaches to, and whether the port draws or delivers
-    key: [unit, port]
-    values: [bus, role]
+    over: [unit, port]
     missing: absent
+
+mappings:
+  connection:
+    bus: { dim: bus }
+    role: { dim: role }
 
 parameters:
   capacity: { dims: [unit], description: the most a unit can draw at its input }
@@ -83,11 +87,12 @@ Units that draw power from one bus and deliver it to others, through numbered po
 
 | Symbol | Meaning |
 |---|---|
-| $`\mathcal{B}`$ | index $`b`$ — `bus` with $`\mathrm{connection}: \mathcal{P} \times \mathcal{U} \to \mathcal{B} \times \mathcal{R}`$, `connection` is `absent` where the data has no row — nodes of the network |
-| $`\mathcal{P}`$ | index $`p`$ — `port` with $`\mathrm{connection}: \mathcal{P} \times \mathcal{U} \to \mathcal{B} \times \mathcal{R}`$, `connection` is `absent` where the data has no row — an attachment of a unit, numbered as PyPSA's bus0, bus1, ... |
-| $`\mathcal{R}`$ | index $`r`$ — `role` with $`\mathrm{connection}: \mathcal{P} \times \mathcal{U} \to \mathcal{B} \times \mathcal{R}`$, `connection` is `absent` where the data has no row — input or output |
+| $`\mathcal{B}`$ | index $`b`$ — `bus` with $`\mathrm{bus}: \mathcal{C} \to \mathcal{B}`$ — nodes of the network |
+| $`\mathcal{C}`$ | index $`c`$ — `connection`, $`\mathcal{C} \subseteq \mathcal{P} \times \mathcal{U}`$ with $`\mathrm{bus}: \mathcal{C} \to \mathcal{B},\ \mathrm{role}: \mathcal{C} \to \mathcal{R}`$ — the bus each port of a unit attaches to, and whether the port draws or delivers |
+| $`\mathcal{P}`$ | index $`p`$ — `port` — an attachment of a unit, numbered as PyPSA's bus0, bus1, ... |
+| $`\mathcal{R}`$ | index $`r`$ — `role` with $`\mathrm{role}: \mathcal{C} \to \mathcal{R}`$ — input or output |
 | $`\mathcal{T}`$ | index $`t`$ — `snapshot` — dispatch periods |
-| $`\mathcal{U}`$ | index $`u`$ — `unit` with $`\mathrm{connection}: \mathcal{P} \times \mathcal{U} \to \mathcal{B} \times \mathcal{R}`$, `connection` is `absent` where the data has no row — converters, such as an electrolyser or a heat pump |
+| $`\mathcal{U}`$ | index $`u`$ — `unit` — converters, such as an electrolyser or a heat pump |
 
 #### Parameters
 
@@ -95,7 +100,7 @@ Units that draw power from one bus and deliver it to others, through numbered po
 |---|---|
 | $`\mathrm{capacity}`$ | `capacity` over $`\mathcal{U}`$ — the most a unit can draw at its input |
 | $`\mathrm{cost}`$ | `cost` over $`\mathcal{B}`$ — price of power bought at a bus |
-| $`\mathrm{efficiency}`$ | `efficiency` over $`\mathcal{P} \times \mathcal{T} \times \mathcal{U}`$, only where $`\mathrm{connection.role}(p,\ u) = \text{'}\mathrm{output}\text{'}`$, $`1`$ where the data has no row — share of the drawn power that an output port delivers |
+| $`\mathrm{efficiency}`$ | `efficiency` over $`\mathcal{P} \times \mathcal{T} \times \mathcal{U}`$, only where $`\mathrm{role}(p,\ u) = \text{'}\mathrm{output}\text{'}`$, $`1`$ where the data has no row — share of the drawn power that an output port delivers |
 | $`\mathrm{load}`$ | `load` over $`\mathcal{B} \times \mathcal{T}`$ — demand to be met |
 
 #### Variables
@@ -130,7 +135,7 @@ Units that draw power from one bus and deliver it to others, through numbered po
 **`injection`**
 
 ```math
-\mathit{injection}_{p,t,u} = \begin{cases} -\mathit{flow}_{t,u} & \text{if } \mathrm{connection.role}(p,\ u) = \text{'}\mathrm{input}\text{'} \\ \mathrm{efficiency}_{p,t,u} \cdot \mathit{flow}_{t,u} & \text{otherwise} \end{cases} \qquad \forall\, p \in \mathcal{P},\ t \in \mathcal{T},\ u \in \mathcal{U}
+\mathit{injection}_{p,t,u} = \begin{cases} -\mathit{flow}_{t,u} & \text{if } \mathrm{role}(p,\ u) = \text{'}\mathrm{input}\text{'} \\ \mathrm{efficiency}_{p,t,u} \cdot \mathit{flow}_{t,u} & \text{otherwise} \end{cases} \qquad \forall\, p \in \mathcal{P},\ t \in \mathcal{T},\ u \in \mathcal{U}
 ```
 
 #### Objective
@@ -144,6 +149,6 @@ Units that draw power from one bus and deliver it to others, through numbered po
 **`balance`**
 
 ```math
-\mathit{supply}_{b,t} + \sum_{p \in \mathcal{P},\ u \in \mathcal{U} \,:\, \mathrm{connection.bus}(p,\ u) = b} \mathit{injection}_{p,t,u} = \mathrm{load}_{b,t} \qquad \forall\, b \in \mathcal{B},\ t \in \mathcal{T}
+\mathit{supply}_{b,t} + \sum_{p \in \mathcal{P},\ u \in \mathcal{U} \,:\, \mathrm{bus}(p,\ u) = b} \mathit{injection}_{p,t,u} = \mathrm{load}_{b,t} \qquad \forall\, b \in \mathcal{B},\ t \in \mathcal{T}
 ```
 <!-- gallery:end -->

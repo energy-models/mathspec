@@ -13,16 +13,17 @@ which TIMES writes with a second name for each set, `ALIAS(REG,R)` in
 
 The spec does the same with an [alias](../../reference/language/dimensions.md#alias):
 `from_region` has the labels of `region`, and `from_commodity` those of
-`commodity`. The relation `top_ire` lists the processes that carry each link,
-as TIMES' `TOP_IRE` does, and `ire_flo`, `trade_cost` and `export` exist only
-at its rows. A row of `ire_flo` outside `top_ire` is dropped, not refused.
+`commodity`. The dimension `top_ire` lists the processes that carry each
+link, as TIMES' `TOP_IRE` does. `ire_flo`, `trade_cost` and `export` are over
+its [members](../../reference/language/dimensions.md#an-entry-over-the-members),
+and exist only at its tuples. A row of `ire_flo` outside `top_ire` is dropped, not refused.
 The data of `ire_flo` has the five columns that the TIMES data already has,
 and no label is invented.
 
 `balance` adds the imports of each region and commodity over the far end of
 each link. It reads the exports at the near end: it sums them to each
 `from_region` and `from_commodity`, and reads those back onto `region` and
-`commodity` through the relation each alias implies.
+`commodity` through the [table of each alias](../../reference/language/dimensions.md#the-table-of-the-alias).
 
 The vintage and the timeslice of `IRE_FLO` are left out.
 
@@ -39,11 +40,9 @@ dimensions:
   process: { description: a technology that carries trade }
   from_region: { alias: region, description: the region an export leaves }
   from_commodity: { alias: commodity, description: the commodity an export leaves as }
-
-relations:
   top_ire:
     description: the processes that carry each link from a region and commodity to another (TOP_IRE)
-    key: [from_region, from_commodity, region, commodity, process]
+    over: [from_region, from_commodity, region, commodity, process]
     missing: absent
 
 parameters:
@@ -88,26 +87,27 @@ Trade between regions from TIMES: IRE\_FLO, the efficiency of a flow from one re
 
 | Symbol | Meaning |
 |---|---|
-| $`\mathcal{C}`$ | index $`c`$ — `commodity` with $`\mathrm{top\_ire} \subseteq \mathcal{C} \times \mathcal{C} \times \mathcal{R} \times \mathcal{P} \times \mathcal{R}`$, `top_ire` is `absent` where the data has no row — an energy carrier or a material |
-| $`\mathcal{C}`$ | index $`c'`$ — `from_commodity`, an alias of `commodity` with $`\mathrm{top\_ire} \subseteq \mathcal{C} \times \mathcal{C} \times \mathcal{R} \times \mathcal{P} \times \mathcal{R}`$, `top_ire` is `absent` where the data has no row — the commodity an export leaves as |
-| $`\mathcal{R}`$ | index $`r'`$ — `from_region`, an alias of `region` with $`\mathrm{top\_ire} \subseteq \mathcal{C} \times \mathcal{C} \times \mathcal{R} \times \mathcal{P} \times \mathcal{R}`$, `top_ire` is `absent` where the data has no row — the region an export leaves |
-| $`\mathcal{P}`$ | index $`p`$ — `process` with $`\mathrm{top\_ire} \subseteq \mathcal{C} \times \mathcal{C} \times \mathcal{R} \times \mathcal{P} \times \mathcal{R}`$, `top_ire` is `absent` where the data has no row — a technology that carries trade |
-| $`\mathcal{R}`$ | index $`r`$ — `region` with $`\mathrm{top\_ire} \subseteq \mathcal{C} \times \mathcal{C} \times \mathcal{R} \times \mathcal{P} \times \mathcal{R}`$, `top_ire` is `absent` where the data has no row — a region of the model |
+| $`\mathcal{C}`$ | index $`c`$ — `commodity` — an energy carrier or a material |
+| $`\mathcal{C}`$ | index $`c'`$ — `from_commodity`, an alias of `commodity` — the commodity an export leaves as |
+| $`\mathcal{R}`$ | index $`r'`$ — `from_region`, an alias of `region` — the region an export leaves |
+| $`\mathcal{P}`$ | index $`p`$ — `process` — a technology that carries trade |
+| $`\mathcal{R}`$ | index $`r`$ — `region` — a region of the model |
+| $`\mathcal{T}`$ | index $`t`$ — `top_ire`, $`\mathcal{T} \subseteq \mathcal{C} \times \mathcal{C} \times \mathcal{R} \times \mathcal{P} \times \mathcal{R}`$ — the processes that carry each link from a region and commodity to another (TOP\_IRE) |
 
 #### Parameters
 
 | Symbol | Meaning |
 |---|---|
 | $`\mathrm{demand}`$ | `demand` over $`\mathcal{C} \times \mathcal{R}`$ — what a region needs of a commodity |
-| $`\mathrm{ire\_flo}`$ | `ire_flo` over $`\mathcal{C} \times \mathcal{C} \times \mathcal{R} \times \mathcal{P} \times \mathcal{R}`$, only where $`\left( c,\ c',\ r',\ p,\ r \right) \in \mathrm{top\_ire}`$ — the share of an export that arrives as an import (IRE\_FLO) |
+| $`\mathrm{ire\_flo}`$ | `ire_flo` over $`\mathcal{C} \times \mathcal{C} \times \mathcal{R} \times \mathcal{P} \times \mathcal{R}`$, only where $`\left( c,\ c',\ r',\ p,\ r \right) \in \mathcal{T}`$ — the share of an export that arrives as an import (IRE\_FLO) |
 | $`\mathrm{supply}^{\mathrm{cost}}`$ | `supply_cost` over $`\mathcal{C} \times \mathcal{R}`$ — the cost of a unit produced in a region |
-| $`\mathrm{trade\_cost}`$ | `trade_cost` over $`\mathcal{C} \times \mathcal{C} \times \mathcal{R} \times \mathcal{P} \times \mathcal{R}`$, only where $`\left( c,\ c',\ r',\ p,\ r \right) \in \mathrm{top\_ire}`$ — the cost of a unit exported along a link |
+| $`\mathrm{trade\_cost}`$ | `trade_cost` over $`\mathcal{C} \times \mathcal{C} \times \mathcal{R} \times \mathcal{P} \times \mathcal{R}`$, only where $`\left( c,\ c',\ r',\ p,\ r \right) \in \mathcal{T}`$ — the cost of a unit exported along a link |
 
 #### Variables
 
 | Symbol | Meaning |
 |---|---|
-| $`\mathit{export}`$ | `export` over $`\mathcal{C} \times \mathcal{C} \times \mathcal{R} \times \mathcal{P} \times \mathcal{R}`$ — what leaves along a link through a process (VAR\_IRE) |
+| $`\mathit{export}`$ | `export` over $`\mathcal{T}`$ — what leaves along a link through a process (VAR\_IRE) |
 | $`\mathit{supply}`$ | `supply` over $`\mathcal{C} \times \mathcal{R}`$ — what a region produces of a commodity |
 
 #### Variable domains
@@ -115,7 +115,7 @@ Trade between regions from TIMES: IRE\_FLO, the efficiency of a flow from one re
 **`export`**
 
 ```math
-\mathit{export}_{c,c',r',p,r} \ge 0 \qquad \forall\, c \in \mathcal{C},\ c' \in \mathcal{C},\ r' \in \mathcal{R},\ p \in \mathcal{P},\ r \in \mathcal{R} \,:\, \left( c,\ c',\ r',\ p,\ r \right) \in \mathrm{top\_ire}
+\mathit{export}_{c,c',r',p,r} \ge 0 \qquad \forall\, \left( c,\ c',\ r',\ p,\ r \right) \in \mathcal{T}
 ```
 
 **`supply`**

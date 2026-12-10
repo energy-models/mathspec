@@ -39,9 +39,9 @@ from mathspec.program import (
     ParameterComparison,
     ParameterDefined,
     ParameterReference,
-    RelationComparison,
-    RelationDefined,
-    RelationPairComparison,
+    TableComparison,
+    TableDefined,
+    TablePairComparison,
     TranslatedCondition,
     TypedCondition,
     VariableDefined,
@@ -168,15 +168,15 @@ class Subject:
     ``kind`` separates the namespaces that could otherwise collide: a
     dimension's coordinates and its *rank* are two subjects over one name, and
     a rank is further split by the ``within=`` columns it is counted within.
-    A comparison on a relation is split by the column it reads, because two
-    columns of one row hold two values. The relation's own subject, with no
+    A comparison on a table is split by the column it reads, because two
+    columns of one row hold two values. The table's own subject, with no
     column, is whether it has a row, and every comparison on it reads that too.
     A comparison of two columns is split by both columns, in one order
     whichever side each was written on. ``through`` is the rows an ``at`` read
     through to reach the label the subject is read at, outermost first.
     """
 
-    kind: Literal['param', 'expression', 'dim', 'rank', 'relation', 'relation_pair', 'variable']
+    kind: Literal['param', 'expression', 'dim', 'rank', 'table', 'table_pair', 'variable']
     name: str
     qualifier: str | None = None
     group: tuple[str, ...] = ()
@@ -189,34 +189,41 @@ class Subject:
         if self.kind == 'rank':
             within = f' within {self.qualifier}' if self.qualifier else ''
             return f'the position of {self.name}{within}'
-        if self.kind == 'relation_pair':
+        if self.kind == 'table_pair':
             column, other_column = self.group
             return f'{self.name}[{column}] vs {self.qualifier}[{other_column}]'
-        if self.kind == 'relation' and self.qualifier:
+        if self.kind == 'table' and self.qualifier:
             return f'{self.name}[{self.qualifier}]'
         return self.name
 
 
 @dataclass(frozen=True)
 class Lookup:
-    """One ``at(<condition>, by=relation[columns])``, kept to what decides the label it reaches.
+    """One ``at(<condition>, by=dimension[columns])``, kept to what decides the label it reaches.
 
-    ``at`` names value columns and groups by the whole key, so a coordinate
+    ``at`` names non-key columns and groups by the whole key, so a coordinate
     reads one row. A spread groups by every member instead, and a tuple of
     member labels is at most one row too, which is absent where the
-    dimension does not list the tuple. Two reads that name the same relation
+    dimension does not list the tuple. Two reads that name the same table
     and columns read that row, and so reach the same label.
     """
 
-    relation: str
+    table: str
     roles: tuple[str, ...]
+    label: str | None = None
 
     @classmethod
     def of(cls, join: JoinColumns) -> Lookup:
-        return cls(join.name, join.grouped if join.spreads else join.dropped)
+        if join.spreads:
+            return cls(join.name, join.grouped)
+        return cls(join.name, join.dropped, join.dropped[0] if len(join.dropped) == 1 else None)
+
+    def reached(self, through: tuple[Lookup, ...]) -> Subject:
+        """What the read is false without: the label of the one mapping it names, or else the row."""
+        return Subject('table', self.table, self.label, through=through)
 
     def __str__(self) -> str:
-        return f'{self.relation}[{", ".join(self.roles)}]'
+        return f'{self.table}[{", ".join(self.roles)}]'
 
 
 @dataclass(frozen=True)
@@ -225,7 +232,7 @@ class _Grid:
 
     ``subjects`` is keyed by ``id(node)``: the condition nodes are ``@dataclass``
     with ``eq=True`` and so unhashable. One node can sit under a read through a
-    relation and outside it, so the key carries the rows read to reach it. The
+    table and outside it, so the key carries the rows read to reach it. The
     memo is valid while the masks are alive.
     """
 
@@ -239,8 +246,10 @@ class _Grid:
         subjects: dict[tuple[tuple[Lookup, ...], int], Subject] = {}
         for mask in masks:
             for node, through in _every_atom(mask.atoms, ()):
-                for relation in _rows_read(node):
-                    values.setdefault(Subject('relation', relation, through=through), set())
+                for table in _rows_read(node):
+                    values.setdefault(Subject('table', table, through=through), set())
+                for label in _labels_read(node):
+                    values.setdefault(replace(label, through=through), set())
                 subject = replace(_subject_of(node), through=through)
                 subjects[through, id(node)] = subject
                 _observe(node, subject, values.setdefault(subject, set()))
@@ -259,10 +268,28 @@ class _Grid:
             yield dict(zip(self.domains, combination, strict=True))
 
     def witness(self, cell: dict[Subject, Cell]) -> str:
-        """*cell* in words. A column names a value only where its row exists, and a value says the row exists."""
-        shown = [subject for subject in cell if all(_has_row(row, cell) for row in _rows_holding(subject))]
+        """*cell* in words. A column names a value only where its row and its labels exist, and a value says the row exists.
+
+        A comparison of two columns that is shown says both have a label, so a
+        column no literal names is not listed beside it.
+        """
+        shown = [
+            subject
+            for subject in cell
+            if all(_has_row(row, cell) for row in _rows_holding(subject))
+            and all(cell.get(label) is not Special.NULL for label in _pair_labels(subject))
+        ]
         read = {row for subject in shown for row in _rows_holding(subject)}
-        return ', '.join(_clause(subject, cell[subject]) for subject in shown if subject not in read)
+        paired = {label for subject in shown for label in _pair_labels(subject)}
+        return ', '.join(
+            _clause(subject, cell[subject], named=not self._unnamed(subject))
+            for subject in shown
+            if subject not in read and not (subject in paired and self._unnamed(subject))
+        )
+
+    def _unnamed(self, subject: Subject) -> bool:
+        """Whether *subject* is a column no literal names, so its cells are only "a label" and "none"."""
+        return self.domains[subject] == [Special.OTHER, Special.NULL]
 
 
 _FLIPPED: Mapping[ComparisonOperator, ComparisonOperator] = {
@@ -329,22 +356,22 @@ def _observe(node: TypedCondition, subject: Subject, values: set[_Literal]) -> N
         raise Undecidable(msg)
     if isinstance(node, DimensionPosition):
         values.add(node.position)
-    elif isinstance(node, RelationPairComparison):
+    elif isinstance(node, TablePairComparison):
         if node.op not in ('==', '!='):
             msg = (
                 f'{subject} uses {node.op!r}, and this analysis does not decide an inequality between two '
-                'relation columns. Compare them with == or !=, or precompute the comparison as a boolean '
+                'columns. Compare them with == or !=, or precompute the comparison as a boolean '
                 'parameter and test that'
             )
             raise Undecidable(msg)
-    elif isinstance(node, ParameterComparison | DimensionComparison | RelationComparison):
+    elif isinstance(node, ParameterComparison | DimensionComparison | TableComparison):
         values.add(node.value)
 
 
 def _every_atom(
     atoms: Iterable[TypedCondition], through: tuple[Lookup, ...]
 ) -> Iterator[tuple[TypedCondition, tuple[Lookup, ...]]]:
-    """Every atom, and every atom a read through a relation holds, with the rows read to reach it."""
+    """Every atom, and every atom a read through a table holds, with the rows read to reach it."""
     for node in atoms:
         yield node, through
         if isinstance(node, JoinedCondition):
@@ -352,37 +379,60 @@ def _every_atom(
 
 
 def _rows_read(node: TypedCondition) -> tuple[str, ...]:
-    """The relations whose row *node* reads a column of, and so is false without."""
+    """The tables whose row *node* reads a column of, and so is false without.
+
+    A table keyed by its dimension has a row at every label, so only a read
+    of the view keyed by the members is one.
+    """
     match node:
-        case RelationComparison(name=name):
-            return (name,)
-        case RelationPairComparison(name=name, other=other):
-            return (name, other)
+        case TableComparison(name=name, dims=dims) | TableDefined(name=name, dims=dims, column=str()):
+            return () if name in dims else (name,)
+        case TablePairComparison(name=name, other=other, dims=dims):
+            return tuple(table for table in (name, other) if table not in dims)
         case _:
             return ()
+
+
+def _labels_read(node: TypedCondition) -> tuple[Subject, ...]:
+    """The columns whose label *node* compares, and so is false without, beyond the label of its own subject."""
+    if isinstance(node, TablePairComparison):
+        return (Subject('table', node.name, node.column), Subject('table', node.other, node.other_column))
+    return ()
+
+
+def _pair_labels(subject: Subject) -> tuple[Subject, ...]:
+    """The two labels a comparison of two columns compares, so a cell without either gives it no value."""
+    if subject.kind != 'table_pair' or subject.qualifier is None:
+        return ()
+    (column, other_column), other = subject.group, subject.qualifier
+    return (
+        Subject('table', subject.name, column, through=subject.through),
+        Subject('table', other, other_column, through=subject.through),
+    )
 
 
 def _rows_holding(subject: Subject) -> tuple[Subject, ...]:
     """The rows that hold *subject*'s value, so a cell without one of them gives it none.
 
     That is each row an ``at`` read through to reach it, and the row of each
-    relation column it is.
+    table column it is.
     """
     through = subject.through
-    rows = tuple(Subject('relation', lookup.relation, through=through[:depth]) for depth, lookup in enumerate(through))
-    if subject.kind == 'relation_pair' and subject.qualifier is not None:
+    rows = tuple(lookup.reached(through[:depth]) for depth, lookup in enumerate(through))
+    if subject.kind == 'table_pair' and subject.qualifier is not None:
         return (
             *rows,
-            Subject('relation', subject.name, through=through),
-            Subject('relation', subject.qualifier, through=through),
+            Subject('table', subject.name, through=through),
+            Subject('table', subject.qualifier, through=through),
         )
-    if subject.kind == 'relation' and subject.qualifier is not None:
-        return (*rows, Subject('relation', subject.name, through=through))
+    if subject.kind == 'table' and subject.qualifier is not None:
+        return (*rows, Subject('table', subject.name, through=through))
     return rows
 
 
 def _has_row(row: Subject, cell: dict[Subject, Cell]) -> bool:
-    return cell[row] is not Special.NULL
+    """Whether *row* is there in *cell*. A row no atom reads as missing is always there."""
+    return cell.get(row) is not Special.NULL
 
 
 def _subject_of(node: TypedCondition) -> Subject:
@@ -396,14 +446,14 @@ def _subject_of(node: TypedCondition) -> Subject:
         case DimensionPosition(name=name, partition=partition):
             if partition is None:
                 return Subject('rank', name)
-            return Subject('rank', name, partition.name, partition.grouped)
-        case RelationDefined(name=name):
-            return Subject('relation', name)
-        case RelationComparison(name=name, column=column):
-            return Subject('relation', name, column)
-        case RelationPairComparison(name=name, column=column, other=other, other_column=other_column):
+            return Subject('rank', name, f'{partition.name}[{", ".join(partition.grouped)}]', partition.grouped)
+        case TableDefined(name=name, column=column):
+            return Subject('table', name, column)
+        case TableComparison(name=name, column=column):
+            return Subject('table', name, column)
+        case TablePairComparison(name=name, column=column, other=other, other_column=other_column):
             (first, first_column), (second, second_column) = sorted([(name, column), (other, other_column)])
-            return Subject('relation_pair', first, second, (first_column, second_column))
+            return Subject('table_pair', first, second, (first_column, second_column))
         case ExpressionComparison():
             return Subject('expression', 'a comparison of expressions')
         case CountComparison():
@@ -411,7 +461,7 @@ def _subject_of(node: TypedCondition) -> Subject:
         case TranslatedCondition():
             return Subject('expression', 'a condition read at a neighbouring coordinate')
         case JoinedCondition(columns=columns):
-            return Subject('relation', columns.name)
+            return Lookup.of(columns).reached(())
         case _:
             assert_never(node)
 
@@ -426,11 +476,11 @@ def _cells_for(
     """
     if subject.kind == 'rank':
         return _rank_cells(subject, {int(v) for v in _numbers(values)})
-    if subject.kind in ('relation_pair', 'variable'):
+    if subject.kind in ('table_pair', 'variable'):
         return [True, False]
-    if subject.kind == 'relation' and subject.qualifier is None:
+    if subject.kind == 'table' and subject.qualifier is None:
         return [True, Special.NULL]
-    dtype = dtypes.get(subject.name)
+    dtype = None if subject.kind == 'table' else dtypes.get(subject.name)
     if dtype == 'bool':
         if values:
             msg = f'{subject} has dtype bool and is compared to a literal. Write the bare name, or `not {subject}`'
@@ -451,13 +501,16 @@ def _cells_for(
 def _absence_cells(subject: Subject, default: Default | None, literals: set[float], *, numeric: bool) -> list[Cell]:
     """The regions where *subject* has no ordinary value.
 
-    A dimension's coordinates have no null, and nor has a relation's column:
-    whether the relation has a row is a subject of its own. ``defined``
+    A dimension's coordinates have no null. A mapping may give a row no
+    label, so a column has one, beside the row itself, which is a subject of
+    its own. ``defined``
     excludes an infinity, so a magnitude needs a region where every comparison
     still reads normally and the bare name is false.
     """
-    if subject.kind in ('dim', 'relation'):
+    if subject.kind == 'dim':
         return []
+    if subject.kind == 'table':
+        return [Special.NULL]
     infinities = [Special.NEG_INF, Special.POS_INF] if numeric else []
     return [*_no_row_cells(default, literals), *infinities]
 
@@ -584,13 +637,23 @@ def _rank_cells(subject: Subject, positions_seen: set[int]) -> list[Cell]:
     return cells
 
 
-def _clause(subject: Subject, value: Cell) -> str:
-    """*subject* in one cell, in words. A null cell says the data has no row, never a ``missing:`` reading's name."""
+def _clause(subject: Subject, value: Cell, *, named: bool = True) -> str:
+    """*subject* in one cell, in words. A null cell says the data has no row or label, never a ``missing:`` reading's name.
+
+    A column compared against no literal has only the cells "a label" and
+    "none", so where *named* is false its label is not "anything else" but
+    simply there.
+    """
+    label = subject.kind == 'table' and subject.qualifier is not None
     if value is Special.NULL:
-        return f'{subject} has no value' if subject.kind == 'expression' else f'{subject} has no row'
+        if subject.kind == 'expression':
+            return f'{subject} has no value'
+        return f'{subject} has no label' if label else f'{subject} has no row'
+    if label and value is Special.OTHER and not named:
+        return f'{subject} has a label'
     if isinstance(value, NoRow):
         return f'{subject} has no row and reads {value.reading!r}'
-    if subject.kind == 'relation' and subject.qualifier is None:
+    if subject.kind == 'table' and subject.qualifier is None:
         return f'{subject} has a row'
     return f'{subject} is {_shown(subject, value)}'
 
@@ -598,7 +661,7 @@ def _clause(subject: Subject, value: Cell) -> str:
 def _shown(subject: Subject, value: Cell) -> str:
     if subject.kind == 'rank':
         return str(value)
-    if subject.kind == 'relation_pair':
+    if subject.kind == 'table_pair':
         return 'equal' if value else 'different'
     if isinstance(value, Special):
         return 'anything else' if value is Special.OTHER else value.value
@@ -632,20 +695,22 @@ def _evaluate(node: Condition, cell: dict[Subject, Cell], grid: _Grid, through: 
 
 
 def _atom(node: TypedCondition, cell: dict[Subject, Cell], grid: _Grid, through: tuple[Lookup, ...]) -> bool:
-    if not all(_has_row(Subject('relation', relation, through=through), cell) for relation in _rows_read(node)):
+    if not all(_has_row(Subject('table', table, through=through), cell) for table in _rows_read(node)):
+        return False
+    if any(cell[replace(label, through=through)] is Special.NULL for label in _labels_read(node)):
         return False
     subject = grid.subjects[through, id(node)]
     value = _read(node, cell[subject], grid)
     match node:
         case JoinedCondition(operand=operand, columns=columns):
             return value is not Special.NULL and _evaluate(operand.root, cell, grid, (*through, Lookup.of(columns)))
-        case ParameterDefined() | RelationDefined():
+        case ParameterDefined() | TableDefined():
             if isinstance(value, bool):
                 return value
             return value not in (Special.NULL, Special.POS_INF, Special.NEG_INF)
         case VariableDefined():
             return bool(value)
-        case RelationPairComparison(op=op):
+        case TablePairComparison(op=op):
             return bool(value) if op == '==' else not value
         case ExpressionComparison():
             msg = 'a comparison of expressions is refused as undecidable before any cell is read'
@@ -655,7 +720,7 @@ def _atom(node: TypedCondition, cell: dict[Subject, Cell], grid: _Grid, through:
             raise AssertionError(msg)
         case DimensionPosition(op=op, position=position):
             return _compare(value, op, position)
-        case ParameterComparison(op=op, value=literal) | RelationComparison(op=op, value=literal):
+        case ParameterComparison(op=op, value=literal) | TableComparison(op=op, value=literal):
             if value is Special.NULL:
                 return False
             return _compare(value, op, literal)

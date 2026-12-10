@@ -472,7 +472,7 @@ def test_a_quoted_right_hand_side_is_a_label(text, right):
     assert node.right == right
 
 
-def test_a_relation_column_is_named_in_brackets():
+def test_a_mapping_column_is_named_in_brackets():
     """`ends[bus0]` names a column on a where side, as the node a call's `by=` names its columns in."""
     assert parse('ends[bus0] != ends[bus1]') == ComparisonNode(
         '!=', ColumnsNode('ends', ('bus0',)), ColumnsNode('ends', ('bus1',))
@@ -487,9 +487,9 @@ def test_a_relation_column_is_named_in_brackets():
         pytest.param('at(x, by = slot_of [ bus , tech ])', ColumnsNode('slot_of', ('bus', 'tech')), id='spaced'),
     ],
 )
-def test_a_column_selection_names_one_relation_and_its_columns(text, columns):
-    """The relation is written once, before its columns, so a kwarg cannot name columns of two tables."""
-    assert parse(text).kwargs['by'] == columns, 'one relation, its columns in the order written'
+def test_a_column_selection_names_one_mapping_and_its_columns(text, columns):
+    """The mapping is written once, before its columns, so a kwarg cannot name columns of two tables."""
+    assert parse(text).kwargs['by'] == columns, 'one mapping, its columns in the order written'
 
 
 @pytest.mark.parametrize(

@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: mathspec contributors
 SPDX-License-Identifier: CC-BY-4.0
 -->
 
-# Choose between a dimension, a relation and a parameter
+# Choose between a dimension, a mapping and a parameter
 
 This guide shows how to choose the declaration for a
 [column](../reference/glossary.md#column) of your data, in
@@ -16,14 +16,13 @@ file and the columns of the data you plan to attach to the spec.
 
 Use the first row that fits what you do with the column in the spec:
 
-| In the spec you…                                                                       | For example                                                     | So declare it as                                                                                                        |
-| -------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| index parameters, variables or constraints over the rows the column lists              | `generator`, `snapshot`                                         | a [`dimension`](../reference/language/dimensions.md)                                                                    |
-| index parameters, variables or constraints over the pairs of two dimensions that exist | `connection`, the ports of each unit                            | a `dimension` with [`over:`](../reference/language/dimensions.md#over)                                                  |
-| look up a label of another dimension, one per row                                      | the bus of each generator                                       | a [`relation`](../reference/language/relations.md) to `bus`, a dimension                                                |
-| list which pairs of two dimensions exist, with no value                                | `connection`, the buses a generator may connect to              | a `relation` with no `values:` and [`missing: absent`](../reference/language/relations.md#missing)                      |
-| use its numbers in an expression or a bound                                            | `cost` per generator, `availability` per generator and snapshot | a [`parameter`](../reference/language/parameters-variables-constraints.md#parameters) over the dimensions that index it |
-| test its values in a [condition](../reference/language/expressions.md#conditions)      | `fuel`, `is_committable`                                        | a `str` or `bool` parameter                                                                                             |
+| In the spec you…                                                                  | For example                                                     | So declare it as                                                                                                        |
+| --------------------------------------------------------------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| index parameters, variables or constraints over the rows the column lists         | `generator`, `snapshot`                                         | a [`dimension`](../reference/language/dimensions.md)                                                                    |
+| list which pairs of two dimensions exist, and index entries over them             | `connection`, the buses a generator may connect to              | a `dimension` with [`over:`](../reference/language/dimensions.md#over)                                                  |
+| look up a label of another dimension, one per row                                 | the bus of each generator                                       | a [mapping](../reference/language/mappings.md) of `generator` onto `bus`                                                |
+| use its numbers in an expression or a bound                                       | `cost` per generator, `availability` per generator and snapshot | a [`parameter`](../reference/language/parameters-variables-constraints.md#parameters) over the dimensions that index it |
+| test its values in a [condition](../reference/language/expressions.md#conditions) | `fuel`, `is_committable`                                        | a `str` or `bool` parameter                                                                                             |
 
 ## Declare each kind of column
 
@@ -34,10 +33,11 @@ dimensions:
   generator: { dtype: str }
   snapshot: { dtype: int }
   bus: { dtype: str }
+  connection: { over: [generator, bus] }
 
-relations:
-  gen_bus: { key: generator, values: bus }
-  connection: { key: [generator, bus], missing: absent }
+mappings:
+  generator:
+    bus: { dim: bus }
 
 parameters:
   cost: { dims: [generator] }
@@ -56,7 +56,7 @@ variables:
 constraints:
   balance:
     dims: [snapshot, bus]
-    expression: sum(dispatch, over=generator, by=gen_bus[bus]) == load
+    expression: sum(dispatch, over=generator, by=generator[bus]) == load
   reserve_need:
     dims: [snapshot, bus]
     expression: sum(reserve, over=generator) >= 0.1 * load
@@ -105,6 +105,6 @@ spec and has no remark that is not a refusal
 
     - [Check a spec without data](check.md), for how to read a refusal or advice.
     - [Dimensions](../reference/language/dimensions.md),
-      [relations](../reference/language/relations.md) and
+      [mappings](../reference/language/mappings.md) and
       [parameters](../reference/language/parameters-variables-constraints.md#parameters),
       for every key of each declaration.

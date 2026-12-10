@@ -23,27 +23,32 @@ dimensions:
   bp: { dtype: int, ordered: true } # the breakpoints every curve below runs through
   site: { over: [generator, bus] } # a dimension that lists its members: the legend prints it as a subset of their product
   corridor: { over: [from_bus, bus], missing: refused } # one set twice as members, through its alias, and every combination required: the product itself
+  zoning: { over: [generator, snapshot], missing: refused }
+  wiring: { over: [generator, bus], missing: absent }
 
-relations:
-  gen_bus: { key: generator, values: bus }
-  zone_of: { key: bus, values: zone }
-  area_of: { key: bus, values: zone, missing: absent } # a second map into the same set, to compare against; a bus may be in no area
-  season_of: { key: snapshot, values: season }
-  gen_zone: { key: [generator, snapshot], values: zone } # a map keyed by two dimensions: a call sums one away and joins on the other
-  rep_of: { key: snapshot, values: { rep: snapshot } } # a map into its own dimension: the representative snapshot
-  connection: { key: [generator, bus], missing: absent } # a bare relation, with no value columns: many-to-many, read only by sum with both ends named
-  gen_bt: { key: generator, values: [bus, technology] } # one table with two value columns, read to both at once
+mappings:
+  generator:
+    bus: { dim: bus }
+    technology: { dim: technology }
+  bus:
+    zone: { dim: zone }
+    area: { dim: zone, missing: absent }
+  snapshot:
+    season: { dim: season }
+    rep: { dim: snapshot }
+  zoning:
+    zone: { dim: zone }
 
 parameters:
   p_max: { dims: [generator], missing: .inf } # a value: the legend says what a missing row reads as
   p_min: { dims: [generator] }
   cost: { dims: [generator], missing: 0 } # a reading: the legend names it
-  load: { dims: [snapshot, bus], missing: { by: "zone_of[zone]", fill: { north: 0, south: absent } } } # a reading per label of a relation column: the legend lists each, then otherwise
+  load: { dims: [snapshot, bus], missing: { by: "bus[zone]", fill: { north: 0, south: absent } } } # a reading per label of a mapping column: the legend lists each, then otherwise
   is_flexible: { dims: [generator], dtype: bool, missing: false }
   zone_cap: { dims: [zone] }
   corridor_cap: { dims: [corridor] } # over a dimension whose two members hold the same labels
   tech_cap: { dims: [bus, technology], missing: absent }
-  link_eff: { dims: [generator, bus], where: connection, missing: 1 }
+  link_eff: { dims: [generator, bus], where: wiring, missing: 1 }
   susceptance: { dims: [from_bus, bus], missing: 0 } # over one set twice, through its alias
   min_up: { dims: [generator], dtype: int }
   eta: { dims: [generator] } # a Greek name that is *given*, so the rule wins and it prints as the word
@@ -68,12 +73,16 @@ variables:
     bounds: { upper: 100 }
   theta: # unbounded
     dims: [bus]
-  bus_out: # an upper bound read through a relation: the limit of the zone of each bus
+  bus_out: # an upper bound read through a mapping: the limit of the zone of each bus
     dims: [snapshot, bus]
-    bounds: { lower: 0, upper: "at(zone_cap, by=zone_of[zone])" }
+    bounds: { lower: 0, upper: "at(zone_cap, by=bus[zone])" }
   site_out: # over a dimension with members, bounded by a parameter of one member
     dims: [snapshot, site]
     bounds: { lower: 0, upper: "at(p_max, by=site[generator])" }
+  routed: # narrowed by a dimension with members, so it ranges over the pairs the dimension lists
+    dims: [snapshot, generator, bus]
+    where: wiring
+    bounds: { lower: 0 }
   on: # a binary domain, which is a set rather than a pair of bounds
     dims: [snapshot, generator]
     domain: binary
@@ -171,12 +180,12 @@ piecewise:
     links:
       p: [p, bp_x]
       fuel: [fuel, bp_y, ">="]
-  bus_curve: # one curve per bus, read by each generator on it: a link that walks a relation prints as the family it ties, and the mask is read through the relation too
+  bus_curve: # one curve per bus, read by each generator on it: a link that walks a mapping prints as the family it ties, and the mask is read through the mapping too
     along: bp
     dims: [snapshot, bus]
     where: load
     links:
-      p: { expression: p, values: bp_x, by: "gen_bus[bus]" }
+      p: { expression: p, values: bp_x, by: "generator[bus]" }
 
 expressions:
   spend_cap: cost * 2 # a data-only entry, so a where may compare it
@@ -196,7 +205,7 @@ expressions:
     dims: [snapshot, generator]
     cases:
       opening: { when: "position(snapshot) == 0", expression: cost }
-      winter: { when: "position(snapshot) > 0 and season_of == 'winter'", expression: cost * 2 }
+      winter: { when: "position(snapshot) > 0 and snapshot[season] == 'winter'", expression: cost * 2 }
     otherwise: 0
 
 conditions:
@@ -221,12 +230,12 @@ constraints:
   under_rating: # names the expression with declared dims, read in the row's own order
     dims: [snapshot, generator]
     expression: p <= rating
-  balance: # sum over a relation
+  balance: # sum over a mapping
     dims: [snapshot, bus]
-    expression: sum(p, over=generator, by=gen_bus[bus]) + spill - slack == load
+    expression: sum(p, over=generator, by=generator[bus]) + spill - slack == load
   netted: # names the signed sum on the right of a plus: inlined, its minus prints as a subtraction
     dims: [snapshot, bus]
-    expression: sum(p, over=generator, by=gen_bus[bus]) + net == load
+    expression: sum(p, over=generator, by=generator[bus]) + net == load
   ramp: # roll (cyclic) and shift (acyclic) in one equation
     dims: [snapshot, generator]
     expression: p - shift(p, along=snapshot, offset=1, edge='wrap') <= shift(p, along=snapshot, offset=1) + p_max
@@ -250,57 +259,64 @@ constraints:
   lead_time: # an offset the data carries, so it prints as a symbol rather than a number
     dims: [snapshot, generator]
     expression: shift(p, along=snapshot, offset=lead, edge=0) <= p_max
-  in_season: # a translation partitioned by a relation: the group rides on the operator
+  in_season: # a translation partitioned by a mapping: the group rides on the operator
     dims: [snapshot, generator]
-    expression: p <= shift(p, along=snapshot, offset=1, edge='wrap', within=season_of[season])
+    expression: p <= shift(p, along=snapshot, offset=1, edge='wrap', within=snapshot[season])
   held_in_season: # the same group, with a fill: each season's opening row is kept and given a zero
     dims: [snapshot, generator]
-    expression: p <= shift(p, along=snapshot, offset=1, edge=0, within=season_of[season])
+    expression: p <= shift(p, along=snapshot, offset=1, edge=0, within=snapshot[season])
   window: # a trailing window of fixed width
     dims: [snapshot, generator]
     expression: sum_back(on, along=snapshot, window=3) <= units
   history: # the same window, its width in the data and its edge wrapped
     dims: [snapshot, generator]
     expression: sum_back(on, along=snapshot, window=min_up, edge='wrap') <= units
-  seasonal_window: # a window partitioned by a relation: the group rides on the operator
+  seasonal_window: # a window partitioned by a mapping: the group rides on the operator
     dims: [snapshot, generator]
-    expression: sum_back(on, along=snapshot, window=3, within=season_of[season]) <= units
-  lookup: # at(), which re-indexes through a relation instead of an offset
+    expression: sum_back(on, along=snapshot, window=3, within=snapshot[season]) <= units
+  lookup: # at(), which re-indexes through a mapping instead of an offset
     dims: [snapshot, bus]
-    expression: spill <= at(zone_cap, by=zone_of[zone])
-  grouped_once: # one table read to two value columns: the domain carries a condition per column
+    expression: spill <= at(zone_cap, by=bus[zone])
+  grouped_once: # one table read to two mappings: the domain carries a condition per column
     dims: [snapshot, bus, technology]
-    expression: sum(p, over=generator, by=gen_bt[bus, technology]) <= tech_cap
+    expression: sum(p, over=generator, by=generator[bus, technology]) <= tech_cap
   looked_up_once: # the same table joined the other way, reading one slot through two columns
     dims: [generator]
-    expression: units <= at(tech_cap, by=gen_bt[bus, technology])
-  within_bus: # a partition grouped by one named value column of a two-value table, and a position within both
+    expression: units <= at(tech_cap, by=generator[bus, technology])
+  within_bus: # a partition grouped by one of two mappings, and a position within both
     dims: [generator]
-    where: "position(generator, within=gen_bt[bus, technology]) == 0"
-    expression: units <= shift(units, along=generator, offset=1, edge=0, within=gen_bt[bus])
-  relational: # a sum through a bare relation: the domain is a row of the relation rather than a function's value
+    where: "position(generator, within=generator[bus, technology]) == 0"
+    expression: units <= shift(units, along=generator, offset=1, edge=0, within=generator[bus])
+  wired: # a sum through a dimension with members: the domain is a row of the mapping rather than a function's value
     dims: [snapshot, bus]
-    expression: sum(p, over=generator, by=connection[bus]) <= load
-  connected: # a bare relation as a where: the row of the frame has to be a member of the relation
+    expression: sum(p, over=generator, by=wiring[bus]) <= load
+  connected: # a dimension with members as a where: the row of the frame has to be a member of the mapping
     dims: [snapshot, generator, bus]
-    where: "connection"
+    where: "wiring"
     expression: p <= load
+  routed_total: # a sum of that variable ranges over the same pairs, not over the product of the members
+    dims: [snapshot]
+    expression: sum(routed, over=[generator, bus]) <= spill
   representative: # a map into its own dimension, read both ways: the frame is unchanged and the index is primed
     dims: [snapshot]
-    expression: sum(spill, over=snapshot, by=rep_of[rep]) <= at(spill, by=rep_of[rep])
+    expression: sum(spill, over=snapshot, by=snapshot[rep]) <= at(spill, by=snapshot[rep])
   zonal: # a grouping through a two-key map, summing one key away: the condition reads the other, and the row keeps it
     dims: [snapshot, zone]
-    expression: sum(p, over=generator, by=gen_zone[zone]) <= zone_cap
+    expression: sum(p, over=generator, by=zoning[zone]) <= zone_cap
   zonal_history: # the same table summing its other key away
     dims: [generator, zone]
-    expression: sum(p, over=snapshot, by=gen_zone[zone]) <= zone_cap
-  zonal_membership: # the same table read between its two key columns: no value column is read, so the domain asks only that the row is there
+    expression: sum(p, over=snapshot, by=zoning[zone]) <= zone_cap
+  zonal_membership: # the same table read between its two key columns: no mapping is read, so the domain asks only that the row is there
     dims: [snapshot]
-    expression: sum(units, over=generator, by=gen_zone[snapshot]) <= budget
+    expression: sum(units, over=generator, by=zoning[snapshot]) <= budget
   zonal_lookup: # the same table joined the other way, reading the slot the row's own snapshot puts the generator in
     dims: [snapshot, generator]
-    where: "gen_zone == 'north' AND position(generator, within=gen_zone[zone]) == 0"
-    expression: p <= at(spill * zone_cap, by=gen_zone[zone])
+    where: "zoning[zone] == 'north' AND position(generator, within=zoning[zone]) == 0"
+    expression: p <= at(spill * zone_cap, by=zoning[zone])
+  zonal_spread: # an operand over no member lands on the dimension, and a second at spreads it onto the members
+    dims: [snapshot, generator]
+    where: zoning
+    expression: p <= at(at(zone_cap, by=zoning[zone]), by=zoning[generator, snapshot])
   arithmetic: # division, both unary signs, a sign beside a sign, floats with and without an exponent, bracketing
     dims: [snapshot]
     expression: >-
@@ -319,15 +335,15 @@ constraints:
     expression: theta <= load
   first: # a position in a dimension, and the same position within a group
     dims: [snapshot, generator]
-    where: "position(snapshot) == 0 OR position(snapshot, within=season_of[season]) == 0"
+    where: "position(snapshot) == 0 OR position(snapshot, within=snapshot[season]) == 0"
     expression: on == 1
   last: # the same two counted from the end, which print against a size rather than as themselves
     dims: [snapshot, generator]
-    where: "position(snapshot) == -1 OR position(snapshot, within=season_of[season]) == -1"
+    where: "position(snapshot) == -1 OR position(snapshot, within=snapshot[season]) == -1"
     expression: on == 0
-  northern: # a relation compared to a label, to another relation, and to nothing
+  northern: # a mapping compared to a label, to another mapping, and to nothing
     dims: [snapshot, bus]
-    where: "zone_of == 'north' AND zone_of != area_of AND zone_of"
+    where: "bus[zone] == 'north' AND bus[zone] != bus[area] AND bus[area]"
     expression: slack <= load
   efficiency: # a Greek-named parameter, which is given — so the convention wins and it prints as the word
     dims: [snapshot, generator]
@@ -351,9 +367,9 @@ constraints:
     dims: [snapshot, generator]
     where: "p_max - p_min > cost / 2"
     expression: p <= p_max
-  ramped: # a translation under a comparison names its edge, a lookup reads through a relation, and the position keeps the vacated row out
+  ramped: # a translation under a comparison names its edge, a lookup reads through a mapping, and the position keeps the vacated row out
     dims: [snapshot, bus]
-    where: "load - shift(load, along=snapshot, offset=1, edge=0) <= at(zone_cap, by=zone_of[zone]) AND position(snapshot) > 0"
+    where: "load - shift(load, along=snapshot, offset=1, edge=0) <= at(zone_cap, by=bus[zone]) AND position(snapshot) > 0"
     expression: slack <= load
   covered: # a reduction on a side of a scalar mask, so nothing is left to quantify
     dims: []
@@ -371,9 +387,9 @@ constraints:
     dims: [snapshot, bus]
     where: "load AND NOT shift(load, along=snapshot, offset=1)"
     expression: slack <= load
-  zoned: # a condition read through a relation: a bus is held only where its zone has a cap at all
+  zoned: # a condition read through a mapping: a bus is held only where its zone has a cap at all
     dims: [bus]
-    where: "at(zone_cap, by=zone_of[zone])"
+    where: "at(zone_cap, by=bus[zone])"
     expression: theta <= budget
   capped: # an expressions: entry on a side, read by the name the file gave it
     dims: [snapshot, generator]
@@ -391,7 +407,7 @@ assumptions: # what the data has to satisfy for the answer to mean anything
   bounds_do_not_cross: "p_min <= p_max" # two parameters, which is arithmetic like any other
   efficiency_is_a_fraction: "eta > 0 AND eta <= 1" # a connective, so the line has no relation to align on
   lead_times_are_short: "lead <= 3" # one parameter against a literal
-  zones_agree: "zone_of == area_of" # two maps into one set, compared row by row
+  zones_agree: "bus[zone] == bus[area]" # two maps into one set, compared row by row
   budget_covers_the_peak: "sum(p_max, over=generator) >= budget" # a reduction on a side, leaving nothing to quantify
   ramps_are_gentle: # a translation inside arithmetic, and a position keeping the vacated row out
     holds: "load - shift(load, along=snapshot, offset=1, edge=0) <= budget"
@@ -400,9 +416,9 @@ assumptions: # what the data has to satisfy for the answer to mean anything
     holds: "p_min < p_max"
     where: "is_flexible"
     description: a unit that cannot be turned down needs somewhere to go
-  northern_demand_is_real: # a relation comparison as the where, over a frame two dims wide
+  northern_demand_is_real: # a mapping comparison as the where, over a frame two dims wide
     holds: "load >= 0"
-    where: "zone_of == 'north'"
+    where: "bus[zone] == 'north'"
 
 objective: # a sense, a product of two variables, a power over two parameters, a power of one of those, and the summations a scalar objective spells out beside two scalar terms
   sense: maximize

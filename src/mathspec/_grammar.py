@@ -197,8 +197,8 @@ class _Tree(Transformer[Token, ParsedNode]):
     def names(self, *names: Token) -> tuple[str, ...]:
         return tuple(str(name) for name in names)
 
-    def columns(self, relation: Token, columns: tuple[str, ...]) -> ColumnsNode:
-        return ColumnsNode(str(relation), columns)
+    def columns(self, table: Token, columns: tuple[str, ...]) -> ColumnsNode:
+        return ColumnsNode(str(table), columns)
 
     def name_list(self, names: tuple[str, ...]) -> NameListNode:
         return NameListNode(names)
@@ -296,7 +296,7 @@ def parse(text: str) -> ParsedNode:
 
 
 def columns_of(text: str) -> ColumnsNode | None:
-    """``relation[column, ...]`` as the grammar reads it, or ``None`` where *text* is not that."""
+    """``dimension[column, ...]`` as the grammar reads it, or ``None`` where *text* is not that."""
     try:
         node = parse(text)
     except SchemaError:

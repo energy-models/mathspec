@@ -4,8 +4,8 @@
 
 """The condition walk of name resolution: a parsed condition into the program's typed conditions.
 
-A bare name, a comparison, a count and a condition read through a relation
-or along a dimension are each typed here against the namespace, and a
+A bare name, a column of a table, a comparison, a count and a condition read
+through a table or along a dimension are each typed here against the namespace, and a
 comparison of expressions hands its sides to the expression walk.
 [`mathspec._resolution`][] holds the namespace and the doors that call this.
 """
@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import datetime
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, NamedTuple
 
 import mathspec._degree as degree
@@ -60,9 +60,9 @@ from mathspec.program import (
     ParameterComparison,
     ParameterDefined,
     Power,
-    RelationComparison,
-    RelationDefined,
-    RelationPairComparison,
+    TableComparison,
+    TableDefined,
+    TablePairComparison,
     TranslatedCondition,
     VariableDefined,
     carries_variable,
@@ -72,7 +72,7 @@ from mathspec.program import (
 
 if TYPE_CHECKING:
     from mathspec._resolution import Namespace
-    from mathspec.program import DeclaredDtype
+    from mathspec.program import DeclaredDtype, Table
 
 GIVEN_IN_A_CONDITION = (
     'A given expression may hold a variable, and a condition is read before variables exist — it may test '
@@ -81,7 +81,7 @@ GIVEN_IN_A_CONDITION = (
 
 
 class _Entry(NamedTuple):
-    """A side of a comparison that names one entry: bare, or as one column of a relation."""
+    """A side of a comparison that names one entry: bare, or as one column of a table."""
 
     name: str
     column: str | None = None
@@ -108,7 +108,11 @@ class ConditionResolver:
     A node that cannot be typed comes back as ``None`` with its refusal
     appended to ``errors``; every sibling is still read, so a mask with two
     faults reports both. ``self_variable`` is the variable whose own
-    ``where`` is being read, which may not ask whether it exists. A side
+    ``where`` is being read, which may not ask whether it exists. ``frame`` is
+    the dims of the entry the condition is read in, or ``None`` where it has
+    none, as a named condition has. It decides the view each table is read in
+    ([`view`][mathspec.program.Table.view]): keyed by its dimension where the
+    frame is over the dimension, and by its members otherwise. A side
     that is an expression is built by an [`ExpressionResolver`][] over
     the same namespace.
     """
@@ -117,10 +121,29 @@ class ConditionResolver:
     context: str
     errors: list[str]
     self_variable: str | None = None
+    frame: frozenset[str] | None = None
 
     @property
     def _expressions(self) -> ExpressionResolver:
         return ExpressionResolver(self.ns, self.context, self.errors)
+
+    def _table(self, name: str) -> Table:
+        """The view of table *name* that the frame reads.
+
+        It is the flat view where the frame is over a member of the dimension
+        and not over the dimension, or where there is no frame. A frame over
+        neither reads the table keyed by its dimension, and the dim rules
+        refuse the read.
+        """
+        table = self.ns.tables[name]
+        if table.flat is None or self.frame is None:
+            return table.view(())
+        over_member = bool(self.frame & {table.flat.dim(role) for role in table.flat.key})
+        return table.flat if name not in self.frame and over_member else table
+
+    def _within(self, frame: frozenset[str] | None) -> ConditionResolver:
+        """This walk at the operand of a call, whose frame is *frame*."""
+        return replace(self, frame=frame)
 
     def build(self, node: ParsedNode) -> Condition | None:
         """The condition *node* stands for, or ``None`` with its refusal appended."""
@@ -130,6 +153,8 @@ class ConditionResolver:
             return self._bare_name(node)
         if isinstance(node, ComparisonNode):
             return self._comparison(node)
+        if isinstance(node, ColumnsNode):
+            return self._column_defined(node)
         if isinstance(node, FunctionCallNode):
             return self._condition_call(node)
         if isinstance(node, NotNode):
@@ -149,11 +174,11 @@ class ConditionResolver:
         return self.ns.conditions | self.ns.given_conditions
 
     def _bare_name(self, node: NameNode) -> Condition | None:
-        """A bare name: a named condition's body, a parameter's or relation's definedness, or a variable's existence."""
+        """A bare name: a named condition's body, a parameter's definedness, a tuple of a dimension with members, or a variable's existence."""
         ns, context = self.ns, self.context
         if node.name in ns.conditions:
             try:
-                return ns.condition(node.name, context)
+                return ns.condition(node.name, context, self.frame)
             except SchemaError as e:
                 self.errors.append(str(e))
                 return None
@@ -182,23 +207,14 @@ class ConditionResolver:
                 return ParameterDefined(node.name, ns.leaf_dims[node.name])
             case 'dimension':
                 members = ns.spec.dimensions[node.name].members
+                if members and node.name not in (self.frame or ()):
+                    return TableDefined(node.name, tuple(sorted(members)))
                 compared = f"{node.name}[{members[0]}] == '...'" if members else f'{node.name} > 0'
                 self.errors.append(
                     f"{context}: '{node.name}' is a dimension, and a bare dimension "
                     f'name is true at every coordinate. '
                     f'Remove it, or compare it: where: "{compared}".'
                 )
-            case 'relation':
-                shape = ns.relations[node.name]
-                dims = tuple(sorted(shape.dim(k) for k in shape.key))
-                if len(set(dims)) < len(dims):
-                    self.errors.append(
-                        f"{context}: '{node.name}' has two columns over one dimension ({list(shape.roles)}), so a "
-                        f'bare name is ambiguous. Compare a column: '
-                        f'{node.name}[{shape.values[0] if shape.values else shape.roles[-1]}] == ....'
-                    )
-                    return None
-                return RelationDefined(node.name, dims)
             case 'variable':
                 if node.name != self.self_variable:
                     return VariableDefined(node.name, ns.leaf_dims[node.name])
@@ -224,7 +240,7 @@ class ConditionResolver:
                 f'{len(call.args)}. Write {usage}.'
             )
             return None
-        if (condition := self.build(call.args[0])) is None:
+        if (condition := self._within(self._operand_frame(call)).build(call.args[0])) is None:
             return None
         keys = [f'{key}=' for key in required]
         if missing := [f'{key}=' for key in required if key not in call.kwargs]:
@@ -238,8 +254,64 @@ class ConditionResolver:
             return None
         return Mask(condition)
 
+    def _operand_frame(self, call: FunctionCallNode) -> frozenset[str] | None:
+        """The frame of the condition *call* reads, or ``None`` where this walk has none.
+
+        A count is over the dimension it counts along as well. An ``at``
+        through a dimension with members gathers onto the dimension or
+        spreads from it, so its operand is over the dimension where the frame
+        is not, and the reverse.
+        """
+        if self.frame is None:
+            return None
+        if isinstance(over := call.kwargs.get('over'), NameNode):
+            return self.frame | {over.name}
+        by = call.kwargs.get('by')
+        if isinstance(by, ColumnsNode) and by.table in self.ns.tables and self.ns.tables[by.table].flat is not None:
+            return self.frame ^ {by.table}
+        return self.frame
+
+    def _column_defined(self, node: ColumnsNode) -> Condition | None:
+        """``subject[mapping]`` alone: true where the row at the frame's coordinates has a label in the mapping."""
+        ns, context, name = self.ns, self.context, node.table
+        if len(node.columns) != 1:
+            each = ' AND '.join(f'{name}[{column}]' for column in node.columns)
+            self.errors.append(
+                f"{context}: '{node}' names {len(node.columns)} columns, and a condition tests one. Test each "
+                f'column on its own: {each}.'
+            )
+            return None
+        (column,) = node.columns
+        if name not in ns.tables:
+            self.errors.append(
+                ns.unknown(name, context, allow_dims=True) if ns.kind(name) is None else _no_columns(ns, context, node)
+            )
+            return None
+        shape = self._table(name)
+        if column in shape.key:
+            self.errors.append(
+                f"{context}: '{node}': '{column}' is a member of '{name}', and every tuple has one. Test the tuple "
+                f"with the bare name '{name}'."
+            )
+            return None
+        if column not in shape.values:
+            self.errors.append(_not_a_column(context, str(node), column, name, shape))
+            return None
+        if shape.missing_at((column,)) == 'refused':
+            rewrite = (
+                f'declare the mapping missing: absent under mappings: {name}:'
+                if column in dict(ns.spec.mappings.get(name, {}))
+                else f"compare the label: {node} == '...'"
+            )
+            self.errors.append(
+                f"{context}: '{node}' is true at every coordinate, because every {name} has a label there. "
+                f'Remove it, or {rewrite}.'
+            )
+            return None
+        return TableDefined(name, tuple(sorted(shape.dim(k) for k in shape.key)), column)
+
     def _condition_call(self, node: FunctionCallNode) -> Condition | None:
-        """``shift(<condition>, along=, offset=)`` or ``at(<condition>, by=relation[column])`` — the two operators that read a condition and answer one.
+        """``shift(<condition>, along=, offset=)`` or ``at(<condition>, by=dimension[column])`` — the two operators that read a condition and answer one.
 
         ``count`` answers a number, so it stands on a comparison's side and
         [`_count`][] reads it there. Anything else naming a condition is
@@ -288,7 +360,7 @@ class ConditionResolver:
         return TranslatedCondition(mask, along.name, int(offset.value), mask.dims)
 
     def _joined(self, node: FunctionCallNode, mask: Mask) -> Condition | None:
-        """``at(<condition>, by=relation[column])`` — the condition read through a relation, as ``at`` reads an array.
+        """``at(<condition>, by=dimension[column])`` — the condition read through a table, as ``at`` reads an array.
 
         The columns are read by the rules an expression's ``at`` is, so the one
         refusal a file meets for a bad read is the same in a ``where:`` and in
@@ -359,10 +431,10 @@ class ConditionResolver:
             return self._position(node.left, node)
         for side in (node.left, node.right):
             if isinstance(side, ColumnsNode) and len(side.columns) != 1:
-                each = ' AND '.join(f'{side.relation}[{column}] == …' for column in side.columns)
+                each = ' AND '.join(f'{side.table}[{column}] == …' for column in side.columns)
                 self.errors.append(
                     f"{self.context}: '{side}' names {len(side.columns)} columns, and a comparison reads one "
-                    f"column of '{side.relation}'. Compare each column on its own: {each}."
+                    f"column of '{side.table}'. Compare each column on its own: {each}."
                 )
                 return None
             if isinstance(side, NameNode) and side.name in self.conditions:
@@ -462,13 +534,13 @@ class ConditionResolver:
         return ExpressionComparison(left, node.op, right, sorted_dims(dims))
 
     def _position(self, call: FunctionCallNode, node: ComparisonNode) -> DimensionPosition | None:
-        """``position(dim[, within=relation[column]]) <op> i``: the name a dimension, the relation keyed over it."""
+        """``position(dim[, within=dimension[column]]) <op> i``: the name a dimension, the table keyed over it."""
         ns, context = self.ns, self.context
         shape = _position_shape(call)
         if shape is None:
             self.errors.append(
                 f'{context}: this position() call is not of the form '
-                f'position(<dim>[, within=<relation>[<column>]]). Write it in that form.'
+                f'position(<dim>[, within=<dimension>[<column>]]). Write it in that form.'
             )
             return None
         dimension, within = shape
@@ -493,13 +565,17 @@ class ConditionResolver:
         if within is None:
             return DimensionPosition(dimension, node.op, position)
         columns = self._expressions.columns_ref(within, 'position', 'within')
-        partition = None if columns is None else self._expressions.partition(columns, 'position', dimension)
+        partition = (
+            None
+            if columns is None
+            else self._expressions.partition(columns, 'position', dimension, self.frame or frozenset())
+        )
         if partition is None:
             return None
         return DimensionPosition(dimension, node.op, position, partition)
 
     def _plain_comparison(self, plain: _Plain) -> Condition | None:
-        """``name <op> literal``, or the one structural form ``relation <op> relation``.
+        """``name <op> literal``, or the one structural form ``table <op> table``.
 
         A bare word on the right that the file declares nowhere is the label
         it spells, as ``tech == wind`` is.
@@ -508,12 +584,11 @@ class ConditionResolver:
         left, op = plain.left, plain.op
         named = [side for side in (left, plain.value) if isinstance(side, _Entry)]
         for side in named:
-            if side.column is not None and (kind := _side_kind(ns, side)) != 'relation':
+            if side.column is not None and (kind := _side_kind(ns, side)) != 'table':
                 self.errors.append(
                     ns.unknown(side.name, context, allow_dims=True)
                     if kind is None
-                    else f"{context}: '{side}' reads a column of '{side.name}', which is a {kind}. "
-                    f'Only a relation has columns.'
+                    else _no_columns(ns, context, ColumnsNode(side.name, (side.column,)))
                 )
                 return None
         value: float | str
@@ -521,8 +596,8 @@ class ConditionResolver:
             value = plain.value
         elif (rhs_kind := _side_kind(ns, plain.value)) is None:
             value = plain.value.name
-        elif rhs_kind == 'relation' and _side_kind(ns, left) == 'relation':
-            return self._relation_pair(left, op, plain.value)
+        elif rhs_kind == 'table' and _side_kind(ns, left) == 'table':
+            return self._table_pair(left, op, plain.value)
         else:
             given = plain.value.name in ns.spec.given.expressions
             self.errors.append(_declared_rhs_error(context, left, op, plain.value, rhs_kind, given=given))
@@ -535,20 +610,21 @@ class ConditionResolver:
         column = None
         dtype: DeclaredDtype | None = None
         labelled: str | None = None
-        if kind == 'relation':
-            column = self._relation_column(left, op)
+        if kind == 'table':
+            column = self._table_column(left, op)
             if column is None:
                 return None
-            labelled = ns.relations[left.name].dim(column)
+            labelled = self._table(left.name).dim(column)
             dtype = ns.dtypes[labelled]
         elif kind in ('parameter', 'dimension'):
             dtype = ns.dtypes[left.name]
             labelled = left.name if kind == 'dimension' else None
         if labelled is not None and (members := ns.spec.dimensions[labelled].members):
+            keyed = self._table(labelled).key == (labelled,)
+            member = f'{labelled}[{members[0]}]' if keyed else members[0]
             self.errors.append(
                 f"{context}: '{left}' compares a label of '{labelled}', and '{labelled}' lists its members, "
-                f"so it has no label to compare. In an entry over '{labelled}', compare a member: "
-                f'{labelled}[{members[0]}] {op} {value!r}.'
+                f'so it has no label to compare. Compare a member: {member} {op} {value!r}.'
             )
             return None
         typed: float | str | datetime.date = value
@@ -573,10 +649,10 @@ class ConditionResolver:
                 return ParameterComparison(left.name, op, typed, ns.leaf_dims[left.name])
             case 'dimension':
                 return DimensionComparison(left.name, op, typed)
-            case 'relation':
+            case 'table':
                 assert column is not None
-                shape = ns.relations[left.name]
-                return RelationComparison(left.name, column, op, typed, tuple(sorted(shape.dim(k) for k in shape.key)))
+                shape = self._table(left.name)
+                return TableComparison(left.name, column, op, typed, tuple(sorted(shape.dim(k) for k in shape.key)))
             case 'variable' if left.name in ns.spec.given.expressions:
                 self.errors.append(
                     f"{context}: where references the given expression '{left.name}'. {GIVEN_IN_A_CONDITION}"
@@ -588,53 +664,38 @@ class ConditionResolver:
                 )
         return None
 
-    def _relation_pair(self, left: _Entry, op: ComparisonOperator, right: _Entry) -> RelationPairComparison | None:
-        """``relation[a] <op> relation[b]``: a value column of each, read at keys over the same dimensions."""
+    def _table_pair(self, left: _Entry, op: ComparisonOperator, right: _Entry) -> TablePairComparison | None:
+        """``dimension[a] <op> dimension[b]``: a non-key column of each, read at keys over the same dimensions."""
         ns = self.ns
-        left_column, right_column = self._relation_column(left, op), self._relation_column(right, op)
+        left_column, right_column = self._table_column(left, op), self._table_column(right, op)
         if left_column is None or right_column is None:
             return None
-        refusal = _relation_pair_error(self.context, left, op, right, ns, left_column, right_column)
+        shape, other = self._table(left.name), self._table(right.name)
+        refusal = _table_pair_error(self.context, (left, shape, left_column), op, (right, other, right_column), ns)
         if refusal is not None:
             self.errors.append(refusal)
             return None
-        shape = ns.relations[left.name]
         dims = tuple(sorted(shape.dim(k) for k in shape.key))
-        return RelationPairComparison(left.name, left_column, right.name, right_column, op, dims)
+        return TablePairComparison(left.name, left_column, right.name, right_column, op, dims)
 
-    def _relation_column(self, side: _Entry, op: ComparisonOperator) -> str | None:
-        """The value column a where-comparison on the relation *side* names reads, or the refusal.
+    def _table_column(self, side: _Entry, op: ComparisonOperator) -> str | None:
+        """The non-key column a where-comparison on the table *side* names reads, or the refusal.
 
-        A comparison reads one value per coordinate, so the relation is keyed
-        and the column is one the key determines; unsaid, it is the one value
-        column where there is exactly one.
+        A comparison reads one label per coordinate, so the column is one the
+        key of the view determines: a mapping, or a member where the frame is
+        over the dimension.
         """
         context, name, column, spelling = self.context, side.name, side.column, str(side)
-        shape = self.ns.relations[name]
-        if not shape.values:
-            self.errors.append(
-                f"{context}: '{spelling}' compares a column of '{name}', which has every column in its key. "
-                f"Declare that column under values:, or test the bare name '{name}' for whether a row exists."
-            )
-            return None
-        if column is None:
-            if len(shape.values) != 1:
-                self.errors.append(
-                    f"{context}: '{spelling}': '{name}' has {len(shape.values)} value columns ({list(shape.values)}), "
-                    f'so name one: {name}[{shape.values[0]}].'
-                )
-                return None
-            return shape.values[0]
-        if column not in shape.roles:
-            self.errors.append(
-                f"{context}: '{spelling}': '{column}' is not a column of '{name}', whose columns are {list(shape.roles)}."
-            )
-            return None
+        assert column is not None, 'a bare name is no table'
+        shape = self._table(name)
         if column in shape.key:
             self.errors.append(
-                f"{context}: '{spelling}': '{column}' is a key column of '{name}'. Compare the coordinate itself, "
-                f'{shape.dim(column)} {op} ..., or a value column.'
+                f"{context}: '{spelling}': '{column}' is a key column of '{name}' here, where the entry is over the "
+                f"members. Compare the coordinate itself, {shape.dim(column)} {op} <label>, or compare a mapping of '{name}'."
             )
+            return None
+        if column not in shape.values:
+            self.errors.append(_not_a_column(context, spelling, column, name, shape))
             return None
         return column
 
@@ -648,7 +709,7 @@ class ConditionResolver:
         if dtype == 'bool':
             return f"Test the bare name, '{left}' or 'not {left}'"
         name = left.name
-        if self.ns.kind(name) == 'dimension' and not self.ns.unordered(name):
+        if left.column is None and self.ns.kind(name) == 'dimension' and not self.ns.unordered(name):
             return f'Select members by their place with position({name}) {op} n, or compare it with == or !='
         return 'Compare it with == or !=, or precompute the comparison as a boolean parameter'
 
@@ -717,16 +778,16 @@ def _declared_as(ns: Namespace, name: str) -> str:
 
 
 def _side_kind(ns: Namespace, side: _Entry) -> str | None:
-    """What a side names: a relation where it reads a column of one, so ``connection[unit]`` or an alias's ``from_region[region]`` reads the implied relation."""
-    return 'relation' if side.column is not None and side.name in ns.relations else ns.kind(side.name)
+    """What a side names: a table where it reads a column of one, so ``connection[unit]`` or an alias's ``from_region[region]`` reads the implied table."""
+    return 'table' if side.column is not None and side.name in ns.tables else ns.kind(side.name)
 
 
 def _entry(side: ParsedNode) -> _Entry | None:
-    """The entry a side of a comparison names — bare, or as one column of a relation — or ``None`` where it is anything else."""
+    """The entry a side of a comparison names — bare, or as one column of a table — or ``None`` where it is anything else."""
     if isinstance(side, NameNode):
         return _Entry(side.name)
     if isinstance(side, ColumnsNode) and len(side.columns) == 1:
-        return _Entry(side.relation, side.columns[0])
+        return _Entry(side.table, side.columns[0])
     return None
 
 
@@ -748,11 +809,6 @@ def _not_a_condition(context: str, node: ParsedNode) -> str:
         return (
             f'{context}: [{", ".join(node.names)}] is a list of names, which is allowed only as an operator '
             f'argument. Name one entry, or compare one.'
-        )
-    if isinstance(node, ColumnsNode):
-        return (
-            f"{context}: '{node}' names a column of '{node.relation}' and tests nothing. Compare it, as in "
-            f"{node} == ..., or test the bare name '{node.relation}' for whether a row exists."
         )
     return f'{context}: \'{node}\' is a number, and a condition is true or false. Compare it: where: "{node} > 0".'
 
@@ -776,10 +832,10 @@ def _is_number(side: Expression) -> bool:
 
 
 def _not_arithmetic(context: str, side: ColumnsNode | KeywordNode) -> str:
-    """Why a relation column or a quoted label may not stand on a side of a comparison of expressions."""
+    """Why a table column or a quoted label may not stand on a side of a comparison of expressions."""
     if isinstance(side, ColumnsNode):
         return (
-            f"{context}: '{side}' is a relation column in arithmetic. Compare it alone against a literal "
+            f"{context}: '{side}' is a table column in arithmetic. Compare it alone against a literal "
             f'or a column, or carry the value in a parameter.'
         )
     return (
@@ -791,7 +847,7 @@ def _not_arithmetic(context: str, side: ColumnsNode | KeywordNode) -> str:
 def _declared_rhs_error(
     context: str, left: _Entry, op: ComparisonOperator, right: _Entry, kind: str, *, given: bool = False
 ) -> str:
-    """Why the right-hand side of a where-comparison may not name a variable, a relation or a dimension.
+    """Why the right-hand side of a where-comparison may not name a variable, a table or a dimension.
 
     A given expression is filed with the variables, and *given* says the name is one.
     """
@@ -804,10 +860,17 @@ def _declared_rhs_error(
             f'{context}: {comparison} compares against variable {value!r}. '
             f'Test only parameters and dimension coordinates.'
         )
-    if kind == 'relation':
+    if kind == 'table':
         return (
-            f'{context}: {comparison} compares {str(left)!r} against relation {value!r}. Compare against a '
-            f'literal, or put a relation over the same dimensions on the left.'
+            f'{context}: {comparison} compares {str(left)!r} against the column {value!r}. Compare against a '
+            f'literal, or put a column of a dimension on the left too.'
+        )
+    if left.column is not None:
+        return (
+            f'{context}: {comparison} compares the column {str(left)!r} against dimension {value!r}. A condition '
+            f'compares a column against a literal or another column, and never against a coordinate. To read an '
+            f'operand over {value!r} at the label the column gives, write at(<operand>, by={left}). To add up over '
+            f'{left.name!r} for each {value}, write sum(<operand>, over={left.name}, by={left}).'
         )
     return (
         f'{context}: {comparison} compares against dimension {value!r}, and two dimensions cannot be '
@@ -815,38 +878,36 @@ def _declared_rhs_error(
     )
 
 
-def _relation_pair_error(
+def _table_pair_error(
     context: str,
-    left: _Entry,
+    left: tuple[_Entry, Table, str],
     op: ComparisonOperator,
-    right: _Entry,
+    right: tuple[_Entry, Table, str],
     ns: Namespace,
-    left_column: str,
-    right_column: str,
 ) -> str | None:
-    """Why two relation columns may not be compared, or ``None`` where they may.
+    """Why two table columns may not be compared, or ``None`` where they may.
 
-    Both relations are read at their keys, so the keys must be over the same
+    Each side is the entry the file wrote, the view of its table and the
+    column. Both tables are read at their keys, so the keys must be over the same
     dimensions or no row carries both; and the two columns must be over one
     dimension, or no value of one is ever a value of the other. Both wrong
     answers are silent, and a build's data library decides which one. Two
     columns over a dimension outside ``_INEQUALITY_DTYPES`` compare only with
     == and !=.
     """
-    comparison = f"'{left} {op} {right}'"
-    left_name, right_name = left.name, right.name
-    ls, rs = ns.relations[left_name], ns.relations[right_name]
+    (left_entry, ls, left_column), (right_entry, rs, right_column) = left, right
+    comparison = f"'{left_entry} {op} {right_entry}'"
     left_keys, right_keys = {ls.dim(k) for k in ls.key}, {rs.dim(k) for k in rs.key}
     if left_keys != right_keys:
         return (
-            f'{context}: {comparison} compares relations keyed over different dimensions '
-            f"('{left_name}' by {sorted(left_keys)}, '{right_name}' by {sorted(right_keys)}). Compare relations "
-            f'whose keys are over the same dimensions.'
+            f'{context}: {comparison} compares columns of tables keyed over different dimensions '
+            f"('{left_entry.name}' by {sorted(left_keys)}, '{right_entry.name}' by {sorted(right_keys)}). Compare "
+            f'columns of one dimension, or of two with the same members.'
         )
     if ls.dim(left_column) != rs.dim(right_column):
         return (
-            f"{context}: {comparison} compares '{left}' (a column over '{ls.dim(left_column)}') with "
-            f"'{right}' (a column over '{rs.dim(right_column)}'). Compare two columns over the same dimension."
+            f"{context}: {comparison} compares '{left_entry}' (a column over '{ls.dim(left_column)}') with "
+            f"'{right_entry}' (a column over '{rs.dim(right_column)}'). Compare two columns over the same dimension."
         )
     dtype = ns.dtypes[ls.dim(left_column)]
     if op not in ('==', '!=') and dtype not in _INEQUALITY_DTYPES:
@@ -856,3 +917,22 @@ def _relation_pair_error(
             'boolean parameter.'
         )
     return None
+
+
+def _no_columns(ns: Namespace, context: str, node: ColumnsNode) -> str:
+    """The refusal for ``name[column]`` where *name* is declared and has no table."""
+    name = node.table
+    if ns.kind(name) == 'dimension':
+        return (
+            f"{context}: '{node}' reads a column of '{name}', a dimension with no members and no mappings. Declare "
+            f'the mapping under mappings: {name}:, as {node.columns[0]}: {{dim: <dimension>}}.'
+        )
+    return (
+        f"{context}: '{node}' reads a column of '{name}', which is a {ns.kind(name)}. Only a dimension with members "
+        f'or mappings has columns.'
+    )
+
+
+def _not_a_column(context: str, spelling: str, column: str, name: str, shape: Table) -> str:
+    """The refusal for a column that the view *shape* of table *name* does not have."""
+    return f"{context}: '{spelling}': '{column}' is not a column of '{name}', whose columns are {list(shape.roles)}."

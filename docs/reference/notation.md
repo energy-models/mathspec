@@ -7,7 +7,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 This page lists each construct of the language beside the math that
 [the typesetter](typeset.md) prints for it. Each section has the math of one
-kind of construct, and the legend lists the symbol of each dimension, relation and parameter.
+kind of construct, and the legend lists the symbol of each dimension, mapping and parameter.
 
 Each construct is printed as its YAML and then its equation. Most of the YAML
 comes from one test spec,
@@ -23,7 +23,7 @@ typesetter changes nothing else.
 <!-- notation:begin -->
 ### Legend
 
-A dimension, a relation and a parameter declare no equation; what they print is the legend every spec opens with.
+A dimension, a mapping and a parameter declare no equation; what they print is the legend every spec opens with.
 
 ```yaml
 dimensions:
@@ -37,27 +37,32 @@ dimensions:
   bp: { dtype: int, ordered: true } # the breakpoints every curve below runs through
   site: { over: [generator, bus] } # a dimension that lists its members: the legend prints it as a subset of their product
   corridor: { over: [from_bus, bus], missing: refused } # one set twice as members, through its alias, and every combination required: the product itself
+  zoning: { over: [generator, snapshot], missing: refused }
+  wiring: { over: [generator, bus], missing: absent }
 
-relations:
-  gen_bus: { key: generator, values: bus }
-  zone_of: { key: bus, values: zone }
-  area_of: { key: bus, values: zone, missing: absent } # a second map into the same set, to compare against; a bus may be in no area
-  season_of: { key: snapshot, values: season }
-  gen_zone: { key: [generator, snapshot], values: zone } # a map keyed by two dimensions: a call sums one away and joins on the other
-  rep_of: { key: snapshot, values: { rep: snapshot } } # a map into its own dimension: the representative snapshot
-  connection: { key: [generator, bus], missing: absent } # a bare relation, with no value columns: many-to-many, read only by sum with both ends named
-  gen_bt: { key: generator, values: [bus, technology] } # one table with two value columns, read to both at once
+mappings:
+  generator:
+    bus: { dim: bus }
+    technology: { dim: technology }
+  bus:
+    zone: { dim: zone }
+    area: { dim: zone, missing: absent }
+  snapshot:
+    season: { dim: season }
+    rep: { dim: snapshot }
+  zoning:
+    zone: { dim: zone }
 
 parameters:
   p_max: { dims: [generator], missing: .inf } # a value: the legend says what a missing row reads as
   p_min: { dims: [generator] }
   cost: { dims: [generator], missing: 0 } # a reading: the legend names it
-  load: { dims: [snapshot, bus], missing: { by: "zone_of[zone]", fill: { north: 0, south: absent } } } # a reading per label of a relation column: the legend lists each, then otherwise
+  load: { dims: [snapshot, bus], missing: { by: "bus[zone]", fill: { north: 0, south: absent } } } # a reading per label of a mapping column: the legend lists each, then otherwise
   is_flexible: { dims: [generator], dtype: bool, missing: false }
   zone_cap: { dims: [zone] }
   corridor_cap: { dims: [corridor] } # over a dimension whose two members hold the same labels
   tech_cap: { dims: [bus, technology], missing: absent }
-  link_eff: { dims: [generator, bus], where: connection, missing: 1 }
+  link_eff: { dims: [generator, bus], where: wiring, missing: 1 }
   susceptance: { dims: [from_bus, bus], missing: 0 } # over one set twice, through its alias
   min_up: { dims: [generator], dtype: int }
   eta: { dims: [generator] } # a Greek name that is *given*, so the rule wins and it prints as the word
@@ -75,15 +80,17 @@ parameters:
 | Symbol | Meaning |
 |---|---|
 | $`\mathcal{B}`$ | index $`b`$ — `bp` |
-| $`\mathcal{U}`$ | index $`u`$ — `bus` with $`\mathrm{area\_of}: \mathcal{U} \to \mathcal{Z},\ \mathrm{connection} \subseteq \mathcal{U} \times \mathcal{G},\ \mathrm{gen\_bt}: \mathcal{G} \to \mathcal{U} \times \mathcal{E},\ \mathrm{gen\_bus}: \mathcal{G} \to \mathcal{U},\ \mathrm{zone\_of}: \mathcal{U} \to \mathcal{Z}`$, `area_of` is `absent` where the data has no row, `connection` is `absent` where the data has no row |
+| $`\mathcal{U}`$ | index $`u`$ — `bus` with $`\mathrm{area}: \mathcal{U} \to \mathcal{Z},\ \mathrm{zone}: \mathcal{U} \to \mathcal{Z},\ \mathrm{bus}: \mathcal{G} \to \mathcal{U}`$, `bus[area]` is `absent` where the data gives no label |
 | $`\mathcal{C}`$ | index $`c`$ — `corridor`, $`\mathcal{C} = \mathcal{U} \times \mathcal{U}`$ |
 | $`\mathcal{U}`$ | index $`u'`$ — `from_bus`, an alias of `bus` |
-| $`\mathcal{G}`$ | index $`g`$ — `generator` with $`\mathrm{connection} \subseteq \mathcal{U} \times \mathcal{G},\ \mathrm{gen\_bt}: \mathcal{G} \to \mathcal{U} \times \mathcal{E},\ \mathrm{gen\_bus}: \mathcal{G} \to \mathcal{U},\ \mathrm{gen\_zone}: \mathcal{G} \times \mathcal{T} \to \mathcal{Z}`$, `connection` is `absent` where the data has no row |
-| $`\mathcal{S}`$ | index $`s`$ — `season` with $`\mathrm{season\_of}: \mathcal{T} \to \mathcal{S}`$ |
+| $`\mathcal{G}`$ | index $`g`$ — `generator` with $`\mathrm{bus}: \mathcal{G} \to \mathcal{U},\ \mathrm{technology}: \mathcal{G} \to \mathcal{E}`$ |
+| $`\mathcal{S}`$ | index $`s`$ — `season` with $`\mathrm{season}: \mathcal{T} \to \mathcal{S}`$ |
 | $`\mathcal{I}`$ | index $`i`$ — `site`, $`\mathcal{I} \subseteq \mathcal{U} \times \mathcal{G}`$ |
-| $`\mathcal{T}`$ | index $`t`$ — `snapshot` (`int` coordinates) with $`\mathrm{gen\_zone}: \mathcal{G} \times \mathcal{T} \to \mathcal{Z},\ \mathrm{rep\_of}: \mathcal{T} \to \mathcal{T},\ \mathrm{season\_of}: \mathcal{T} \to \mathcal{S}`$ |
-| $`\mathcal{E}`$ | index $`e`$ — `technology` with $`\mathrm{gen\_bt}: \mathcal{G} \to \mathcal{U} \times \mathcal{E}`$ |
-| $`\mathcal{Z}`$ | index $`z`$ — `zone` (labels `north`, `south`) with $`\mathrm{area\_of}: \mathcal{U} \to \mathcal{Z},\ \mathrm{gen\_zone}: \mathcal{G} \times \mathcal{T} \to \mathcal{Z},\ \mathrm{zone\_of}: \mathcal{U} \to \mathcal{Z}`$, `area_of` is `absent` where the data has no row |
+| $`\mathcal{T}`$ | index $`t`$ — `snapshot` (`int` coordinates) with $`\mathrm{rep}: \mathcal{T} \to \mathcal{T},\ \mathrm{season}: \mathcal{T} \to \mathcal{S}`$ |
+| $`\mathcal{E}`$ | index $`e`$ — `technology` with $`\mathrm{technology}: \mathcal{G} \to \mathcal{E}`$ |
+| $`\mathcal{W}`$ | index $`w`$ — `wiring`, $`\mathcal{W} \subseteq \mathcal{U} \times \mathcal{G}`$ |
+| $`\mathcal{Z}`$ | index $`z`$ — `zone` (labels `north`, `south`) with $`\mathrm{area}: \mathcal{U} \to \mathcal{Z},\ \mathrm{zone}: \mathcal{U} \to \mathcal{Z},\ \mathrm{zone}: \mathcal{O} \to \mathcal{Z}`$, `bus[area]` is `absent` where the data gives no label |
+| $`\mathcal{O}`$ | index $`o`$ — `zoning`, $`\mathcal{O} = \mathcal{G} \times \mathcal{T}`$ with $`\mathrm{zone}: \mathcal{O} \to \mathcal{Z}`$ |
 
 #### Parameters
 
@@ -100,8 +107,8 @@ parameters:
 | $`\mathrm{growth}`$ | `growth` (scalar) |
 | $`\mathrm{is\_flexible}`$ | `is_flexible` over $`\mathcal{G}`$, `false` where the data has no row |
 | $`\mathrm{lead}`$ | `lead` over $`\mathcal{G}`$ |
-| $`\mathrm{link\_eff}`$ | `link_eff` over $`\mathcal{U} \times \mathcal{G}`$, only where $`\left( u,\ g \right) \in \mathrm{connection}`$, $`1`$ where the data has no row |
-| $`\mathrm{load}`$ | `load` over $`\mathcal{U} \times \mathcal{T}`$, where the data has no row: $`0`$ where `zone_of[zone]` is `north`, `absent` where `zone_of[zone]` is `south`, `refused` otherwise |
+| $`\mathrm{link\_eff}`$ | `link_eff` over $`\mathcal{U} \times \mathcal{G}`$, only where $`\left( u,\ g \right) \in \mathcal{W}`$, $`1`$ where the data has no row |
+| $`\mathrm{load}`$ | `load` over $`\mathcal{U} \times \mathcal{T}`$, where the data has no row: $`0`$ where `bus[zone]` is `north`, `absent` where `bus[zone]` is `south`, `refused` otherwise |
 | $`\mathrm{min\_up}`$ | `min_up` over $`\mathcal{G}`$ |
 | $`\mathrm{p}^{\mathrm{max}}`$ | `p_max` over $`\mathcal{G}`$, $`\infty`$ where the data has no row |
 | $`\mathrm{p}^{\mathrm{min}}`$ | `p_min` over $`\mathcal{G}`$ |
@@ -128,6 +135,7 @@ parameters:
 | $`\mathit{op\_cost}`$ | `op_cost` over $`\mathcal{G} \times \mathcal{T}`$ |
 | $`p`$ | `p` over $`\mathcal{G} \times \mathcal{T}`$ |
 | $`\mathit{reserve}`$ | `reserve` (scalar) |
+| $`\mathit{routed}`$ | `routed` over $`\mathcal{W} \times \mathcal{T}`$ |
 | $`\mathit{site\_out}`$ | `site_out` over $`\mathcal{I} \times \mathcal{T}`$ |
 | $`\mathit{slack}`$ | `slack` over $`\mathcal{T}`$ |
 | $`\mathit{spare}`$ | `spare` over $`\mathcal{G}`$ |
@@ -155,9 +163,9 @@ parameters:
 |---|---|
 | $`t \ominus k`$ | `edge='wrap'` — $`t-k`$, cyclic |
 | $`t \boxminus_{v} k`$ | `edge=v` — $`t-k`$, and $`v`$ past the edge |
-| $`t \ominus^{\mathrm{relation}(t)} k`$ | `within=relation[...]` — $`t-k`$ inside the group of $`t`$ |
+| $`t \ominus^{\mathrm{mapping}(t)} k`$ | `within=dimension[...]` — $`t-k`$ inside the group of $`t`$ |
 | $`\mathrm{pos}(t)`$ | `position()` — the position of $`t`$, counted from $`0`$; $`t`$ is the label |
-| $`\mathrm{pos}_{\mathrm{relation}(t)}(t)`$ | `position(within=relation[...])` — the position of $`t`$ inside its group |
+| $`\mathrm{pos}_{\mathrm{mapping}(t)}(t)`$ | `position(within=dimension[...])` — the position of $`t`$ inside its group |
 | $`\lvert \mathcal{T} \rvert`$ | the size of $`\mathcal{T}`$; $`\lvert \mathcal{T} \rvert - 1`$ is the last position |
 
 ### Variable domains
@@ -204,19 +212,19 @@ variables:
 \mathit{slack}_{t} \le 100 \qquad \forall\, t \in \mathcal{T}
 ```
 
-#### Bound looked up through a relation
+#### Bound looked up through a mapping
 
-an upper bound read through a relation: the limit of the zone of each bus
+an upper bound read through a mapping: the limit of the zone of each bus
 
 ```yaml
 variables:
   bus_out:
     dims: [snapshot, bus]
-    bounds: { lower: 0, upper: "at(zone_cap, by=zone_of[zone])" }
+    bounds: { lower: 0, upper: "at(zone_cap, by=bus[zone])" }
 ```
 
 ```math
-0 \le \mathit{bus\_out}_{u,t} \le \mathrm{zone\_cap}_{\mathrm{zone\_of}(u)} \qquad \forall\, u \in \mathcal{U},\ t \in \mathcal{T}
+0 \le \mathit{bus\_out}_{u,t} \le \mathrm{zone\_cap}_{\mathrm{zone}(u)} \qquad \forall\, u \in \mathcal{U},\ t \in \mathcal{T}
 ```
 
 #### Variable over a dimension with members
@@ -231,7 +239,23 @@ variables:
 ```
 
 ```math
-0 \le \mathit{site\_out}_{i,t} \le \mathrm{p}^{\mathrm{max}}_{\mathrm{site.generator}(i)} \qquad \forall\, i \in \mathcal{I},\ t \in \mathcal{T}
+0 \le \mathit{site\_out}_{i,t} \le \mathrm{p}^{\mathrm{max}}_{\mathrm{generator}(i)} \qquad \forall\, i \in \mathcal{I},\ t \in \mathcal{T}
+```
+
+#### Variable narrowed by a dimension with members
+
+narrowed by a dimension with members, so it ranges over the pairs the dimension lists
+
+```yaml
+variables:
+  routed:
+    dims: [snapshot, generator, bus]
+    where: wiring
+    bounds: { lower: 0 }
+```
+
+```math
+\mathit{routed}_{u,g,t} \ge 0 \qquad \forall\, \left( u,\ g \right) \in \mathcal{W},\ t \in \mathcal{T}
 ```
 
 #### Unbounded variable
@@ -416,19 +440,19 @@ objective:
 \max \sum_{g \in \mathcal{G},\ t \in \mathcal{T}} p_{g,t} \cdot \mathrm{cost}_{g} + \sum_{g \in \mathcal{G},\ t \in \mathcal{T}} p_{g,t} \cdot p_{g,t} \cdot \mathrm{cost}_{g} + \sum_{g \in \mathcal{G},\ t \in \mathcal{T}} p_{g,t} \cdot \mathrm{cost}_{g} \cdot \mathrm{growth}^{\mathrm{lead}_{g}} + \sum_{g \in \mathcal{G},\ t \in \mathcal{T}} p_{g,t} \cdot \left( \mathrm{growth}^{\mathrm{lead}_{g}} \right)^{2} + \sum_{g \in \mathcal{G},\ t \in \mathcal{T}} p_{g,t} \cdot \mathrm{p}^{\mathrm{max}}_{g} - \mathit{reserve} - \mathit{headroom}
 ```
 
-### Relations
+### Mappings
 
-#### Sum through a relation
+#### Sum through a mapping
 
 ```yaml
 constraints:
   balance:
     dims: [snapshot, bus]
-    expression: sum(p, over=generator, by=gen_bus[bus]) + spill - slack == load
+    expression: sum(p, over=generator, by=generator[bus]) + spill - slack == load
 ```
 
 ```math
-\sum_{g \in \mathcal{G} \,:\, \mathrm{gen\_bus}(g) = u} p_{g,t} + \mathit{spill}_{t} - \mathit{slack}_{t} = \mathrm{load}_{u,t} \qquad \forall\, u \in \mathcal{U},\ t \in \mathcal{T}
+\sum_{g \in \mathcal{G} \,:\, \mathrm{bus}(g) = u} p_{g,t} + \mathit{spill}_{t} - \mathit{slack}_{t} = \mathrm{load}_{u,t} \qquad \forall\, u \in \mathcal{U},\ t \in \mathcal{T}
 ```
 
 #### Sum over every dimension
@@ -446,37 +470,37 @@ constraints:
 \sum_{g \in \mathcal{G},\ t \in \mathcal{T}} p_{g,t} \le \mathrm{budget}
 ```
 
-#### `at` through a relation
+#### `at` through a mapping
 
-at(), which re-indexes through a relation instead of an offset
+at(), which re-indexes through a mapping instead of an offset
 
 ```yaml
 constraints:
   lookup:
     dims: [snapshot, bus]
-    expression: spill <= at(zone_cap, by=zone_of[zone])
+    expression: spill <= at(zone_cap, by=bus[zone])
 ```
 
 ```math
-\mathit{spill}_{t} \le \mathrm{zone\_cap}_{\mathrm{zone\_of}(u)} \qquad \forall\, u \in \mathcal{U},\ t \in \mathcal{T}
+\mathit{spill}_{t} \le \mathrm{zone\_cap}_{\mathrm{zone}(u)} \qquad \forall\, u \in \mathcal{U},\ t \in \mathcal{T}
 ```
 
-#### Sum into two value columns
+#### Sum through two mappings
 
-one table read to two value columns: the domain carries a condition per column
+one table read to two mappings: the domain carries a condition per column
 
 ```yaml
 constraints:
   grouped_once:
     dims: [snapshot, bus, technology]
-    expression: sum(p, over=generator, by=gen_bt[bus, technology]) <= tech_cap
+    expression: sum(p, over=generator, by=generator[bus, technology]) <= tech_cap
 ```
 
 ```math
-\sum_{g \in \mathcal{G} \,:\, \mathrm{gen\_bt.bus}(g) = u \wedge \mathrm{gen\_bt.technology}(g) = e} p_{g,t} \le \mathrm{tech\_cap}_{u,e} \qquad \forall\, u \in \mathcal{U},\ t \in \mathcal{T},\ e \in \mathcal{E}
+\sum_{g \in \mathcal{G} \,:\, \mathrm{bus}(g) = u \wedge \mathrm{technology}(g) = e} p_{g,t} \le \mathrm{tech\_cap}_{u,e} \qquad \forall\, u \in \mathcal{U},\ t \in \mathcal{T},\ e \in \mathcal{E}
 ```
 
-#### `at` through two value columns
+#### `at` through two mappings
 
 the same table joined the other way, reading one slot through two columns
 
@@ -484,61 +508,76 @@ the same table joined the other way, reading one slot through two columns
 constraints:
   looked_up_once:
     dims: [generator]
-    expression: units <= at(tech_cap, by=gen_bt[bus, technology])
+    expression: units <= at(tech_cap, by=generator[bus, technology])
 ```
 
 ```math
-\mathit{units}_{g} \le \mathrm{tech\_cap}_{\mathrm{gen\_bt.bus}(g),\mathrm{gen\_bt.technology}(g)} \qquad \forall\, g \in \mathcal{G}
+\mathit{units}_{g} \le \mathrm{tech\_cap}_{\mathrm{bus}(g),\mathrm{technology}(g)} \qquad \forall\, g \in \mathcal{G}
 ```
 
-#### Shift within one value column
+#### Shift within one mapping
 
-a partition grouped by one named value column of a two-value table, and a position within both
+a partition grouped by one of two mappings, and a position within both
 
 ```yaml
 constraints:
   within_bus:
     dims: [generator]
-    where: "position(generator, within=gen_bt[bus, technology]) == 0"
-    expression: units <= shift(units, along=generator, offset=1, edge=0, within=gen_bt[bus])
+    where: "position(generator, within=generator[bus, technology]) == 0"
+    expression: units <= shift(units, along=generator, offset=1, edge=0, within=generator[bus])
 ```
 
 ```math
-\mathit{units}_{g} \le \mathit{units}_{g \boxminus_{0}^{\mathrm{gen\_bt.bus}(g)} 1} \qquad \forall\, g \in \mathcal{G} \,:\, \mathrm{pos}_{\left( \mathrm{gen\_bt.bus}(g),\ \mathrm{gen\_bt.technology}(g) \right)}(g) = 0
+\mathit{units}_{g} \le \mathit{units}_{g \boxminus_{0}^{\mathrm{bus}(g)} 1} \qquad \forall\, g \in \mathcal{G} \,:\, \mathrm{pos}_{\left( \mathrm{bus}(g),\ \mathrm{technology}(g) \right)}(g) = 0
 ```
 
-#### Sum through a bare relation
+#### Sum through the members of a dimension
 
-a sum through a bare relation: the domain is a row of the relation rather than a function's value
+a sum through a dimension with members: the domain is a row of the mapping rather than a function's value
 
 ```yaml
 constraints:
-  relational:
+  wired:
     dims: [snapshot, bus]
-    expression: sum(p, over=generator, by=connection[bus]) <= load
+    expression: sum(p, over=generator, by=wiring[bus]) <= load
 ```
 
 ```math
-\sum_{g \in \mathcal{G} \,:\, \left( u,\ g \right) \in \mathrm{connection}} p_{g,t} \le \mathrm{load}_{u,t} \qquad \forall\, u \in \mathcal{U},\ t \in \mathcal{T}
+\sum_{g \in \mathcal{G} \,:\, \left( u,\ g \right) \in \mathcal{W}} p_{g,t} \le \mathrm{load}_{u,t} \qquad \forall\, u \in \mathcal{U},\ t \in \mathcal{T}
 ```
 
-#### Bare relation as a condition
+#### Dimension with members as a condition
 
-a bare relation as a where: the row of the frame has to be a member of the relation
+a dimension with members as a where: the row of the frame has to be a member of the mapping
 
 ```yaml
 constraints:
   connected:
     dims: [snapshot, generator, bus]
-    where: "connection"
+    where: "wiring"
     expression: p <= load
 ```
 
 ```math
-p_{g,t} \le \mathrm{load}_{u,t} \qquad \forall\, u \in \mathcal{U},\ g \in \mathcal{G},\ t \in \mathcal{T} \,:\, \left( u,\ g \right) \in \mathrm{connection}
+p_{g,t} \le \mathrm{load}_{u,t} \qquad \forall\, \left( u,\ g \right) \in \mathcal{W},\ t \in \mathcal{T}
 ```
 
-#### Map into its own dimension
+#### Sum of a variable narrowed by a dimension with members
+
+a sum of that variable ranges over the same pairs, not over the product of the members
+
+```yaml
+constraints:
+  routed_total:
+    dims: [snapshot]
+    expression: sum(routed, over=[generator, bus]) <= spill
+```
+
+```math
+\sum_{\left( u,\ g \right) \in \mathcal{W}} \mathit{routed}_{u,g,t} \le \mathit{spill}_{t} \qquad \forall\, t \in \mathcal{T}
+```
+
+#### Mapping onto its own dimension
 
 a map into its own dimension, read both ways: the frame is unchanged and the index is primed
 
@@ -546,11 +585,11 @@ a map into its own dimension, read both ways: the frame is unchanged and the ind
 constraints:
   representative:
     dims: [snapshot]
-    expression: sum(spill, over=snapshot, by=rep_of[rep]) <= at(spill, by=rep_of[rep])
+    expression: sum(spill, over=snapshot, by=snapshot[rep]) <= at(spill, by=snapshot[rep])
 ```
 
 ```math
-\sum_{t' \in \mathcal{T} \,:\, \mathrm{rep\_of}(t') = t} \mathit{spill}_{t'} \le \mathit{spill}_{\mathrm{rep\_of}(t)} \qquad \forall\, t \in \mathcal{T}
+\sum_{t' \in \mathcal{T} \,:\, \mathrm{rep}(t') = t} \mathit{spill}_{t'} \le \mathit{spill}_{\mathrm{rep}(t)} \qquad \forall\, t \in \mathcal{T}
 ```
 
 #### Alias of a dimension
@@ -583,7 +622,7 @@ constraints:
 \theta_{u} = \sum_{u' \in \mathcal{U} \,:\, u' = u} \sum_{u'' \in \mathcal{U}} \mathrm{susceptance}_{u'',u'} \qquad \forall\, u \in \mathcal{U}
 ```
 
-#### Sum through a two-key map
+#### Sum through a mapping of a dimension with members
 
 a grouping through a two-key map, summing one key away: the condition reads the other, and the row keeps it
 
@@ -591,14 +630,14 @@ a grouping through a two-key map, summing one key away: the condition reads the 
 constraints:
   zonal:
     dims: [snapshot, zone]
-    expression: sum(p, over=generator, by=gen_zone[zone]) <= zone_cap
+    expression: sum(p, over=generator, by=zoning[zone]) <= zone_cap
 ```
 
 ```math
-\sum_{g \in \mathcal{G} \,:\, \mathrm{gen\_zone}(g,\ t) = z} p_{g,t} \le \mathrm{zone\_cap}_{z} \qquad \forall\, t \in \mathcal{T},\ z \in \mathcal{Z}
+\sum_{g \in \mathcal{G} \,:\, \mathrm{zone}(g,\ t) = z} p_{g,t} \le \mathrm{zone\_cap}_{z} \qquad \forall\, t \in \mathcal{T},\ z \in \mathcal{Z}
 ```
 
-#### Sum over the other key of a two-key map
+#### Sum over the other member
 
 the same table summing its other key away
 
@@ -606,29 +645,29 @@ the same table summing its other key away
 constraints:
   zonal_history:
     dims: [generator, zone]
-    expression: sum(p, over=snapshot, by=gen_zone[zone]) <= zone_cap
+    expression: sum(p, over=snapshot, by=zoning[zone]) <= zone_cap
 ```
 
 ```math
-\sum_{t \in \mathcal{T} \,:\, \mathrm{gen\_zone}(g,\ t) = z} p_{g,t} \le \mathrm{zone\_cap}_{z} \qquad \forall\, g \in \mathcal{G},\ z \in \mathcal{Z}
+\sum_{t \in \mathcal{T} \,:\, \mathrm{zone}(g,\ t) = z} p_{g,t} \le \mathrm{zone\_cap}_{z} \qquad \forall\, g \in \mathcal{G},\ z \in \mathcal{Z}
 ```
 
-#### Sum between the two keys of a map
+#### Sum between the two members
 
-the same table read between its two key columns: no value column is read, so the domain asks only that the row is there
+the same table read between its two key columns: no mapping is read, so the domain asks only that the row is there
 
 ```yaml
 constraints:
   zonal_membership:
     dims: [snapshot]
-    expression: sum(units, over=generator, by=gen_zone[snapshot]) <= budget
+    expression: sum(units, over=generator, by=zoning[snapshot]) <= budget
 ```
 
 ```math
-\sum_{g \in \mathcal{G} \,:\, \mathrm{gen\_zone}(g,\ t) \text{ is defined}} \mathit{units}_{g} \le \mathrm{budget} \qquad \forall\, t \in \mathcal{T}
+\sum_{g \in \mathcal{G} \,:\, \left( g,\ t \right) \in \mathcal{O}} \mathit{units}_{g} \le \mathrm{budget} \qquad \forall\, t \in \mathcal{T}
 ```
 
-#### `at` through a two-key map
+#### `at` through a mapping of a dimension with members
 
 the same table joined the other way, reading the slot the row's own snapshot puts the generator in
 
@@ -636,12 +675,28 @@ the same table joined the other way, reading the slot the row's own snapshot put
 constraints:
   zonal_lookup:
     dims: [snapshot, generator]
-    where: "gen_zone == 'north' AND position(generator, within=gen_zone[zone]) == 0"
-    expression: p <= at(spill * zone_cap, by=gen_zone[zone])
+    where: "zoning[zone] == 'north' AND position(generator, within=zoning[zone]) == 0"
+    expression: p <= at(spill * zone_cap, by=zoning[zone])
 ```
 
 ```math
-p_{g,t} \le \mathit{spill}_{t} \cdot \mathrm{zone\_cap}_{\mathrm{gen\_zone}(g,\ t)} \qquad \forall\, g \in \mathcal{G},\ t \in \mathcal{T} \,:\, \mathrm{gen\_zone}(g,\ t) = \text{'}\mathrm{north}\text{'} \wedge \mathrm{pos}_{\mathrm{gen\_zone}(g,\ t)}(g) = 0
+p_{g,t} \le \mathit{spill}_{t} \cdot \mathrm{zone\_cap}_{\mathrm{zone}(g,\ t)} \qquad \forall\, g \in \mathcal{G},\ t \in \mathcal{T} \,:\, \mathrm{zone}(g,\ t) = \text{'}\mathrm{north}\text{'} \wedge \mathrm{pos}_{\mathrm{zone}(g,\ t)}(g) = 0
+```
+
+#### `at` spread onto the members of a dimension
+
+an operand over no member lands on the dimension, and a second at spreads it onto the members
+
+```yaml
+constraints:
+  zonal_spread:
+    dims: [snapshot, generator]
+    where: zoning
+    expression: p <= at(at(zone_cap, by=zoning[zone]), by=zoning[generator, snapshot])
+```
+
+```math
+p_{g,t} \le \mathrm{zone\_cap}_{\mathrm{zone}(g,\ t)} \qquad \forall\, \left( g,\ t \right) \in \mathcal{O}
 ```
 
 #### `at` onto the members of a dimension
@@ -733,11 +788,11 @@ names the signed sum on the right of a plus: inlined, its minus prints as a subt
 constraints:
   netted:
     dims: [snapshot, bus]
-    expression: sum(p, over=generator, by=gen_bus[bus]) + net == load
+    expression: sum(p, over=generator, by=generator[bus]) + net == load
 ```
 
 ```math
-\sum_{g \in \mathcal{G} \,:\, \mathrm{gen\_bus}(g) = u} p_{g,t} + \mathit{net}_{t} = \mathrm{load}_{u,t} \qquad \forall\, u \in \mathcal{U},\ t \in \mathcal{T}
+\sum_{g \in \mathcal{G} \,:\, \mathrm{bus}(g) = u} p_{g,t} + \mathit{net}_{t} = \mathrm{load}_{u,t} \qquad \forall\, u \in \mathcal{U},\ t \in \mathcal{T}
 ```
 
 #### Cased expression in a constraint
@@ -823,12 +878,12 @@ expressions:
     dims: [snapshot, generator]
     cases:
       opening: { when: "position(snapshot) == 0", expression: cost }
-      winter: { when: "position(snapshot) > 0 and season_of == 'winter'", expression: cost * 2 }
+      winter: { when: "position(snapshot) > 0 and snapshot[season] == 'winter'", expression: cost * 2 }
     otherwise: 0
 ```
 
 ```math
-\mathrm{startup\_cost}_{g,t} = \begin{cases} \mathrm{cost}_{g} & \text{if } \mathrm{pos}(t) = 0 \\ \mathrm{cost}_{g} \cdot 2 & \text{if } \mathrm{pos}(t) > 0 \wedge \mathrm{season\_of}(t) = \text{'}\mathrm{winter}\text{'} \\ 0 & \text{otherwise} \end{cases} \qquad \forall\, g \in \mathcal{G},\ t \in \mathcal{T}
+\mathrm{startup\_cost}_{g,t} = \begin{cases} \mathrm{cost}_{g} & \text{if } \mathrm{pos}(t) = 0 \\ \mathrm{cost}_{g} \cdot 2 & \text{if } \mathrm{pos}(t) > 0 \wedge \mathrm{season}(t) = \text{'}\mathrm{winter}\text{'} \\ 0 & \text{otherwise} \end{cases} \qquad \forall\, g \in \mathcal{G},\ t \in \mathcal{T}
 ```
 
 #### Data-only expression
@@ -1042,17 +1097,17 @@ p_{g,t \boxminus_{0} \mathrm{lead}} \le \mathrm{p}^{\mathrm{max}}_{g} \qquad \fo
 
 #### Cyclic shift within a group
 
-a translation partitioned by a relation: the group rides on the operator
+a translation partitioned by a mapping: the group rides on the operator
 
 ```yaml
 constraints:
   in_season:
     dims: [snapshot, generator]
-    expression: p <= shift(p, along=snapshot, offset=1, edge='wrap', within=season_of[season])
+    expression: p <= shift(p, along=snapshot, offset=1, edge='wrap', within=snapshot[season])
 ```
 
 ```math
-p_{g,t} \le p_{g,t \ominus^{\mathrm{season\_of}(t)} 1} \qquad \forall\, g \in \mathcal{G},\ t \in \mathcal{T}
+p_{g,t} \le p_{g,t \ominus^{\mathrm{season}(t)} 1} \qquad \forall\, g \in \mathcal{G},\ t \in \mathcal{T}
 ```
 
 #### Filled shift within a group
@@ -1063,11 +1118,11 @@ the same group, with a fill: each season's opening row is kept and given a zero
 constraints:
   held_in_season:
     dims: [snapshot, generator]
-    expression: p <= shift(p, along=snapshot, offset=1, edge=0, within=season_of[season])
+    expression: p <= shift(p, along=snapshot, offset=1, edge=0, within=snapshot[season])
 ```
 
 ```math
-p_{g,t} \le p_{g,t \boxminus_{0}^{\mathrm{season\_of}(t)} 1} \qquad \forall\, g \in \mathcal{G},\ t \in \mathcal{T}
+p_{g,t} \le p_{g,t \boxminus_{0}^{\mathrm{season}(t)} 1} \qquad \forall\, g \in \mathcal{G},\ t \in \mathcal{T}
 ```
 
 ### Trailing windows
@@ -1104,17 +1159,17 @@ constraints:
 
 #### Window within a group
 
-a window partitioned by a relation: the group rides on the operator
+a window partitioned by a mapping: the group rides on the operator
 
 ```yaml
 constraints:
   seasonal_window:
     dims: [snapshot, generator]
-    expression: sum_back(on, along=snapshot, window=3, within=season_of[season]) <= units
+    expression: sum_back(on, along=snapshot, window=3, within=snapshot[season]) <= units
 ```
 
 ```math
-\sum_{t' \in \mathcal{T} \,:\, 0 \le t -^{\mathrm{season\_of}(t)} t' < 3} \mathit{on}_{g,t'} \le \mathit{units}_{g} \qquad \forall\, g \in \mathcal{G},\ t \in \mathcal{T}
+\sum_{t' \in \mathcal{T} \,:\, 0 \le t -^{\mathrm{season}(t)} t' < 3} \mathit{on}_{g,t'} \le \mathit{units}_{g} \qquad \forall\, g \in \mathcal{G},\ t \in \mathcal{T}
 ```
 
 ### Piecewise curves
@@ -1506,17 +1561,17 @@ assumptions:
 \mathrm{lead}_{g} \le 3 \qquad \forall\, g \in \mathcal{G}
 ```
 
-#### Two relations compared
+#### Two mappings compared
 
 two maps into one set, compared row by row
 
 ```yaml
 assumptions:
-  zones_agree: "zone_of == area_of"
+  zones_agree: "bus[zone] == bus[area]"
 ```
 
 ```math
-\mathrm{zone\_of}(u) = \mathrm{area\_of}(u) \qquad \forall\, u \in \mathcal{U}
+\mathrm{zone}(u) = \mathrm{area}(u) \qquad \forall\, u \in \mathcal{U}
 ```
 
 #### Reduction in an assumption
@@ -1562,19 +1617,19 @@ assumptions:
 \mathrm{p}^{\mathrm{min}}_{g} < \mathrm{p}^{\mathrm{max}}_{g} \qquad \forall\, g \in \mathcal{G} \,:\, \mathrm{is\_flexible}_{g}
 ```
 
-#### Assumption with a relation condition
+#### Assumption with a mapping condition
 
-a relation comparison as the where, over a frame two dims wide
+a mapping comparison as the where, over a frame two dims wide
 
 ```yaml
 assumptions:
   northern_demand_is_real:
     holds: "load >= 0"
-    where: "zone_of == 'north'"
+    where: "bus[zone] == 'north'"
 ```
 
 ```math
-\mathrm{load}_{u,t} \ge 0 \qquad \forall\, u \in \mathcal{U},\ t \in \mathcal{T} \,:\, \mathrm{zone\_of}(u) = \text{'}\mathrm{north}\text{'}
+\mathrm{load}_{u,t} \ge 0 \qquad \forall\, u \in \mathcal{U},\ t \in \mathcal{T} \,:\, \mathrm{zone}(u) = \text{'}\mathrm{north}\text{'}
 ```
 
 ### Where conditions
@@ -1619,12 +1674,12 @@ a position in a dimension, and the same position within a group
 constraints:
   first:
     dims: [snapshot, generator]
-    where: "position(snapshot) == 0 OR position(snapshot, within=season_of[season]) == 0"
+    where: "position(snapshot) == 0 OR position(snapshot, within=snapshot[season]) == 0"
     expression: on == 1
 ```
 
 ```math
-\mathit{on}_{g,t} = 1 \qquad \forall\, g \in \mathcal{G},\ t \in \mathcal{T} \,:\, \mathrm{pos}(t) = 0 \vee \mathrm{pos}_{\mathrm{season\_of}(t)}(t) = 0
+\mathit{on}_{g,t} = 1 \qquad \forall\, g \in \mathcal{G},\ t \in \mathcal{T} \,:\, \mathrm{pos}(t) = 0 \vee \mathrm{pos}_{\mathrm{season}(t)}(t) = 0
 ```
 
 #### Position counted from the end
@@ -1635,28 +1690,28 @@ the same two counted from the end, which print against a size rather than as the
 constraints:
   last:
     dims: [snapshot, generator]
-    where: "position(snapshot) == -1 OR position(snapshot, within=season_of[season]) == -1"
+    where: "position(snapshot) == -1 OR position(snapshot, within=snapshot[season]) == -1"
     expression: on == 0
 ```
 
 ```math
-\mathit{on}_{g,t} = 0 \qquad \forall\, g \in \mathcal{G},\ t \in \mathcal{T} \,:\, \mathrm{pos}(t) = \lvert \mathcal{T} \rvert - 1 \vee \mathrm{pos}_{\mathrm{season\_of}(t)}(t) = \lvert \mathcal{T}_{\mathrm{season\_of}(t)} \rvert - 1
+\mathit{on}_{g,t} = 0 \qquad \forall\, g \in \mathcal{G},\ t \in \mathcal{T} \,:\, \mathrm{pos}(t) = \lvert \mathcal{T} \rvert - 1 \vee \mathrm{pos}_{\mathrm{season}(t)}(t) = \lvert \mathcal{T}_{\mathrm{season}(t)} \rvert - 1
 ```
 
-#### Relation compared to a label
+#### Mapping compared to a label
 
-a relation compared to a label, to another relation, and to nothing
+a mapping compared to a label, to another mapping, and to nothing
 
 ```yaml
 constraints:
   northern:
     dims: [snapshot, bus]
-    where: "zone_of == 'north' AND zone_of != area_of AND zone_of"
+    where: "bus[zone] == 'north' AND bus[zone] != bus[area] AND bus[area]"
     expression: slack <= load
 ```
 
 ```math
-\mathit{slack}_{t} \le \mathrm{load}_{u,t} \qquad \forall\, u \in \mathcal{U},\ t \in \mathcal{T} \,:\, \mathrm{zone\_of}(u) = \text{'}\mathrm{north}\text{'} \wedge \mathrm{zone\_of}(u) \neq \mathrm{area\_of}(u) \wedge \mathrm{zone\_of}(u) \text{ is defined}
+\mathit{slack}_{t} \le \mathrm{load}_{u,t} \qquad \forall\, u \in \mathcal{U},\ t \in \mathcal{T} \,:\, \mathrm{zone}(u) = \text{'}\mathrm{north}\text{'} \wedge \mathrm{zone}(u) \neq \mathrm{area}(u) \wedge \mathrm{area}(u) \text{ is defined}
 ```
 
 #### Constant true condition
@@ -1725,18 +1780,18 @@ p_{g,t} \le \mathrm{p}^{\mathrm{max}}_{g} \qquad \forall\, g \in \mathcal{G},\ t
 
 #### Shift and lookup in a condition
 
-a translation under a comparison names its edge, a lookup reads through a relation, and the position keeps the vacated row out
+a translation under a comparison names its edge, a lookup reads through a mapping, and the position keeps the vacated row out
 
 ```yaml
 constraints:
   ramped:
     dims: [snapshot, bus]
-    where: "load - shift(load, along=snapshot, offset=1, edge=0) <= at(zone_cap, by=zone_of[zone]) AND position(snapshot) > 0"
+    where: "load - shift(load, along=snapshot, offset=1, edge=0) <= at(zone_cap, by=bus[zone]) AND position(snapshot) > 0"
     expression: slack <= load
 ```
 
 ```math
-\mathit{slack}_{t} \le \mathrm{load}_{u,t} \qquad \forall\, u \in \mathcal{U},\ t \in \mathcal{T} \,:\, \mathrm{load}_{u,t} - \mathrm{load}_{u,t \boxminus_{0} 1} \le \mathrm{zone\_cap}_{\mathrm{zone\_of}(u)} \wedge \mathrm{pos}(t) > 0
+\mathit{slack}_{t} \le \mathrm{load}_{u,t} \qquad \forall\, u \in \mathcal{U},\ t \in \mathcal{T} \,:\, \mathrm{load}_{u,t} - \mathrm{load}_{u,t \boxminus_{0} 1} \le \mathrm{zone\_cap}_{\mathrm{zone}(u)} \wedge \mathrm{pos}(t) > 0
 ```
 
 #### Reduction in a scalar condition
@@ -1803,20 +1858,20 @@ constraints:
 \mathit{slack}_{t} \le \mathrm{load}_{u,t} \qquad \forall\, u \in \mathcal{U},\ t \in \mathcal{T} \,:\, \mathrm{load}_{u,t} \text{ is defined} \wedge \neg \left( \mathrm{load}_{u,t - 1} \text{ is defined} \right)
 ```
 
-#### Condition through a relation
+#### Condition through a mapping
 
-a condition read through a relation: a bus is held only where its zone has a cap at all
+a condition read through a mapping: a bus is held only where its zone has a cap at all
 
 ```yaml
 constraints:
   zoned:
     dims: [bus]
-    where: "at(zone_cap, by=zone_of[zone])"
+    where: "at(zone_cap, by=bus[zone])"
     expression: theta <= budget
 ```
 
 ```math
-\theta_{u} \le \mathrm{budget} \qquad \forall\, u \in \mathcal{U} \,:\, \mathrm{zone\_cap}_{\mathrm{zone\_of}(u)} \text{ is defined}
+\theta_{u} \le \mathrm{budget} \qquad \forall\, u \in \mathcal{U} \,:\, \mathrm{zone\_cap}_{\mathrm{zone}(u)} \text{ is defined}
 ```
 <!-- notation:end -->
 

@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from functools import cached_property
 from typing import TYPE_CHECKING, Annotated, ClassVar, Literal, Self, TypeVar, cast, get_args, override
 
@@ -42,14 +42,14 @@ from mathspec.errors import did_you_mean, schema_error
 from mathspec.program import (
     ConstraintSense,
     DimensionDtype,
+    LabelMissing,
     ObjectiveSense,
     ParameterDtype,
     ParameterReading,
     PiecewiseMethod,
     Program,
-    Relation,
-    RelationMissing,
     SosType,
+    Table,
     VariableDomain,
 )
 
@@ -77,12 +77,12 @@ __all__ = [
     'GivenSpec',
     'GivenVariableSpec',
     'MacroSpec',
+    'MappingSpec',
     'MissingBySpec',
     'ObjectiveSpec',
     'ParameterSpec',
     'PiecewiseLinkSpec',
     'PiecewiseSpec',
-    'RelationSpec',
     'SosSpec',
     'Spec',
     'VariableSpec',
@@ -197,7 +197,7 @@ NUMERIC_DTYPES: frozenset[ParameterDtype] = frozenset({'float', 'int'})
 
 _MISSING_SCHEMA: dict[str, object] = {
     'anyOf': [
-        {'enum': list(get_args(RelationMissing))},
+        {'enum': list(get_args(LabelMissing))},
         {'type': 'boolean'},
         {'type': 'number'},
         {'enum': ['inf', '-inf']},
@@ -206,7 +206,7 @@ _MISSING_SCHEMA: dict[str, object] = {
 
 _VARIABLE_MISSING_SCHEMA: dict[str, object] = {'anyOf': [{'enum': ['absent']}, {'type': 'number'}]}
 
-_WORDS = ', '.join(get_args(RelationMissing))
+_WORDS = ', '.join(get_args(LabelMissing))
 
 
 def _as_set(model: BaseModel, written: dict[str, object]) -> dict[str, object]:
@@ -264,105 +264,54 @@ def _also_written_as(
     return {'anyOf': [dict(generated), shorthand]}
 
 
-def side_columns(written: str | Sequence[str] | Mapping[str, str] | None) -> tuple[tuple[str, str], ...]:
-    """``(role, dimension)`` per column of one side of a relation, in written order.
+class MappingSpec(_StrictSpec):
+    """A mapping: one label of the dimension ``dim:`` for each label of its subject, the dimension the entry is under.
 
-    A bare name or a list names each column after the dimension it is over; a
-    mapping names the roles, which is what two columns over one dimension need.
-    """
-    if written is None:
-        return ()
-    if isinstance(written, Mapping):
-        return tuple(written.items())
-    return tuple((d, d) for d in ((written,) if isinstance(written, str) else written))
+    Written in YAML under its subject, with ``dim:`` always written::
 
+        mappings:
+          generator:
+            bus: {dim: bus}
+          line:
+            bus0: {dim: bus}
+            bus1: {dim: bus, missing: absent}
+          connection:
+            bus: {dim: bus}
 
-class RelationSpec(_StrictSpec):
-    """A named relation between dimensions: the columns a row is keyed by, and the columns that key determines.
-
-    Each side is a dimension, a list of them, or a mapping of column name to
-    dimension where two columns share one. ``key:`` is the claim the language
-    checks when the data is attached: one row per key tuple, so every ``values:`` column is a
-    function of it. A relation with no ``values:`` is **bare** — every column is
-    in its key, a row is its own identity, and nothing reads it::
-
-        relations:
-          gen_bus: {key: generator, values: bus}
-          gen_bt: {key: [generator], values: [bus, technology]}
-          zone_of: {key: [generator, period], values: zone}
-          ends: {key: line, values: {bus0: bus, bus1: bus}}
-          connection: {key: [generator, bus]}
-
-    A sum joins the table on the columns ``over=`` names and every other key
-    column, and groups by the columns ``by=relation[...]`` names. A lookup
-    joins on the columns it names. The entry fixes no direction. A
-    column is named after its own dimension or after none, so a name in a
-    call reads the same as a column and as a dimension. The map itself is
-    data, and arrives with the rest of it, under the relation's name, one
-    column per role.
+    The name of the mapping is a column of the table of its subject, beside the
+    members of the subject. A call reads it as ``subject[mapping]``:
+    ``sum(by=)`` totals along it, ``at(by=)`` reads through it, ``within=``
+    works in each group of labels it sends to one label, and a condition
+    compares it or tests that a label has one. The labels are data, and
+    arrive in the table of the subject, one column per mapping.
     """
 
-    _label: ClassVar[str] = 'a relation entry'
+    _label: ClassVar[str] = 'a mapping entry'
 
-    key: str | Dims | ByName[str]
-    values: str | Dims | ByName[str] | None = None
-    missing: RelationMissing = 'refused'
-    """Whether every combination of the dimensions of the key needs a row. Under ``refused``, a tool refuses data that
-    leaves one out. Under ``absent``, that combination has no row.
+    dim: str
+    """The dimension whose label the mapping gives each label of its subject."""
+    missing: LabelMissing = 'refused'
+    """Whether every label of the subject needs a label here. Under ``refused``, a tool refuses data that leaves one out.
+    Under ``absent``, that label of the subject has none.
     """
     description: str | None = None
 
     @field_validator('missing', mode='before')
     @classmethod
     def _refused_or_absent(cls, v: object) -> object:
-        """A label is data, so no value fills a gap in a map."""
+        """A label is data, so no value fills a gap in a mapping."""
         if v is None:
             raise _missing_null(
-                'a relation', 'Write absent where a key combination may have no row, or leave the key out for refused.'
+                'a mapping',
+                'Write absent where a label of the subject may have none, or leave the key out for refused.',
             )
-        if v not in get_args(RelationMissing):
+        if v not in get_args(LabelMissing):
             msg = (
-                f'missing: {_as_yaml(v)} on a relation, which takes refused or absent. A key combination with no '
-                f'row is refused, or is not in the relation.'
+                f'missing: {_as_yaml(v)} on a mapping, which takes refused or absent. A label of the subject with '
+                f'no label here is refused, or has none.'
             )
             raise ValueError(msg)
         return v
-
-    @model_validator(mode='after')
-    def _columns_are_names(self) -> RelationSpec:
-        """A column named apart from its dimension is a name; one named after its dimension is held to it with the dimension."""
-        named = [role for side in (self.key, self.values) if isinstance(side, Mapping) for role in side]
-        if unnamed := [role for role in named if not is_lexical_name(role)]:
-            msg = f'column {unnamed[0]!r} is not a name. {NAME_RULE}'
-            raise ValueError(msg)
-        return self
-
-    @property
-    def pairs(self) -> tuple[tuple[str, str], ...]:
-        """``(role, dimension)`` per column, the key's columns first.
-
-        The program calls the same thing [`columns`][mathspec.program.Relation.columns];
-        here the table has no field of its own, being what the two sides make.
-        """
-        return (*side_columns(self.key), *side_columns(self.values))
-
-    @property
-    def roles(self) -> tuple[str, ...]:
-        return tuple(role for role, _ in self.pairs)
-
-    @property
-    def dims(self) -> tuple[str, ...]:
-        return tuple(dim for _, dim in self.pairs)
-
-    @property
-    def key_roles(self) -> tuple[str, ...]:
-        """The key roles, however ``key:`` was written."""
-        return tuple(role for role, _ in side_columns(self.key))
-
-    @property
-    def value_roles(self) -> tuple[str, ...]:
-        """The roles the key determines; empty for a bare relation."""
-        return tuple(role for role, _ in side_columns(self.values))
 
 
 class DimensionSpec(_StrictSpec):
@@ -371,9 +320,9 @@ class DimensionSpec(_StrictSpec):
     A dimension is an axis and nothing else: it declares that the axis exists
     and what its coordinates are typed as. Which coordinates there are is data,
     and arrives when the data is attached; a ``one_of`` only names the labels a
-    coordinate may have. The maps its members carry — a
-    generator's bus, a snapshot's period — are top-level ``relations:``
-    ([`RelationSpec`][]), keyed by their own name.
+    coordinate may have. The labels its own labels have in other dimensions,
+    such as the bus of a generator or the period of a snapshot, are its
+    ``mappings:`` ([`MappingSpec`][]).
     """
 
     _label: ClassVar[str] = 'a dimension entry'
@@ -384,7 +333,7 @@ class DimensionSpec(_StrictSpec):
         | None
     ) = None
     """The labels a ``str`` dimension allows, at least one and each once, sorted by name. At load, mathspec refuses a
-    condition that compares the dimension, or a relation column over it, with any other label.
+    condition that compares the dimension, or a mapping into it, with any other label.
     """
     ordered: bool = False
     """Whether the order in which the data gives the labels is part of the spec. An operator may step or count only along
@@ -392,10 +341,10 @@ class DimensionSpec(_StrictSpec):
     """
     over: Dims | None = None
     """The members of the dimension, a list of dimensions; an alias lists one dimension twice. A label of the dimension is
-    then one tuple of member labels, and the entry implies a relation of the same name with one value column per member.
+    then one tuple of member labels, and the table of the dimension has one column per member.
     The order of the members has no meaning.
     """
-    missing: RelationMissing = 'absent'
+    missing: LabelMissing = 'absent'
     """Whether every combination of member labels needs a tuple. Under ``absent``, the data lists the tuples that exist.
     Under ``refused``, a tool refuses data that leaves a combination out.
     """
@@ -421,7 +370,7 @@ class DimensionSpec(_StrictSpec):
     @classmethod
     def _absent_or_refused(cls, v: object) -> object:
         """A tuple is a label, so no value fills a combination the data leaves out."""
-        if v not in get_args(RelationMissing):
+        if v not in get_args(LabelMissing):
             msg = (
                 f'missing: {_as_yaml(v)} on a dimension, which takes absent or refused. A combination of member '
                 f'labels with no tuple is not in the dimension, or is refused.'
@@ -442,7 +391,7 @@ class DimensionSpec(_StrictSpec):
         if self.ordered:
             raise ValueError(
                 f'`ordered: true` is on a dimension with `over:`, and mathspec orders no dimension with members. '
-                f'Declare the entry that steps over {list(self.members)}, with `where:` a relation that lists the tuples, and '
+                f'Declare the entry that steps over {list(self.members)}, with `where:` this dimension, and '
                 f'declare the member it steps along `ordered: true`.'
             )
         for key in ('dtype', 'one_of'):
@@ -498,7 +447,7 @@ def _a_reading(v: object) -> object:
         )
     if v in ('inf', '-inf'):
         return float(cast('str', v))
-    if isinstance(v, str) and v not in get_args(RelationMissing):
+    if isinstance(v, str) and v not in get_args(LabelMissing):
         msg = f'missing is the string {v!r}. It takes {_WORDS}, or a value: a number, true or false.'
         raise ValueError(msg)
     if isinstance(v, float) and math.isnan(v):
@@ -543,28 +492,29 @@ def _a_label_reading(v: object) -> object:
     return _a_reading(v)
 
 
-_Reading = Annotated[RelationMissing | bool | int | float, BeforeValidator(_a_reading), WithJsonSchema(_MISSING_SCHEMA)]
+_Reading = Annotated[LabelMissing | bool | int | float, BeforeValidator(_a_reading), WithJsonSchema(_MISSING_SCHEMA)]
 _LabelReading = Annotated[
-    RelationMissing | bool | int | float, BeforeValidator(_a_label_reading), WithJsonSchema(_MISSING_SCHEMA)
+    LabelMissing | bool | int | float, BeforeValidator(_a_label_reading), WithJsonSchema(_MISSING_SCHEMA)
 ]
 
 
 class MissingBySpec(_StrictSpec):
-    """A ``missing:`` that reads a missing row by the label a relation gives its coordinate.
+    """A ``missing:`` that reads a missing row by the label a mapping gives its coordinate.
 
-    ``by:`` names one value column of a relation keyed by dimensions of the
-    parameter, as ``relation[column]``. ``fill:`` maps labels of that column to
+    ``by:`` names one mapping of a dimension of the parameter, or of a
+    dimension whose members the parameter is over, as ``subject[mapping]``. ``fill:`` maps labels of that mapping to
     a reading each, and ``otherwise:`` reads every other coordinate,
     ``refused`` where it is left out. Each reading is one that a plain
     ``missing:`` takes::
 
-        relations:
-          component_of: {key: entity, values: component}
+        mappings:
+          entity:
+            component: {dim: component}
         parameters:
           sign:
             dims: [entity]
             missing:
-              by: component_of[component]
+              by: entity[component]
               fill: {Load: -1, ShuntImpedance: -1}
               otherwise: 1
     """
@@ -645,7 +595,7 @@ class ParameterSpec(_StrictSpec):
 
 
 class BoundsSpec(_StrictSpec):
-    """Variable bounds — each side is a finite number, a parameter name, ``at(parameter, by=relation[column])``, or ``None`` where it is open.
+    """Variable bounds — each side is a finite number, a parameter name, ``at(parameter, by=subject[mapping])``, or ``None`` where it is open.
 
     An omitted bound leaves the variable unbounded on that side, not
     implicitly non-negative. An infinity is refused: an open side is ``null``,
@@ -1123,10 +1073,10 @@ class PiecewiseLinkSpec(_StrictSpec):
     sign]``, and serialised back to exactly that form, so a round trip through
     [`Spec.to_yaml`][] reproduces the file.
 
-    A link that names ``by: relation[column]`` reads the curve's weights
-    through the relation, as ``at`` reads an array, and is written as a
-    mapping. Its row is the entry's ``dims:`` with the dims the lookup reads
-    replaced by the key columns it arrives at, so one link emits a row per fine
+    A link that names ``by: subject[mapping]`` reads the curve's weights
+    through the mapping, as ``at`` reads an array, and is written as a
+    YAML mapping. Its row is the entry's ``dims:`` with the dims the lookup reads
+    replaced by the subject it arrives at, so one link emits a row per fine
     coordinate and each reads the curve of the coarse coordinate it maps to.
     """
 
@@ -1136,11 +1086,11 @@ class PiecewiseLinkSpec(_StrictSpec):
     values: str
     sign: ConstraintSense = '=='
     by: str | None = None
-    """The relation and column that the link reads the weights of the curve at, as ``at(..., by=)`` names them."""
+    """The ``subject[mapping]`` that the link reads the weights of the curve at, as ``at(..., by=)`` names it."""
 
     @property
     def walks(self) -> bool:
-        """Whether the link reads the curve's weights through a relation, rather than on the entry's own dims."""
+        """Whether the link reads the curve's weights through a mapping, rather than on the entry's own dims."""
         return self.by is not None
 
     @model_validator(mode='before')
@@ -1209,7 +1159,7 @@ class PiecewiseSpec(_StrictSpec):
     weights per coordinate of it. ``where:`` says which of those coordinates
     have a curve, and how far each runs along ``along`` where it reads that
     dim too; ``activity:`` whether a curve that exists is switched on. A link
-    that walks a relation builds a row per fine coordinate, each reading the
+    that walks a mapping builds a row per fine coordinate, each reading the
     one curve its coarse coordinate has, so how many expressions a curve ties
     is data.
     """
@@ -1232,7 +1182,7 @@ class PiecewiseSpec(_StrictSpec):
     activity: str | None = None
     """The variable that switches each curve off where it is 0, or no switch when the key is left out. A binary variable,
     or an integer one under ``method: incremental``, which from 1 up moves the curve by its point at the first breakpoint
-    once per unit above 1. Written as the name of the variable, or as ``at(<variable>, by=<relation>[<column>])``.
+    once per unit above 1. Written as the name of the variable, or as ``at(<variable>, by=<subject>[<mapping>])``.
     """
     description: str | None = None
 
@@ -1252,7 +1202,7 @@ class PiecewiseSpec(_StrictSpec):
             msg = (
                 'a piecewise entry declares dims:, the dimensions with one curve per coordinate, as a variable '
                 'declares its own. Write the dimensions its links are over, without any that a link adds through '
-                'a relation: dims: [generator, snapshot] for a link on p over [generator, snapshot].'
+                'a mapping: dims: [generator, snapshot] for a link on p over [generator, snapshot].'
             )
             raise ValueError(msg)
         return data
@@ -1272,7 +1222,7 @@ class PiecewiseSpec(_StrictSpec):
         walked = [key for key, link in self.links.items() if link.walks]
         if walked and self.method in ('convex', 'lp'):
             msg = (
-                f"method: {self.method} does not take a link that walks a relation (link '{walked[0]}'). "
+                f"method: {self.method} does not take a link that walks a mapping (link '{walked[0]}'). "
                 f'{_NO_WALK[self.method]} Use method: adjacency, sos2 or incremental.'
             )
             raise ValueError(msg)
@@ -1303,7 +1253,7 @@ class PiecewiseSpec(_StrictSpec):
         if len(v) < 2 and not any(link.walks for link in v.values()):
             msg = (
                 'piecewise needs at least two links ([expression, values, sign?]), or one link that walks a '
-                'relation. One quantity on a curve is a bound, not a curve.'
+                'mapping. One quantity on a curve is a bound, not a curve.'
             )
             raise ValueError(msg)
         if all(link.sign != '==' for link in v.values()):
@@ -1394,7 +1344,8 @@ class Spec(_StrictSpec):
     given: GivenSpec = GivenSpec()
     """What this file uses and does not build ([`GivenSpec`][]). It is empty when the file has no ``given:``."""
     dimensions: ByName[DimensionSpec] = Frozen({})
-    relations: ByName[RelationSpec] = Frozen({})
+    mappings: ByName[ByName[MappingSpec]] = Frozen({})
+    """The mappings of each dimension, by the dimension that is their subject and then by name ([`MappingSpec`][])."""
     parameters: ByName[ParameterSpec] = Frozen({})
     conditions: ByName[ConditionSpec] = Frozen({})
     variables: ByName[VariableSpec] = Frozen({})
@@ -1452,6 +1403,22 @@ class Spec(_StrictSpec):
             )
         except ValidationError as exc:
             raise schema_error(exc) from None
+
+    @field_validator('mappings', mode='before')
+    @classmethod
+    def _dim_is_written(cls, v: object) -> object:
+        """A mapping always writes ``dim:``, so a bare dimension name gets the entry it stands for."""
+        if not isinstance(v, dict):
+            return v
+        for subject, entries in v.items():
+            for name, entry in entries.items() if isinstance(entries, dict) else ():
+                if isinstance(entry, str):
+                    msg = (
+                        f"mapping '{subject}[{name}]' is written as the bare name {entry!r}. A mapping names its "
+                        f'dimension under dim:. Write {name}: {{dim: {entry}}}.'
+                    )
+                    raise ValueError(msg)
+        return v
 
     @field_validator('version')
     @classmethod
@@ -1617,20 +1584,29 @@ def labels_of(spec: Spec, name: str) -> DimensionSpec:
     return spec.dimensions.get(declared.alias, declared) if declared.alias is not None else declared
 
 
-def implied_relations(spec: Spec) -> dict[str, Relation]:
-    """Each relation a dimension implies, under the name of that dimension; the data has no table for one.
+def tables_of(spec: Spec) -> dict[str, Table]:
+    """The table of each dimension that has an alias, members or mappings, under the name of the dimension.
 
-    An alias implies the relation from each of its labels to the same label of
-    the dimension it aliases, read as ``<alias>[<dimension>]``. A dimension
-    with members implies the relation from each tuple to its member labels,
-    read as ``<dimension>[<member>]``. The file declares none of them under
-    ``relations:``, so none collides with the dimension it is named after.
+    The key of a table is the dimension itself. Its non-key columns are the
+    dimension it aliases or its members, each named after its dimension, and
+    its mappings, each named as the file names it. A mapping under
+    ``missing: absent`` is [`partial`][mathspec.program.Table.partial]. A
+    dimension with members also has the [`flat`][mathspec.program.Table.flat]
+    view of the same table, whose key is the members. A subject that is no
+    declared dimension is left out, and the load refuses it.
     """
-    return {
-        name: Relation(((name, name), *columns), (name,))
-        for name, d in spec.dimensions.items()
-        if (columns := ((d.alias, d.alias),) if d.alias in spec.dimensions else tuple((m, m) for m in d.members))
-    }
+    tables: dict[str, Table] = {}
+    for name, d in spec.dimensions.items():
+        mappings = spec.mappings.get(name, Frozen({}))
+        fixed = ((d.alias, d.alias),) if d.alias in spec.dimensions else tuple((m, m) for m in d.members)
+        if not (fixed or mappings):
+            continue
+        mapped = tuple(sorted((role, m.dim) for role, m in mappings.items()))
+        partial = tuple(sorted(role for role, m in mappings.items() if m.missing == 'absent'))
+        flat = Table((*fixed, *mapped), tuple(m for m, _ in fixed), d.missing, partial) if d.members else None
+        values = tuple(sorted((*fixed, *mapped)))
+        tables[name] = Table(((name, name), *values), (name,), partial=partial, flat=flat)
+    return tables
 
 
 def _formulations(asked: tuple[str, ...]) -> tuple[Formulation, ...]:

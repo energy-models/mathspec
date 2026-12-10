@@ -23,10 +23,7 @@ from mathspec.errors import LanguageError
 #: `unit_` entries. Every place a name can stand appears once.
 UNIT = {
     'dimensions': {'snapshot': {'dtype': 'int', 'ordered': True}, 'unit': {'dtype': 'str'}, 'bus': {'dtype': 'str'}},
-    'relations': {
-        'unit_bus': {'key': 'unit', 'values': 'bus'},
-        'unit_ends': {'key': {'unit': 'unit'}, 'values': {'bus0': 'bus'}},
-    },
+    'mappings': {'unit': {'bus': {'dim': 'bus'}, 'bus0': {'dim': 'bus'}}},
     'given': {'expressions': {'total_cost': {'dims': []}}},
     'parameters': {
         'unit_p_max': {'dims': ['unit'], 'description': 'the most a unit_p reaches'},
@@ -43,8 +40,8 @@ UNIT = {
             'cases': {'unit_p': {'when': 'position(snapshot) == 0', 'expression': 0}},
             'otherwise': 'shift(unit_p, along=snapshot, offset=1)',
         },
-        'unit_at_bus': 'sum(unit_p, over=unit, by=unit_bus[bus])',
-        'unit_at_end': 'sum(unit_p, over=unit, by=unit_ends[bus0])',
+        'unit_at_bus': 'sum(unit_p, over=unit, by=unit[bus])',
+        'unit_at_end': 'sum(unit_p, over=unit, by=unit[bus0])',
     },
     'constraints': {
         'unit_ramp': {
@@ -61,11 +58,7 @@ UNIT = {
 
 #: The placeholder names, as a class takes them.
 PLACEHOLDERS = (
-    *(
-        name
-        for section in ('relations', 'parameters', 'conditions', 'variables', 'expressions')
-        for name in UNIT[section]
-    ),
+    *(name for section in ('parameters', 'conditions', 'variables', 'expressions') for name in UNIT[section]),
     'unit_ramp',
     'unit_bounded',
     'unit_twice',
@@ -92,11 +85,9 @@ COST = {
     ('where', 'expected'),
     [
         pytest.param(lambda s: list(s['dimensions']), ['bus', 'generator', 'snapshot'], id='dimension'),
-        pytest.param(lambda s: s['relations']['Generator_bus'], {'key': 'generator', 'values': 'bus'}, id='relation'),
+        pytest.param(lambda s: s['mappings']['generator']['bus'], {'dim': 'bus'}, id='mapping-under-its-subject'),
         pytest.param(
-            lambda s: s['relations']['Generator_ends'],
-            {'key': {'generator': 'generator'}, 'values': {'bus0': 'bus'}},
-            id='relation-column',
+            lambda s: s['mappings']['generator']['bus0'], {'dim': 'bus'}, id='mapping-named-after-no-dimension'
         ),
         pytest.param(lambda s: s['parameters']['Generator_cost']['dims'], ['generator', 'snapshot'], id='dims'),
         pytest.param(lambda s: s['variables']['Generator_p']['where'], 'Generator_on', id='where'),
@@ -110,13 +101,13 @@ COST = {
         ),
         pytest.param(
             lambda s: s['expressions']['Generator_at_bus'],
-            'sum(Generator_p, over=generator, by=Generator_bus[bus])',
+            'sum(Generator_p, over=generator, by=generator[bus])',
             id='one-line-expression',
         ),
         pytest.param(
             lambda s: s['expressions']['Generator_at_end'],
-            'sum(Generator_p, over=generator, by=Generator_ends[bus0])',
-            id='column-not-renamed',
+            'sum(Generator_p, over=generator, by=generator[bus0])',
+            id='mapping-not-renamed',
         ),
         pytest.param(
             lambda s: s['constraints']['Generator_ramp']['expression'],
@@ -167,11 +158,11 @@ def test_a_quoted_label_spelt_like_a_renamed_name_stays():
     """A label is data: `'gas'` names a coordinate, not the dimension `gas`."""
     spec = {
         'dimensions': {'gas': {'dtype': 'str'}, 'tech': {'dtype': 'str'}},
-        'relations': {'tech_gas': {'key': 'tech', 'values': 'gas'}},
-        'conditions': {'fossil': {'condition': "tech_gas[gas] == 'gas'"}},
+        'mappings': {'tech': {'gas': {'dim': 'gas'}}},
+        'conditions': {'fossil': {'condition': "tech[gas] == 'gas'"}},
     }
     renamed = rename(spec, {'gas': 'fuel'})
-    assert renamed.conditions['fossil'].condition == "tech_gas[fuel] == 'gas'"
+    assert renamed.conditions['fossil'].condition == "tech[fuel] == 'gas'"
 
 
 def test_a_fixed_choice_spelt_like_a_renamed_name_stays():
@@ -313,9 +304,9 @@ def test_a_function_is_asked_once_for_each_name_the_spec_has():
         ),
         pytest.param(
             {'unit_cost': 'bus0'},
-            r"rename changes 'unit_cost' to 'bus0', and 'bus0' is also a column of the relation 'unit_ends'\. "
-            r'Give the column another name in the file, or choose another name\.',
-            id='a-new-name-that-is-a-column',
+            r"rename changes 'unit_cost' to 'bus0', and 'bus0' is also a mapping of 'unit'\. "
+            r'Give the mapping another name in the file, or choose another name\.',
+            id='a-new-name-that-is-a-mapping',
         ),
         pytest.param(
             {'unit_cost': 'unit_p_max'}.get,
@@ -339,29 +330,29 @@ def test_a_map_the_spec_cannot_take_is_refused(names, message):
         rename(UNIT, names)
 
 
-def test_a_name_that_is_also_a_column_of_a_relation_is_refused():
-    """`ends[bus0]` selects a column, and a rename of the parameter `bus0` would change it too."""
+def test_a_name_that_is_also_a_column_of_a_mapping_is_refused():
+    """`line[bus0]` selects a column, and a rename of the parameter `bus0` would change it too."""
     spec = {
         'dimensions': {'line': {'dtype': 'str'}, 'bus': {'dtype': 'str'}},
-        'relations': {'ends': {'key': 'line', 'values': {'bus0': 'bus', 'bus1': 'bus'}}},
+        'mappings': {'line': {'bus0': {'dim': 'bus'}, 'bus1': {'dim': 'bus'}}},
         'parameters': {'bus0': {'dims': ['bus']}},
         'variables': {'flow': {'dims': ['line']}},
-        'expressions': {'sent': 'sum(flow, over=line, by=ends[bus0])'},
+        'expressions': {'sent': 'sum(flow, over=line, by=line[bus0])'},
     }
-    with pytest.raises(LanguageError, match=r"'bus0' is also a column of the relation 'ends'"):
+    with pytest.raises(LanguageError, match=r"'bus0' is also a mapping of 'line'"):
         rename(spec, {'bus0': 'price'})
 
 
 @pytest.mark.parametrize(
-    ('dimensions', 'relations', 'parameter', 'names', 'by'),
+    ('dimensions', 'mappings', 'parameter', 'names', 'by'),
     [
         pytest.param(
             {'g': {}, 'h': {'one_of': ['north', 'south']}, 'north': {}},
-            {'lk': {'key': 'g', 'values': 'h'}},
-            {'dims': ['g'], 'missing': {'by': 'lk[h]', 'fill': {'north': 0}, 'otherwise': 'absent'}},
-            {'lk': 'zone_of', 'h': 'zone', 'north': 'n'},
-            'zone_of[zone]',
-            id='a-declared-relation',
+            {'g': {'h': {'dim': 'h'}}},
+            {'dims': ['g'], 'missing': {'by': 'g[h]', 'fill': {'north': 0}, 'otherwise': 'absent'}},
+            {'g': 'unit', 'h': 'zone', 'north': 'n'},
+            'unit[zone]',
+            id='a-mapping-named-after-its-dimension',
         ),
         pytest.param(
             {'g': {}, 'b': {'one_of': ['north', 'south']}, 'pair': {'over': ['g', 'b']}},
@@ -369,20 +360,20 @@ def test_a_name_that_is_also_a_column_of_a_relation_is_refused():
             {'dims': ['pair'], 'missing': {'by': 'pair[b]', 'fill': {'north': 0}, 'otherwise': 'absent'}},
             {'pair': 'site', 'b': 'zone'},
             'site[zone]',
-            id='a-relation-a-dimension-implies',
+            id='a-member',
         ),
     ],
 )
-def test_a_missing_row_read_by_a_relation_column_follows_the_rename(dimensions, relations, parameter, names, by):
-    """`by:` names a relation and its column, and `fill:` names labels of the data.
+def test_a_missing_row_read_by_a_column_follows_the_rename(dimensions, mappings, parameter, names, by):
+    """`by:` names a mapping and its column, and `fill:` names labels of the data.
 
     The rename kept the whole `missing:`, since a reading may be a fixed word,
-    so `by: lk[h]` named a relation the renamed spec no longer had.
+    so `by: lk[h]` named a mapping the renamed spec no longer had.
     """
-    spec = {'dimensions': dimensions, 'relations': relations, 'parameters': {'c': parameter}}
+    spec = {'dimensions': dimensions, 'mappings': mappings, 'parameters': {'c': parameter}}
     renamed = rename(spec, names)
     assert renamed.to_dict()['parameters']['c']['missing'] == {
         'by': by,
         'fill': {'north': 0.0},
         'otherwise': 'absent',
-    }, 'the relation and its column are renamed, and the label stays'
+    }, 'the mapping and its column are renamed, and the label stays'

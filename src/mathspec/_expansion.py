@@ -132,18 +132,18 @@ def _names(name: str, listed: NameListNode, bindings: dict[str, ParsedNode], cal
 
 
 def _substitute_columns(node: ColumnsNode, bindings: dict[str, ParsedNode], caller: str) -> ColumnsNode:
-    """``relation[column, …]`` with each formal in it replaced by the bare name bound to it.
+    """``dimension[column, …]`` with each formal in it replaced by the bare name bound to it.
 
     A selection holds names only, so a formal there takes a name and nothing
     else: a number or an expression has no place between the brackets.
     """
     names: list[str] = []
-    for name in (node.relation, *node.columns):
+    for name in (node.table, *node.columns):
         bound = bindings.get(name)
         if bound is not None and not isinstance(bound, NameNode):
             msg = (
                 f"{caller}: the formal '{name}' is inside {node}, where only a name is allowed, and the call "
-                f'passes {bound}. Pass the name of a relation or of one of its columns.'
+                f'passes {bound}. Pass the name of a dimension or of one of its columns.'
             )
             raise SchemaError(msg)
         names.append(name if bound is None else bound.name)

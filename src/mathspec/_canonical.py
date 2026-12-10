@@ -114,7 +114,7 @@ def normalised(node: ParsedNode) -> ParsedNode:
     trees: a printed tree parses back to the tree it came from, so two
     operands that print alike are one tree. Addition, multiplication, ``AND``
     and ``OR`` commute and are sorted. A list of names and the columns of a
-    relation name a set, and are sorted too. Subtraction, division,
+    table name a set, and are sorted too. Subtraction, division,
     exponentiation, the sides of a comparison and a call's positional
     arguments are not, and keep the order the file wrote.
 
@@ -133,7 +133,7 @@ def normalised(node: ParsedNode) -> ParsedNode:
     if isinstance(node, NameListNode):
         return NameListNode(tuple(sorted(node.names)))
     if isinstance(node, ColumnsNode):
-        return ColumnsNode(node.relation, tuple(sorted(node.columns)))
+        return ColumnsNode(node.table, tuple(sorted(node.columns)))
     if isinstance(node, UnaryOperatorNode):
         sign, inner = _signed('+', node)
         under = normalised(inner)
@@ -271,7 +271,7 @@ def canonical_dict(spec: Spec) -> dict[str, object]:
     Every expression and every condition is printed from its parsed tree, so
     what is left of a difference is a difference in the spec. The entries of
     each section, the ones under each kind of ``given:`` too, a ``dims:``
-    list and each side of a relation, and the regions under ``cases:`` arrive
+    list and each side of a table, and the regions under ``cases:`` arrive
     sorted by name, as the spec holds them. The order of a piecewise entry's
     links is left as written.
 

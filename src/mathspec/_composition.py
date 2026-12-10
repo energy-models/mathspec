@@ -19,17 +19,19 @@ such as ``'#2'``.
 [`merge`][] writes nothing a fragment did not write, except a ``+``. It
 joins fragments' text in one place, a named expression that terms add to;
 every other entry is copied as written, refused where two fragments own it,
-or held identical where it is a dimension or a relation.
+or held identical where it is a dimension or a mapping.
 What that means for each section:
 
-* **A dimension or a relation every fragment may declare**, and the ones that
+* **A dimension or a mapping every fragment may declare**, and the ones that
   do have to say the same thing about it. Prose is not a claim, so two
   descriptions of one dimension agree, and the first one given is carried.
   ``ordered`` is a claim about the space, not the space, so a dimension one
   fragment declares ordered is ordered.
-  A relation's ``missing:`` is a claim about the data, and the fragments
-  agree on it: ``absent`` and ``refused`` change the result differently, so
-  neither folds into the other. ``missing: refused`` is the same as none.
+  The mappings of one dimension are joined, so a fragment declares only the
+  mappings it reads. A mapping's ``missing:`` is a claim about the data, and
+  the fragments that declare the mapping agree on it: ``absent`` and
+  ``refused`` change the result differently, so neither folds into the
+  other. ``missing: refused`` is the same as none.
 * **Every other entry is owned.** A name two fragments declare is refused,
   both named.
 * **One fragment sets the objective.** A second one is refused, both named.
@@ -79,9 +81,9 @@ What a patch may say, and what is refused:
 * **Patches are laid in order.** Each is laid on the base with every
   earlier patch laid on it, so a later patch wins a field an earlier one
   writes, and edits or removes an entry an earlier one creates.
-* **A patch adds a dimension or a relation, and does not change one its
+* **A patch adds a dimension or a mapping, and does not change one its
   base declares.** It may change only the ``description``, a dimension's
-  ``ordered`` and a relation's ``missing``, and may write them alone. A
+  ``ordered`` and a mapping's ``missing``, and may write them alone. A
   dimension may gain ``ordered: true`` and may not lose it. An entry that
   writes any other field must declare it as the base does, a field it leaves
   out reading as its default.
@@ -99,7 +101,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from pathlib import Path
-from typing import TYPE_CHECKING, cast, get_args, get_origin
+from typing import TYPE_CHECKING, Annotated, cast, get_args, get_origin
 
 from pydantic import BaseModel, ValidationError
 
@@ -116,10 +118,10 @@ if TYPE_CHECKING:
     from mathspec.program import Program
     from mathspec.spec import DimensionSpec
 
-SHARED_SECTIONS = ('dimensions', 'relations')
+SHARED_SECTIONS = ('dimensions', 'mappings')
 
-SETTINGS: dict[str, frozenset[str]] = {'dimensions': frozenset({'ordered'}), 'relations': frozenset({'missing'})}
-"""The fields of a dimension or a relation, other than ``description``, that a patch may change. A patch may change no
+SETTINGS: dict[str, frozenset[str]] = {'dimensions': frozenset({'ordered'}), 'mappings': frozenset({'missing'})}
+"""The fields of a dimension or a mapping, other than ``description``, that a patch may change. A patch may change no
 other field of one that its base declares.
 """
 
@@ -163,7 +165,7 @@ def merge(fragments: Sequence[Source], description: str | None = None) -> Spec:
     Raises:
         LanguageError: A fragment does not load on its own; two fragments
             declare one name; two fragments say different things about one
-            dimension, relation or given entry; a fragment reads a name as
+            dimension, mapping or given entry; a fragment reads a name as
             something other than what its sibling introduces, as another kind
             of thing, or over fewer dimensions than its body carries; a fragment
             adds a term to a variable, a parameter, a constraint or a
@@ -180,9 +182,10 @@ def merge(fragments: Sequence[Source], description: str | None = None) -> Spec:
     merged: dict[str, object] = {'version': _one_version(read)}
     if description is not None:
         merged['description'] = description
+    shared = {name: {**sections, 'mappings': _by_read(sections.get('mappings'))} for name, sections in read.items()}
     for section in SHARED_SECTIONS:
-        if agreed := _agreed(read, section, _singular(section), 'give one of them a name of its own'):
-            merged[section] = agreed
+        if agreed := _agreed(shared, section, _singular(section), 'give one of them a name of its own'):
+            merged[section] = _by_subject(agreed) if section == 'mappings' else agreed
     asked = {name: spec.given.model_dump(exclude_unset=True) for name, spec in loaded.items()}
     readings = {
         kind: _agreed(asked, kind, label, 'read it over the same dims', owner=GivenSpec)
@@ -269,6 +272,29 @@ def _read(owner: type[BaseModel], section: str, entry: object) -> BaseModel:
         raise schema_error(e) from None
 
 
+def _by_read(mappings: object) -> dict[str, object]:
+    """A ``mappings:`` section with each mapping under ``subject[mapping]``, as a file reads it, and a subject set to ``null`` under its own name.
+
+    The mappings of one subject are joined entry by entry, so the section is
+    composed as one level of entries, which [`_by_subject`][] nests again.
+    """
+    flat: dict[str, object] = {}
+    for subject, declared in _mapping(mappings).items():
+        if declared is None:
+            flat[subject] = None
+        flat.update({f'{subject}[{key}]': entry for key, entry in _mapping(declared).items()})
+    return flat
+
+
+def _by_subject(flat: Mapping[str, object]) -> dict[str, dict[str, object]]:
+    """A section [`_by_read`][] flattened, nested again under each subject."""
+    nested: dict[str, dict[str, object]] = {}
+    for read, entry in flat.items():
+        subject, _, key = read.partition('[')
+        nested.setdefault(subject, {})[key.removesuffix(']')] = entry
+    return nested
+
+
 def _same(owner: type[BaseModel], section: str, a: object, b: object, *, aside: frozenset[str]) -> bool:
     """Whether *a* and *b* say the same, field by field as the schema reads them, each field in *aside* apart.
 
@@ -282,8 +308,8 @@ def _same(owner: type[BaseModel], section: str, a: object, b: object, *, aside: 
 def _restates(section: str, declared: object, restated: dict[str, object], *, aside: frozenset[str]) -> bool:
     """Whether a patch's *restated* fields declare an entry as *declared* does, each field in *aside* apart.
 
-    A restatement the schema refuses on its own, such as a relation with no
-    ``key:``, does not say what the base says, so the patch's refusal names
+    A restatement the schema refuses on its own, such as a mapping with no
+    ``dim:``, does not say what the base says, so the patch's refusal names
     the rewrite. A key the schema does not know stays a schema error, which
     names the near-miss.
     """
@@ -694,7 +720,7 @@ def override(base: Source, patches: Sequence[Source]) -> Spec:
         LanguageError: The base does not load; the patched spec does not
             load; a patch edits or removes an entry its base does not
             declare; a patch creates one that is not whole; a patch redeclares
-            or removes a dimension or a relation; or a patch sets a whole
+            or removes a dimension or a table; or a patch sets a whole
             section to ``null``.
         FileNotFoundError: A ``str`` with no newline that names no file.
         TypeError: *patches* is one path rather than a list.
@@ -740,8 +766,9 @@ def _entry_class(owner: type[BaseModel], field: str) -> type[BaseModel]:
     schema cannot be laid over by a rule that does not know what it is made of.
     """
     annotation = owner.model_fields[field].annotation
-    inner = [arg for arg in get_args(annotation) if arg is not type(None)]
-    return cast('type[BaseModel]', inner[-1] if inner else annotation)
+    while inner := [arg for arg in get_args(annotation) if arg is not type(None)]:
+        annotation = inner[0] if get_origin(annotation) is Annotated else inner[-1]
+    return cast('type[BaseModel]', annotation)
 
 
 def _whole(cls: type[BaseModel], entry: object) -> bool:
@@ -785,6 +812,9 @@ def _lay_over(base: dict[str, object], patch: dict[str, object], name: str) -> d
     for key, value in patch.items():
         if key == 'given':
             laid[key] = _given(_mapping(laid.get(key)), _section(value, key, name), name)
+        elif key == 'mappings':
+            flat = _shared(_by_read(laid.get(key)), _by_read(_section(value, key, name)), key, name)
+            laid[key] = _by_subject(flat)
         elif key in SHARED_SECTIONS:
             laid[key] = _shared(_mapping(laid.get(key)), _section(value, key, name), key, name)
         elif key in OWNED_SECTIONS:
@@ -847,7 +877,7 @@ def _given(declared: dict[str, object], patch: dict[str, object], name: str) -> 
 
 
 def _shared(declared: dict[str, object], patch: dict[str, object], section: str, name: str) -> dict[str, object]:
-    """One ``dimensions`` or ``relations`` section: a patch adds one or restates one, never changes or drops it.
+    """One ``dimensions`` section, or the mappings of every subject: a patch adds one or restates one, never changes or drops it.
 
     A patch may change the description and the [`SETTINGS`][] of one its
     base declares, and ``null`` puts back the default. A dimension may gain

@@ -106,15 +106,12 @@ class Symbols:
             upright unless a table overrides it.
         index: Each dimension's index letter.
         set: Each dimension's set symbol.
-        relation: Each relation's symbol, upright, being read off the data. A relation that a dimension's
-            members or alias implies prints as that dimension, so it has no entry.
     """
 
     name: Mapping[str, str]
     constraint: Mapping[str, str]
     index: Mapping[str, str]
     set: Mapping[str, str]
-    relation: Mapping[str, str]
 
 
 def resolve(program: Program, fmt: Format, table: SymbolTable) -> Symbols:
@@ -159,9 +156,10 @@ def resolve(program: Program, fmt: Format, table: SymbolTable) -> Symbols:
 
     index: dict[str, str] = {}
     sets: dict[str, str] = {}
-    taken_index, taken_set = set(spoken_for), set()
+    taken_index, taken_set = {*spoken_for, *table.indices.values()}, set()
     aliases = {d: entry.alias for d, entry in program.dimensions.items() if entry.alias is not None}
-    for dim in program.dimensions:
+    chosen = [dim for dim in program.dimensions if dim in table.indices]
+    for dim in (*chosen, *(dim for dim in program.dimensions if dim not in table.indices)):
         if dim in aliases:
             continue
         overridden = dim in table.indices
@@ -175,8 +173,7 @@ def resolve(program: Program, fmt: Format, table: SymbolTable) -> Symbols:
         target = aliases[dim]
         index[dim] = table.indices.get(dim, index[target] + primes)
         sets[dim] = table.sets.get(dim, sets[target])
-    relation = {n: fmt.upright(n) for n in program.relations if n not in program.dimensions}
-    return Symbols(name, constraint, index, sets, relation)
+    return Symbols(name, constraint, index, sets)
 
 
 def _primed(aliases: dict[str, str]) -> dict[str, str]:

@@ -12,19 +12,18 @@ dimensions:
   vintage: { dtype: int, description: the period a capacity was built in }
   process: { description: a technology }
   timeslice: { description: "a slice of the year, at any level of the timeslice tree" }
-
-relations:
   rtp_vintyr:
     description: the vintages of a process that exist in a period (RTP_VINTYR)
-    key: [region, vintage, period, process]
+    over: [region, vintage, period, process]
     missing: absent
   prc_ts:
     description: the timeslices a process operates at (PRC_TS)
-    key: [region, process, timeslice]
+    over: [region, process, timeslice]
     missing: absent
+  ts: { alias: timeslice, description: "a timeslice at or below another one" }
   ts_map:
     description: each timeslice and the timeslices at or below it (TS_MAP)
-    key: { region: region, s: timeslice, ts: timeslice }
+    over: [region, timeslice, ts]
     missing: absent
 
 parameters:
@@ -55,7 +54,7 @@ constraints:
     dims: [region, period, process, timeslice]
     where: coef_af_up
     expression: >-
-      sum(sum(act, over=vintage), over=ts, by=ts_map[s])
+      sum(at(sum(act, over=vintage), by=ts[timeslice]), over=ts, by=ts_map[timeslice])
       <= coef_af_up * prc_capact * g_yrfr * cap
 
 objective:

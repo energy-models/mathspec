@@ -5,7 +5,7 @@
 """The expression walk of name resolution: an arithmetic syntax tree into the program's expression nodes.
 
 Every operator call is read here — its shape against [`BUILTINS`][],
-its dimension and relation arguments against the namespace — and the node it
+its dimension and table arguments against the namespace — and the node it
 stands for is built. [`mathspec._resolution`][] holds the namespace and the
 doors that call this.
 """
@@ -26,6 +26,7 @@ from mathspec._operators import (
     edge_error,
     unknown_operator_message,
 )
+from mathspec._spelling import spelled
 from mathspec._syntax import (
     MAX_DEPTH,
     AndNode,
@@ -47,7 +48,7 @@ from mathspec._syntax import (
     names_in,
     shown,
 )
-from mathspec.errors import DimensionError, SchemaError, did_you_mean, prefixed
+from mathspec.errors import DimensionError, SchemaError, did_you_mean, listed, prefixed
 from mathspec.program import (
     Add,
     Axis,
@@ -62,8 +63,8 @@ from mathspec.program import (
     ParameterReference,
     Partition,
     Power,
-    Relation,
     Sum,
+    Table,
     Translate,
     VariableReference,
     WindowSum,
@@ -73,7 +74,7 @@ from mathspec.program import (
 from mathspec.spec import NUMERIC_DTYPES
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterable, Mapping
 
     from mathspec._resolution import Namespace
 
@@ -161,8 +162,8 @@ class ExpressionResolver:
             return None
         if isinstance(node, ColumnsNode):
             self.errors.append(
-                f'{self.context}: {node} names columns of a relation, which is allowed only as an operator '
-                f'argument, such as at(x, by={node}). A relation is not a value.'
+                f'{self.context}: {node} names columns of a dimension, which is allowed only as an operator '
+                f'argument, such as at(x, by={node}). A column is not a value.'
             )
             return None
         if isinstance(node, BooleanNode):
@@ -215,7 +216,7 @@ class ExpressionResolver:
         return False
 
     def _name(self, node: NameNode) -> Expression | None:
-        """A bare name as the variable, parameter or named expression it declares; a dimension or relation is not a value.
+        """A bare name as the variable, parameter or named expression it declares; a dimension or table is not a value.
 
         A named expression arrives as the one node [`Namespace.named`][]
         built for it; the cast is the one place a
@@ -246,13 +247,11 @@ class ExpressionResolver:
                 self.errors.append(
                     f"{self.context}: '{node.name}' is a dimension, and a dimension is "
                     f'not a value. To use its coordinates as data, declare a parameter over it.'
-                )
-                return None
-            case 'relation':
-                self.errors.append(
-                    f"{self.context}: '{node.name}' is a relation, and a relation is not a value. Use its "
-                    f'columns as sum(x, over=<column>, by={node.name}[<column>]) or in a condition, or declare a '
-                    f'parameter to carry numbers.'
+                    + (
+                        f' To read through its columns, write sum(<operand>, over=<column>, by={node.name}[<column>]).'
+                        if node.name in self.ns.tables
+                        else ''
+                    )
                 )
                 return None
             case _:
@@ -291,7 +290,7 @@ class ExpressionResolver:
                         along = self._dim_ref(value, node.name, key)
                         unread |= along is None
                     else:
-                        over = self._over(value, node.name, relation='by' in node.kwargs)
+                        over = self._over(value, node.name, table='by' in node.kwargs)
                         unread |= over is None
                 case 'value':
                     amounts[key] = self._amount(value, node.name, key)
@@ -312,16 +311,16 @@ class ExpressionResolver:
             return self._at(operand, columns)
         assert along is not None, 'the call shape requires along='
         partition = None
-        if columns is not None and (partition := self.partition(columns, node.name, along)) is None:
+        if columns is not None and (partition := self.partition(columns, node.name, along, operand.dims)) is None:
             return None
         return self._translation(node.name, operand, along, amounts, edge, partition)
 
     def _sum(self, operand: Expression, over: tuple[str, ...] | None, columns: ColumnsNode | None) -> Expression | None:
-        """A plain sum over the dims *over* names, or a sum through a relation, grouped by *columns*.
+        """A plain sum over the dims *over* names, or a sum through a table, grouped by *columns*.
 
-        Through a relation, the join and the sum over the axes it opens are one
+        Through a table, the join and the sum over the axes it opens are one
         call, so no axis is ever left open. A name in *over* that is no column
-        of the relation is a dim, summed away after the group-by.
+        of the table is a dim, summed away after the group-by.
         """
         if columns is None:
             if over is None:
@@ -356,7 +355,7 @@ class ExpressionResolver:
         return node
 
     def _at(self, operand: Expression, columns: ColumnsNode) -> Expression | None:
-        """``at(x, by=relation[column])``: *operand* read at the value of *columns* each row of the relation holds."""
+        """``at(x, by=dimension[column])``: *operand* read at the value of *columns* each row of the table holds."""
         join = self.lookup(columns, frozenset(operand.dims), operand)
         return None if join is None else self._joined(operand, join)
 
@@ -529,19 +528,19 @@ class ExpressionResolver:
         declared = {**self.ns.spec.constraints, **self.ns.spec.given.constraints}[value.name]
         return Dual(value.name, dims=sorted_dims(declared.dims))
 
-    def _over(self, value: ParsedNode, operator: str, *, relation: bool) -> tuple[str, ...] | None:
-        """``over=``: a dimension or a list of them, and beside ``by=`` the columns of the relation too, each a bare name.
+    def _over(self, value: ParsedNode, operator: str, *, table: bool) -> tuple[str, ...] | None:
+        """``over=``: a dimension or a list of them, and beside ``by=`` the columns of the table too, each a bare name.
 
-        Beside ``by=`` a name is read against the relation in [`_grouping`][],
+        Beside ``by=`` a name is read against the table in [`_grouping`][],
         so only a plain sum checks its names here.
         """
         if self._formal(value):
             return None
         if isinstance(value, ColumnsNode):
             self.errors.append(
-                f'{self.context}: {operator}(over={value}) names a relation, and over= takes bare names. Write '
-                f'over={shown(value.columns)}. Beside by={value.relation}[...], a name in over= is a column of '
-                f"'{value.relation}', or a dimension."
+                f'{self.context}: {operator}(over={value}) names columns in brackets, and over= takes bare names. Write '
+                f'over={shown(value.columns)}. Beside by={value.table}[...], a name in over= is a column of '
+                f"'{value.table}', or a dimension."
             )
             return None
         names = names_in(value)
@@ -553,7 +552,7 @@ class ExpressionResolver:
         if any(n in self.formals for n in names):
             return None
         found = len(self.errors)
-        if not relation:
+        if not table:
             for n in names:
                 if n not in self.ns.dimensions:
                     self.errors.append(_undeclared_dim(self.context, operator, f'over={n}', n, self.ns, self.formals))
@@ -565,9 +564,9 @@ class ExpressionResolver:
         return names if len(self.errors) == found else None
 
     def columns_ref(self, value: ParsedNode, operator: str, key: str) -> ColumnsNode | None:
-        """A kwarg naming columns of one relation, ``relation[column, …]``, each a column the relation declares.
+        """A kwarg naming columns of one table, ``dimension[column, …]``, each a column the table declares.
 
-        The relation is written once and its columns after it, so one call
+        The table is written once and its columns after it, so one call
         reads one table by the grammar alone.
         """
         if self._formal(value):
@@ -575,16 +574,16 @@ class ExpressionResolver:
         if not isinstance(value, ColumnsNode):
             self.errors.append(self._not_columns(value, operator, key))
             return None
-        if value.relation in self.formals:
+        if value.table in self.formals:
             return None
-        if (problem := self.not_a_relation(value.relation, operator, key)) is not None:
+        if (problem := self.not_a_table(value.table, operator, key)) is not None:
             self.errors.append(problem)
             return None
-        shape = self.ns.relations[value.relation]
+        shape = self.ns.tables[value.table]
         if unknown := [c for c in value.columns if c not in shape.roles and c not in self.formals]:
             self.errors.append(
                 f'{self.context}: {operator}({key}={value}) names {unknown}, which is no column of '
-                f"'{value.relation}'. Name one of its columns, {list(shape.roles)}."
+                f"'{value.table}'. Name one of its columns, {list(shape.roles)}."
             )
             return None
         if any(c in self.formals for c in value.columns):
@@ -597,43 +596,41 @@ class ExpressionResolver:
     def _not_columns(self, value: ParsedNode, operator: str, key: str) -> str:
         """Why *value* is not a column selection, with the selection it most likely meant."""
         ns, context = self.ns, self.context
-        if isinstance(value, NameNode) and value.name in ns.relations:
+        if isinstance(value, NameNode) and value.name in ns.tables:
             return (
-                f'{context}: {operator}({key}={value.name}) names the relation and none of its columns. Write '
+                f'{context}: {operator}({key}={value.name}) names the dimension and none of its columns. Write '
                 f"{key}={value.name}[<column>], with a column of '{value.name}': "
-                f'{list(ns.relations[value.name].roles)}.'
+                f'{list(ns.tables[value.name].values)}.'
             )
         if isinstance(value, NameNode) and value.name in ns.dimensions:
-            over_here = [
-                f'{n}[{r}]' for n, shape in ns.relations.items() for r, dim in shape.columns if dim == value.name
-            ]
+            over_here = [f'{n}[{r}]' for n, shape in ns.tables.items() for r, dim in shape.columns if dim == value.name]
             hint = (
                 f'Columns over {value.name!r}: {over_here}'
                 if over_here
-                else f'No relation has a column over {value.name!r}.'
+                else f'No dimension has a column over {value.name!r}.'
             )
             return (
-                f"{context}: {operator}({key}={value.name}): '{value.name}' is a dimension, and {key}= takes "
-                f'columns of a relation, written relation[column]. {hint}'
+                f"{context}: {operator}({key}={value.name}): '{value.name}' is a dimension with no members and no "
+                f'mappings, and {key}= takes columns of a dimension that has them, written dimension[column]. {hint}'
             )
         return (
-            f'{context}: {operator}({key}=...) takes columns of one relation. Write relation[column] or '
-            f'relation[column, ...].'
+            f'{context}: {operator}({key}=...) takes columns of one dimension. Write dimension[column] or '
+            f'dimension[column, ...].'
         )
 
     def _grouping(
         self, columns: ColumnsNode, over: tuple[str, ...], operand: Expression
     ) -> tuple[JoinColumns, tuple[str, ...]] | None:
-        """How ``sum(x, over=..., by=relation[...])`` joins the relation, and the dims it sums away with no column.
+        """How ``sum(x, over=..., by=dimension[...])`` joins the table, and the dims it sums away with no column.
 
-        A name in *over* is a column of the relation where it has one, and a
+        A name in *over* is a column of the table where it has one, and a
         dimension otherwise, summed away after the group-by. The entry
         refuses a column named after a dimension it is not over, so the two
         readings never disagree. Every column a call touches is written in it,
-        so a relation may gain a column without changing what the call means.
+        so a table may gain a column without changing what the call means.
         """
-        name, into_roles = columns.relation, columns.columns
-        ns, shape = self.ns, self.ns.relations[name]
+        name, into_roles = columns.table, columns.columns
+        ns, shape = self.ns, self.ns.tables[name].view(operand.dims)
         call = f'sum(by={columns})'
         from_roles = tuple(n for n in over if n in shape.roles)
         plain = tuple(n for n in over if n not in shape.roles)
@@ -657,9 +654,9 @@ class ExpressionResolver:
                 f'{listing[0] if listing else _columns_over(shape, plain)}.'
             )
             return None
-        if name in ns.dimensions and name not in (*from_roles, *into_roles):
+        if shape.key == (name,) and _has_fixed_columns(ns, name) and name not in (*from_roles, *into_roles):
             if name in operand.dims:
-                rewrite = f'sum(..., over={name}, by={columns})'
+                rewrite = f'sum({spelled(operand)}, over={name}, by={columns})'
             else:
                 read = operand_over((operand,), (shape.dim(r) for r in from_roles), name)
                 rewrite = f'sum(at({read}, by={name}[{", ".join(from_roles)}]), over={name}, by={columns})'
@@ -668,14 +665,25 @@ class ExpressionResolver:
                 f'dimension here. Write {rewrite}.'
             )
             return None
-        join = self._checked_join(name, call, from_roles, into_roles)
+        join = self._checked_join(name, shape, call, from_roles, into_roles)
         if join is None:
             return None
+        if shape.key != (name,) and (lacking := [r for r in join.kept if shape.dim(r) not in operand.dims]):
+            held = [r for r in shape.key if shape.dim(r) in operand.dims]
+            through = f'sum(at({spelled(operand)}, by={name}[{", ".join(held)}]), over={name}, by={columns})'
+            self.refuse_dims(
+                f'{self.context}: {call}: the operand is over {listed(held)} and not over {listed(lacking)}, '
+                f"and a label of '{name}' has one label of each. Read the operand at each label of '{name}' first: "
+                f'{f"sum({through}, over={shown(plain)})" if plain else through}.'
+            )
+            return None
         if join.one_row_per_group:
+            carried = (r for r in shape.key if shape.key != (name,) and shape.dim(r) in operand.dims)
+            read = (*carried, *from_roles)
             self.errors.append(
                 f'{self.context}: {call}: the columns this sum groups by, {list(join.grouped)}, hold the whole key '
                 f'{list(shape.key)}, so every group is one row and the sum adds nothing. Write '
-                f'{_lookup_rewrite(name, from_roles, plain)}, or group by a value column.'
+                f"{_lookup_rewrite(name, read, plain, spelled(operand))}, or group by another column of '{name}'."
             )
             return None
         return join, plain
@@ -688,37 +696,55 @@ class ExpressionResolver:
         The operand is joined on the named columns, and on each other key
         column over a dim it carries that the named columns do not already
         match. The rest of the key arrives. So a map into its own dimension
-        joins on the value column alone, and the key column arrives.
+        joins on the non-key column alone, and the key column arrives.
 
         An operand over a dimension with members, and over none of them, is
-        spread onto the members instead ([`_spread`][]). A refusal names
-        *operand* in its rewrite, where the call reads an expression.
+        spread onto the members instead ([`_spread`][]). An operand over a
+        member the call does not name reads the view keyed by the members
+        ([`reads_flat`][]). A refusal names *operand* in its rewrite, where the
+        call reads an expression.
         """
-        name, call = columns.relation, f'at(by={columns})'
-        shape = self.ns.relations[name]
+        name, call = columns.table, f'at(by={columns})'
+        shape = self.ns.tables[name]
         if not shape.values:
             self.errors.append(
-                f"{self.context}: {call}: '{name}' has every column in its key, so it has no value column for at() "
+                f"{self.context}: {call}: '{name}' has every column in its key, so it has no column for at() "
                 f'to read. Sum through it instead.'
             )
             return None
         if keyed := [r for r in columns.columns if r in shape.key]:
             self.errors.append(
-                f"{self.context}: {call} names {keyed}, a key column of '{name}'. A lookup reads value columns "
-                f'at the key. Name one of the value columns, {list(shape.values)}, or sum through the key column.'
+                f"{self.context}: {call} names {keyed}, a key column of '{name}'. A lookup reads the other "
+                f'columns at the key. Name one of them, {list(shape.values)}, or sum through the key column.'
             )
             return None
         if self.spreads(columns, inner):
             return self._spread(columns, operand)
         matched = inner - {shape.dim(r) for r in columns.columns}
+        if self.reads_flat(columns, inner):
+            assert shape.flat is not None, 'a dimension with members has a flat view'
+            shape = shape.flat
         into = tuple(r for r in shape.key if shape.dim(r) not in matched)
-        return self._checked_join(name, call, columns.columns, into)
+        return self._checked_join(name, shape, call, columns.columns, into)
+
+    def reads_flat(self, columns: ColumnsNode, inner: frozenset[str]) -> bool:
+        """Whether ``at`` by *columns* reads the view keyed by the members, at an operand carrying *inner*.
+
+        It does where the operand is not over the dimension, the call names
+        mappings only, and the operand carries a member that no named column
+        is over. The call then joins on that member, as a ``sum`` of the
+        operand would, and the result is over the members. A call that names a
+        member reads the operand at each tuple, so it lands on the dimension.
+        """
+        name = columns.table
+        members = set(self.ns.spec.dimensions[name].members)
+        carried = inner - {self.ns.tables[name].dim(r) for r in columns.columns}
+        return name not in inner and not set(columns.columns) & members and bool(carried & members)
 
     def spreads(self, columns: ColumnsNode, inner: frozenset[str]) -> bool:
         """Whether ``at`` by *columns* spreads an operand carrying *inner*: it is over the dimension and over no member."""
-        shape = self.ns.relations[columns.relation]
-        members = {shape.dim(r) for r in shape.values}
-        return columns.relation in inner and not inner & members and set(columns.columns) <= set(shape.values)
+        members = set(self.ns.spec.dimensions[columns.table].members)
+        return columns.table in inner and not inner & members and set(columns.columns) <= members
 
     def _spread(self, columns: ColumnsNode, operand: Expression | None) -> JoinColumns | None:
         """How ``at`` spreads an operand over the dimension *columns* names onto the members of that dimension.
@@ -727,10 +753,10 @@ class ExpressionResolver:
         a result over some of them has several tuples at a coordinate, which is
         a sum.
         """
-        name, call = columns.relation, f'at(by={columns})'
-        shape = self.ns.relations[name]
-        members = shape.values
-        read = '...' if operand is None else operand_over((operand,), (name,), '')
+        name, call = columns.table, f'at(by={columns})'
+        shape = self.ns.tables[name]
+        members = tuple(r for r in shape.values if r in self.ns.spec.dimensions[name].members)
+        read = '<operand>' if operand is None else operand_over((operand,), (name,), '')
         if left_out := [r for r in members if r not in columns.columns]:
             summed = f' To add up over {left_out}, write sum({read}, over={name}, by={columns}).'
             self.refuse_dims(
@@ -742,11 +768,10 @@ class ExpressionResolver:
         return JoinColumns(name, shape, (name,), members, spreads=True)
 
     def _checked_join(
-        self, name: str, call: str, from_roles: tuple[str, ...], into_roles: tuple[str, ...]
+        self, name: str, shape: Table, call: str, from_roles: tuple[str, ...], into_roles: tuple[str, ...]
     ) -> JoinColumns | None:
-        """The join of relation *name* between the columns that leave the frame and the columns that arrive."""
+        """The join of the view *shape* of table *name* between the columns that leave the frame and the columns that arrive."""
         context = self.context
-        shape = self.ns.relations[name]
         if both := sorted(set(from_roles) & set(into_roles)):
             self.errors.append(f'{context}: {call}: over= and by= both name {both}. Name different columns in each.')
             return None
@@ -761,25 +786,27 @@ class ExpressionResolver:
         kept = tuple(r for r in shape.key if r not in from_roles and r not in into_roles)
         return JoinColumns(name, shape, shape.in_order((*from_roles, *kept)), shape.in_order((*into_roles, *kept)))
 
-    def partition(self, columns: ColumnsNode, operator: str, along_dim: str) -> Partition | None:
-        """How a partition (``shift``, ``sum_back``, ``position``) steps along the relation *columns* names.
+    def partition(self, columns: ColumnsNode, operator: str, along_dim: str, inner: Iterable[str]) -> Partition | None:
+        """How a partition (``shift``, ``sum_back``, ``position``) steps along the table *columns* names, at an operand carrying *inner*.
 
-        It steps along the one key column over *along_dim* (a key has one
-        column per dimension), joins on the other key columns and groups by the
-        value columns *columns* names. ``None`` where the relation has no key
-        column over that dimension, or names a column that is not a value column.
+        It reads the view of the table that *inner* selects
+        ([`view`][mathspec.program.Table.view]). It steps along the one key
+        column over *along_dim* (a key has one column per dimension), joins on
+        the other key columns and groups by the non-key columns *columns* names.
+        ``None`` where the view has no key column over that dimension, or
+        *columns* names a key column.
         """
         context = self.context
-        name, within_roles = columns.relation, columns.columns
-        shape = self.ns.relations[name]
+        name, within_roles = columns.table, columns.columns
+        shape = self.ns.tables[name].view(inner)
         call = f'{operator}(within={columns})'
-        if name in self.ns.dimensions and self.ns.spec.dimensions[name].members:
+        if shape.key == (name,) and self.ns.spec.dimensions[name].members:
             self.errors.append(self.ns.unordered_refusal(context, call, name))
             return None
         if not shape.values:
             self.errors.append(
-                f"{context}: {call}: '{name}' has every column in its key, so it makes no groups. Move the group "
-                f'columns under values:, and keep under key: the column {operator} steps along.'
+                f"{context}: {call}: '{name}' has no mapping, so it makes no groups. Declare the mapping to group "
+                f'by under mappings: {name}:.'
             )
             return None
         over_keys = [r for r in shape.key if shape.dim(r) == along_dim]
@@ -790,7 +817,7 @@ class ExpressionResolver:
             return None
         if keyed := [r for r in within_roles if r in shape.key]:
             self.errors.append(
-                f"{context}: {call}: within= names {keyed}, a key column of '{name}'. Name one of its value "
+                f"{context}: {call}: within= names {keyed}, a key column of '{name}'. Name one of its other "
                 f'columns, {list(shape.values)}.'
             )
             return None
@@ -798,21 +825,21 @@ class ExpressionResolver:
         joined = tuple(r for r in shape.key if r != along)
         return Partition(name, shape, along, within_roles, joined)
 
-    def not_a_relation(self, name: str, operator: str, key: str) -> str | None:
-        """Why *name*, written before the columns of a selection, is not a relation; ``None`` where it is one."""
+    def not_a_table(self, name: str, operator: str, key: str) -> str | None:
+        """Why *name*, written before the columns of a selection, has no columns; ``None`` where it has."""
         ns, context = self.ns, self.context
-        if name in ns.relations:
+        if name in ns.tables:
             return None
         if name in ns.dimensions:
             return (
-                f"{context}: {operator}({key}={name}[...]): '{name}' is a dimension, not a relation. Write the "
-                f'relation first and its columns after it: {key}=<relation>[<column>].'
+                f"{context}: {operator}({key}={name}[...]): '{name}' is a dimension with no members and no "
+                f'mappings, so it has no column to read. Declare the mapping under mappings: {name}:, as '
+                f'<name>: {{dim: <dimension>}}.'
             )
         return (
-            f'{context}: {operator}({key}={name}[...]) does not name a relation{_or_a_formal(self.formals)}. '
-            f'{did_you_mean(name, ns.relations, label="Relations")}\n'
-            f"Declare it under 'relations:' as {name}: {{key: <the columns a row is identified by>, "
-            f'values: <the columns they determine>}}.'
+            f'{context}: {operator}({key}={name}[...]) does not name a dimension{_or_a_formal(self.formals)}. '
+            f'{did_you_mean(name, ns.tables, label="Dimensions with members or mappings")}\n'
+            f"Declare the mapping under 'mappings:' as <dimension>: {{<name>: {{dim: <dimension>}}}}."
         )
 
 
@@ -837,18 +864,24 @@ def _undeclared_dim(context: str, operator: str, call: str, name: str, ns: Names
     )
 
 
-def _lookup_rewrite(name: str, columns: tuple[str, ...], plain: tuple[str, ...]) -> str:
-    """The ``at`` a sum that groups by the whole key means, with its plain dims summed around it.
+def _lookup_rewrite(name: str, columns: tuple[str, ...], plain: tuple[str, ...], operand: str) -> str:
+    """The ``at`` a sum of *operand* that groups by the whole key means, with its plain dims summed around it.
 
     The columns the sum joins on become the columns ``at`` reads. A dim in
-    ``over=`` with no column of the relation is summed after the group-by, so
+    ``over=`` with no column of the table is summed after the group-by, so
     the rewrite sums it around the ``at`` too, or that dim stays in the frame.
     """
-    lookup = f'at(..., by={name}[{", ".join(columns)}])'
+    lookup = f'at({operand}, by={name}[{", ".join(columns)}])'
     return f'sum({lookup}, over={shown(plain)})' if plain else lookup
 
 
-def _columns_over(shape: Relation, dims: tuple[str, ...]) -> str:
+def _has_fixed_columns(ns: Namespace, name: str) -> bool:
+    """Whether the dimension *name* has members or is an alias, so its table has a column the file does not declare."""
+    declared = ns.spec.dimensions[name]
+    return bool(declared.members) or declared.alias is not None
+
+
+def _columns_over(shape: Table, dims: tuple[str, ...]) -> str:
     """The columns of *shape* over each of *dims*, for the writer who named a dimension where a column was meant."""
     over = {d: [r for r in shape.roles if shape.dim(r) == d] for d in dims}
     if named := [f'the columns over {d!r} are {roles}' for d, roles in over.items() if roles]:
