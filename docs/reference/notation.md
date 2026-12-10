@@ -135,6 +135,7 @@ parameters:
 | $`\mathit{op\_cost}`$ | `op_cost` over $`\mathcal{G} \times \mathcal{T}`$ |
 | $`p`$ | `p` over $`\mathcal{G} \times \mathcal{T}`$ |
 | $`\mathit{reserve}`$ | `reserve` (scalar) |
+| $`\mathit{routed}`$ | `routed` over $`\mathcal{W} \times \mathcal{T}`$ |
 | $`\mathit{site\_out}`$ | `site_out` over $`\mathcal{I} \times \mathcal{T}`$ |
 | $`\mathit{slack}`$ | `slack` over $`\mathcal{T}`$ |
 | $`\mathit{spare}`$ | `spare` over $`\mathcal{G}`$ |
@@ -239,6 +240,22 @@ variables:
 
 ```math
 0 \le \mathit{site\_out}_{i,t} \le \mathrm{p}^{\mathrm{max}}_{\mathrm{generator}(i)} \qquad \forall\, i \in \mathcal{I},\ t \in \mathcal{T}
+```
+
+#### Variable narrowed by a dimension with members
+
+narrowed by a dimension with members, so it ranges over the pairs the dimension lists
+
+```yaml
+variables:
+  routed:
+    dims: [snapshot, generator, bus]
+    where: wiring
+    bounds: { lower: 0 }
+```
+
+```math
+\mathit{routed}_{u,g,t} \ge 0 \qquad \forall\, \left( u,\ g \right) \in \mathcal{W},\ t \in \mathcal{T}
 ```
 
 #### Unbounded variable
@@ -542,7 +559,22 @@ constraints:
 ```
 
 ```math
-p_{g,t} \le \mathrm{load}_{u,t} \qquad \forall\, u \in \mathcal{U},\ g \in \mathcal{G},\ t \in \mathcal{T} \,:\, \left( u,\ g \right) \in \mathcal{W}
+p_{g,t} \le \mathrm{load}_{u,t} \qquad \forall\, \left( u,\ g \right) \in \mathcal{W},\ t \in \mathcal{T}
+```
+
+#### Sum of a variable narrowed by a dimension with members
+
+a sum of that variable ranges over the same pairs, not over the product of the members
+
+```yaml
+constraints:
+  routed_total:
+    dims: [snapshot]
+    expression: sum(routed, over=[generator, bus]) <= spill
+```
+
+```math
+\sum_{\left( u,\ g \right) \in \mathcal{W}} \mathit{routed}_{u,g,t} \le \mathit{spill}_{t} \qquad \forall\, t \in \mathcal{T}
 ```
 
 #### Mapping onto its own dimension
@@ -664,7 +696,7 @@ constraints:
 ```
 
 ```math
-p_{g,t} \le \mathrm{zone\_cap}_{\mathrm{zone}(g,\ t)} \qquad \forall\, g \in \mathcal{G},\ t \in \mathcal{T} \,:\, \left( g,\ t \right) \in \mathcal{O}
+p_{g,t} \le \mathrm{zone\_cap}_{\mathrm{zone}(g,\ t)} \qquad \forall\, \left( g,\ t \right) \in \mathcal{O}
 ```
 
 #### `at` onto the members of a dimension

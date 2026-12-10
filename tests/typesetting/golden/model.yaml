@@ -79,6 +79,10 @@ variables:
   site_out: # over a dimension with members, bounded by a parameter of one member
     dims: [snapshot, site]
     bounds: { lower: 0, upper: "at(p_max, by=site[generator])" }
+  routed: # narrowed by a dimension with members, so it ranges over the pairs the dimension lists
+    dims: [snapshot, generator, bus]
+    where: wiring
+    bounds: { lower: 0 }
   on: # a binary domain, which is a set rather than a pair of bounds
     dims: [snapshot, generator]
     domain: binary
@@ -290,6 +294,9 @@ constraints:
     dims: [snapshot, generator, bus]
     where: "wiring"
     expression: p <= load
+  routed_total: # a sum of that variable ranges over the same pairs, not over the product of the members
+    dims: [snapshot]
+    expression: sum(routed, over=[generator, bus]) <= spill
   representative: # a map into its own dimension, read both ways: the frame is unchanged and the index is primed
     dims: [snapshot]
     expression: sum(spill, over=snapshot, by=snapshot[rep]) <= at(spill, by=snapshot[rep])

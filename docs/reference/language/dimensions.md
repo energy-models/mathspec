@@ -381,7 +381,7 @@ constraints:
 ```
 
 ```math
-\mathit{flow}_{p,t,u} \ge 0 \qquad \forall\, p \in \mathcal{P},\ t \in \mathcal{T},\ u \in \mathcal{U} \,:\, \left( p,\ u \right) \in \mathcal{C}
+\mathit{flow}_{p,t,u} \ge 0 \qquad \forall\, \left( p,\ u \right) \in \mathcal{C},\ t \in \mathcal{T}
 ```
 
 ```math
@@ -393,8 +393,8 @@ constraints:
 </figure>
 
 At each snapshot, `flow` exists at the pairs that `connection` lists, and is
-[absent](absence.md) at every other pair. The domain of `flow` ends in the
-condition that `(p, u)` is in $`\mathcal{C}`$.
+[absent](absence.md) at every other pair. The domain of `flow` ranges over the
+pairs `(p, u)` in $`\mathcal{C}`$, and over every snapshot.
 
 In an entry over the members, a condition, a `sum` and a `within=` read
 `connection` keyed by `unit` and `port`:

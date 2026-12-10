@@ -136,6 +136,7 @@ class Legend:
     symbols: Symbols
     format: Format
     parameter_masks: Mapping[str, str] = field(default_factory=dict)
+    variable_ranges: Mapping[str, list[str]] = field(default_factory=dict)
 
     def _op(self, name: OperatorName) -> str:
         return self.format.operators[name]
@@ -167,7 +168,7 @@ class Legend:
         variables = [
             self._item(
                 self.symbols.name[v],
-                f'{fmt.mono(v)}{self._over(list(entry.dims))}{self._missing(entry.missing, "absent", _MASKED_OUT)}',
+                f'{fmt.mono(v)}{self._over(self.variable_ranges.get(v, list(entry.dims)))}{self._missing(entry.missing, "absent", _MASKED_OUT)}',
                 entry.description,
             )
             for v, entry in program.variables.items()

@@ -62,6 +62,7 @@ every character a notation escapes, set as text: link\_to, 100% & \#1 costs \$5 
 | $`\mathit{op\_cost}`$ | `op_cost` over $`\mathcal{G} \times \mathcal{T}`$ |
 | $`p`$ | `p` over $`\mathcal{G} \times \mathcal{T}`$ |
 | $`\mathit{reserve}`$ | `reserve` (scalar) |
+| $`\mathit{routed}`$ | `routed` over $`\mathcal{W} \times \mathcal{T}`$ |
 | $`\mathit{site\_out}`$ | `site_out` over $`\mathcal{I} \times \mathcal{T}`$ |
 | $`\mathit{slack}`$ | `slack` over $`\mathcal{T}`$ |
 | $`\mathit{spare}`$ | `spare` over $`\mathcal{G}`$ |
@@ -156,6 +157,12 @@ every character a notation escapes, set as text: link\_to, 100% & \#1 costs \$5 
 
 ```math
 \mathit{reserve} \ge 0
+```
+
+**`routed`**
+
+```math
+\mathit{routed}_{u,g,t} \ge 0 \qquad \forall\, \left( u,\ g \right) \in \mathcal{W},\ t \in \mathcal{T}
 ```
 
 **`site_out`**
@@ -309,7 +316,7 @@ p_{g,t - 2} \le \mathrm{p}^{\mathrm{max}}_{g} \qquad \forall\, g \in \mathcal{G}
 **`connected`**
 
 ```math
-p_{g,t} \le \mathrm{load}_{u,t} \qquad \forall\, u \in \mathcal{U},\ g \in \mathcal{G},\ t \in \mathcal{T} \,:\, \left( u,\ g \right) \in \mathcal{W}
+p_{g,t} \le \mathrm{load}_{u,t} \qquad \forall\, \left( u,\ g \right) \in \mathcal{W},\ t \in \mathcal{T}
 ```
 
 **`counted`**
@@ -468,6 +475,12 @@ p_{g,t} - p_{g,t \ominus 1} \le p_{g,t - 1} + \mathrm{p}^{\mathrm{max}}_{g} \qqu
 \sum_{t' \in \mathcal{T} \,:\, \mathrm{rep}(t') = t} \mathit{spill}_{t'} \le \mathit{spill}_{\mathrm{rep}(t)} \qquad \forall\, t \in \mathcal{T}
 ```
 
+**`routed_total`**
+
+```math
+\sum_{\left( u,\ g \right) \in \mathcal{W}} \mathit{routed}_{u,g,t} \le \mathit{spill}_{t} \qquad \forall\, t \in \mathcal{T}
+```
+
 **`run_start`**
 
 ```math
@@ -567,7 +580,7 @@ p_{g,t} \le \mathit{spill}_{t} \cdot \mathrm{zone\_cap}_{\mathrm{zone}(g,\ t)} \
 **`zonal_spread`**
 
 ```math
-p_{g,t} \le \mathrm{zone\_cap}_{\mathrm{zone}(g,\ t)} \qquad \forall\, g \in \mathcal{G},\ t \in \mathcal{T} \,:\, \left( g,\ t \right) \in \mathcal{O}
+p_{g,t} \le \mathrm{zone\_cap}_{\mathrm{zone}(g,\ t)} \qquad \forall\, \left( g,\ t \right) \in \mathcal{O}
 ```
 
 **`zoned`**

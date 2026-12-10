@@ -107,7 +107,7 @@ Trade between regions from TIMES: IRE\_FLO, the efficiency of a flow from one re
 
 | Symbol | Meaning |
 |---|---|
-| $`\mathit{export}`$ | `export` over $`\mathcal{C} \times \mathcal{C} \times \mathcal{R} \times \mathcal{P} \times \mathcal{R}`$ — what leaves along a link through a process (VAR\_IRE) |
+| $`\mathit{export}`$ | `export` over $`\mathcal{T}`$ — what leaves along a link through a process (VAR\_IRE) |
 | $`\mathit{supply}`$ | `supply` over $`\mathcal{C} \times \mathcal{R}`$ — what a region produces of a commodity |
 
 #### Variable domains
@@ -115,7 +115,7 @@ Trade between regions from TIMES: IRE\_FLO, the efficiency of a flow from one re
 **`export`**
 
 ```math
-\mathit{export}_{c,c',r',p,r} \ge 0 \qquad \forall\, c \in \mathcal{C},\ c' \in \mathcal{C},\ r' \in \mathcal{R},\ p \in \mathcal{P},\ r \in \mathcal{R} \,:\, \left( c,\ c',\ r',\ p,\ r \right) \in \mathcal{T}
+\mathit{export}_{c,c',r',p,r} \ge 0 \qquad \forall\, \left( c,\ c',\ r',\ p,\ r \right) \in \mathcal{T}
 ```
 
 **`supply`**

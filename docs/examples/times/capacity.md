@@ -125,7 +125,7 @@ Capacity transfer and capacity–activity from TIMES: EQ\_CPT and the upper form
 
 | Symbol | Meaning |
 |---|---|
-| $`\mathit{act}`$ | `act` over $`\mathcal{T} \times \mathcal{P} \times \mathcal{R} \times \mathcal{S} \times \mathcal{V}`$ — activity of a vintage of a process in a timeslice (VAR\_ACT) |
+| $`\mathit{act}`$ | `act` over $`\mathcal{I} \times \mathcal{S}`$ — activity of a vintage of a process in a timeslice (VAR\_ACT) |
 | $`\mathit{cap}`$ | `cap` over $`\mathcal{T} \times \mathcal{P} \times \mathcal{R}`$ — installed capacity (VAR\_CAP) |
 | $`\mathit{ncap}`$ | `ncap` over $`\mathcal{P} \times \mathcal{R} \times \mathcal{V}`$ — new capacity (VAR\_NCAP) |
 
@@ -134,7 +134,7 @@ Capacity transfer and capacity–activity from TIMES: EQ\_CPT and the upper form
 **`act`**
 
 ```math
-\mathit{act}_{t,p,r,s,v} \ge 0 \qquad \forall\, t \in \mathcal{T},\ p \in \mathcal{P},\ r \in \mathcal{R},\ s \in \mathcal{S},\ v \in \mathcal{V} \,:\, \left( t,\ p,\ r,\ v \right) \in \mathcal{I} \wedge \left( p,\ r,\ s \right) \in \mathcal{C}
+\mathit{act}_{t,p,r,s,v} \ge 0 \qquad \forall\, \left( t,\ p,\ r,\ v \right) \in \mathcal{I},\ s \in \mathcal{S} \,:\, \left( p,\ r,\ s \right) \in \mathcal{C}
 ```
 
 **`cap`**

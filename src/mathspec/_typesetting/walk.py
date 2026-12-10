@@ -13,7 +13,7 @@ of it is about syntax, so none is duplicated per format.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, assert_never
+from typing import TYPE_CHECKING, TypeGuard, assert_never
 
 from mathspec._typesetting.format import Line, OperatorName, number
 from mathspec._typesetting.legend import TranslationPolicy, policy_of
@@ -61,7 +61,7 @@ from mathspec.program import (
 
 if TYPE_CHECKING:
     import datetime
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Iterable, Mapping, Sequence
 
     from mathspec._syntax import BinaryOperator
     from mathspec._typesetting.format import Format
@@ -440,16 +440,31 @@ class Walk:
         return node
 
     def _sum(self, node: Sum, ctx: _Context) -> tuple[str, int]:
-        """A reduction over named dims: one dummy index per dim, sorted by name, or the group-by over a join."""
+        """A reduction over named dims: one dummy index per dim, sorted by name, or the group-by over a join.
+
+        The tuples of a dimension with members bind the indices of its members
+        where it narrows the variable summed.
+        """
         if isinstance(node.operand, Join) and node.operand.columns.axes:
             return self._grouped_sum(node.operand, ctx)
-        memberships = []
+        dims = sorted({axis.dimension for axis in node.over})
+        dummies: dict[str, str] = {}
         inner = ctx
-        for d in sorted({axis.dimension for axis in node.over}):
-            dummy, inner = inner.reducing(d)
-            memberships.append(self._membership(d, dummy))
-        domain = self.format.joined(memberships, '')
+        for d in dims:
+            dummies[d], inner = inner.reducing(d)
+        domain = self._ranges(dims, self._summed_sets(node.operand, dims), dummies)
         return self.format.summation(domain, self._reduction_body(node.operand, inner)), _PRECEDENCE['+']
+
+    def _summed_sets(self, operand: Expression, dims: list[str]) -> list[TableDefined]:
+        """The dimensions with members a sum over *dims* ranges over: those narrowing a bare variable it sums.
+
+        A variable is absent outside the dimension its ``where:`` narrows it
+        to, so the sum over that dimension is the sum over the product. Any
+        other operand has no domain of its own, and its sum keeps the product.
+        """
+        if not isinstance(operand, VariableReference) or (entry := self.program.variables.get(operand.name)) is None:
+            return []
+        return self._narrowed(dims, entry.where)[0]
 
     def _grouped_sum(self, join: Join, ctx: _Context) -> tuple[str, int]:
         """A sum over the axes a join opens: a dummy per dim it drops, and the row it joins on as the domain's condition."""
@@ -548,6 +563,58 @@ class Walk:
         if isinstance(width, str):
             return self.symbols.name[width]
         return self._number(float(width))
+
+    def _narrowed(self, dims: list[str], mask: Mask | None) -> tuple[list[TableDefined], list[Condition]]:
+        """The dimensions with members that *mask* narrows *dims* to, and the conjuncts of *mask* left as conditions.
+
+        A dimension ranges where its bare name is a conjunct of the ``AND``
+        spine and *dims* has all its members, so one under ``OR`` or ``NOT``
+        stays a condition. So does one that shares a member with a dimension
+        before it, because each index is bound once.
+        """
+        sets: list[TableDefined] = []
+        rest: list[Condition] = []
+        bound: set[str] = set()
+        for conjunct in mask.conjuncts if mask is not None else ():
+            if self._narrows(conjunct, dims) and not bound & set(conjunct.dims):
+                sets.append(conjunct)
+                bound |= set(conjunct.dims)
+            else:
+                rest.append(conjunct)
+        return sets, rest
+
+    def _narrows(self, node: Condition, dims: list[str]) -> TypeGuard[TableDefined]:
+        """Whether *node* is the bare name of a dimension with members, read in its flat view at members all in *dims*."""
+        if not isinstance(node, TableDefined) or node.column is not None:
+            return False
+        table = self.program.tables[node.name]
+        return table.flat is not None and table.view(node.dims) is table.flat and set(node.dims) <= set(dims)
+
+    def _binders(self, dims: list[str], sets: Sequence[TableDefined]) -> list[str | TableDefined]:
+        """What binds each index of *dims* once, in the order of *dims*: a dimension with members at its first member, else the index's own dimension."""
+        first = {min(node.dims, key=dims.index): node for node in sets}
+        bound = {d for node in sets for d in node.dims}
+        return [first.get(d, d) for d in dims if d in first or d not in bound]
+
+    def _ranges(self, dims: list[str], sets: Sequence[TableDefined], index: Mapping[str, str]) -> str:
+        """The range of a quantifier or a sum: ``(p, u) ∈ C`` for a dimension with members, ``t ∈ T`` for the rest."""
+        ranges = []
+        for binder in self._binders(dims, sets):
+            if isinstance(binder, str):
+                ranges.append(self._membership(binder, index[binder]))
+                continue
+            table = self.program.table(binder.name, binder.dims)
+            ranges.append(self._table_row(binder.name, table, {k: index[table.dim(k)] for k in table.key}))
+        return self.format.joined(ranges, '')
+
+    def variable_ranges(self) -> dict[str, list[str]]:
+        """The dimensions each narrowed variable ranges over, for its legend row: ``connection`` in place of its members."""
+        ranges = {}
+        for name, entry in self.program.variables.items():
+            dims = list(entry.dims)
+            if sets := self._narrowed(dims, entry.where)[0]:
+                ranges[name] = [b if isinstance(b, str) else b.name for b in self._binders(dims, sets)]
+        return ranges
 
     def _membership(self, dim: str, index: str | None = None) -> str:
         return f'{index or self.symbols.index[dim]} {self._op("in")} {self.symbols.set[dim]}'
@@ -685,10 +752,19 @@ class Walk:
         """
         return '' if mask is None else self._condition(mask.root, ctx)
 
-    def _quantifier(self, dims: list[str], condition: str) -> str:
+    def _quantified(self, dims: list[str], mask: Mask | None, ctx: _Context) -> str:
+        """The quantifier over *dims* under *mask*: each dimension *mask* narrows to as a range, the rest after the colon."""
+        sets, rest = self._narrowed(dims, mask)
+        if not sets:
+            return self._quantifier(dims, self._mask_condition(ctx, mask))
+        need = _CONDITION_PRECEDENCE['and']
+        condition = self.format.joined([self._condition(c, ctx, need=need) for c in rest], self._op('and'))
+        return self._quantifier(dims, condition, sets)
+
+    def _quantifier(self, dims: list[str], condition: str, sets: Sequence[TableDefined] = ()) -> str:
         if not dims and not condition:
             return ''
-        over = self.format.joined([self._membership(d) for d in dims], '')
+        over = self._ranges(dims, sets, self.symbols.index)
         if not condition:
             return f'{self._op("forall")} {over}'
         if not over:
@@ -737,12 +813,11 @@ class Walk:
     def _constraint(self, name: str) -> Line:
         constraint = self.program.constraints[name]
         ctx = self._context(frame=constraint.dims)
-        condition = self._mask_condition(ctx, constraint.where)
         return Line(
             label=name,
             left=self._expression(constraint.lhs, ctx),
             right=f'{self._op(_COMPARISONS[constraint.sense])} {self._expression(constraint.rhs, ctx)}',
-            condition=self._quantifier(list(constraint.dims), condition),
+            condition=self._quantified(list(constraint.dims), constraint.where, ctx),
         )
 
     def _definitions(self) -> list[Line]:
@@ -868,7 +943,7 @@ class Walk:
         entry = self.program.variables[name]
         ctx = self._context(frame=entry.dims)
         symbol = ctx.indexed(self.symbols.name[name], list(entry.dims))
-        condition = self._quantifier(list(entry.dims), self._mask_condition(ctx, entry.where))
+        condition = self._quantified(list(entry.dims), entry.where, ctx)
         lower, upper = entry.lower, entry.upper
 
         if entry.domain == 'binary':
@@ -922,9 +997,7 @@ class Walk:
             left, right = self.sides(holds.root, ctx)
         else:
             left, right = self._condition(holds.root, ctx), ''
-        return Line(
-            label=name, left=left, right=right, condition=self._quantifier(frame, self._mask_condition(ctx, where))
-        )
+        return Line(label=name, left=left, right=right, condition=self._quantified(frame, where, ctx))
 
     def _piecewise(self, name: str) -> Line:
         """One ``piecewise:`` entry as the curve it states, over the ``dims:`` it states one per coordinate of.
@@ -953,8 +1026,8 @@ class Walk:
         else:
             cone = self.format.joined([self._op(_HALF_LINES[link.sign]) for link in entry.links], self._op('times'))
             left, right = self._tuple(list(points)), f'{self._op("in")} {locus} {self._op("plus")} {cone}'
-        condition = '' if entry.ragged else self._mask_condition(ctx, entry.where)
-        return Line(label=name, left=left, right=right, condition=self._quantifier(frame, condition))
+        where = None if entry.ragged else entry.where
+        return Line(label=name, left=left, right=right, condition=self._quantified(frame, where, ctx))
 
     def _link(self, link: Link, ctx: _Context) -> tuple[str, str]:
         """One link's point coordinate and its breakpoints, each a family where the link walks a table.

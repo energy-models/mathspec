@@ -106,27 +106,27 @@ Units that feed buses through the ports they have, and run only in the periods t
 
 | Symbol | Meaning |
 |---|---|
-| $`\mathit{flow}`$ | `flow` over $`\mathcal{T} \times \mathcal{O} \times \mathcal{U}`$ — what a port takes of it |
-| $`\mathit{output}`$ | `output` over $`\mathcal{T} \times \mathcal{U}`$ — what a unit produces |
+| $`\mathit{flow}`$ | `flow` over $`\mathcal{T} \times \mathcal{C}`$ — what a port takes of it |
+| $`\mathit{output}`$ | `output` over $`\mathcal{A}`$ — what a unit produces |
 
 #### Variable domains
 
 **`flow`**
 
 ```math
-\mathit{flow}_{t,o,u} \ge 0 \qquad \forall\, t \in \mathcal{T},\ o \in \mathcal{O},\ u \in \mathcal{U} \,:\, \left( o,\ u \right) \in \mathcal{C}
+\mathit{flow}_{t,o,u} \ge 0 \qquad \forall\, t \in \mathcal{T},\ \left( o,\ u \right) \in \mathcal{C}
 ```
 
 **`output`**
 
 ```math
-\mathit{output}_{t,u} \ge 0 \qquad \forall\, t \in \mathcal{T},\ u \in \mathcal{U} \,:\, \left( t,\ u \right) \in \mathcal{A}
+\mathit{output}_{t,u} \ge 0 \qquad \forall\, \left( t,\ u \right) \in \mathcal{A}
 ```
 
 #### Objective
 
 ```math
-\min \sum_{t \in \mathcal{T},\ u \in \mathcal{U}} \mathit{output}_{t,u}
+\min \sum_{\left( t,\ u \right) \in \mathcal{A}} \mathit{output}_{t,u}
 ```
 
 #### Subject to

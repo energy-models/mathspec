@@ -721,6 +721,102 @@ def test_a_value_column_the_call_consumes_is_a_condition_like_a_produced_one():
 
 
 # ---------------------------------------------------------------------------
+# an entry narrowed by a dimension with members ranges over its tuples
+# ---------------------------------------------------------------------------
+
+
+#: Entries over the members of `connection`, narrowed by its bare name.
+CONNECTED = {
+    'dimensions': {
+        'unit': {},
+        'port': {},
+        't': {},
+        'connection': {'over': ['unit', 'port']},
+        'link': {'over': ['port', 't']},
+        'bus': {},
+    },
+    'mappings': {'connection': {'bus': {'dim': 'bus', 'missing': 'absent'}}},
+    'parameters': {'capacity': {'dims': ['unit']}},
+    'variables': {'flow': {'dims': ['unit', 'port', 't'], 'where': 'connection', 'bounds': {'lower': 0}}},
+    'objective': {'sense': 'minimize', 'expression': 'sum(flow)'},
+}
+
+
+def _connected(fmt: Format) -> str:
+    """``(p, u) ∈ C, t ∈ T``: each member index bound once, by the tuple the dimension lists."""
+    tuple_ = f'{fmt.parenthesise(fmt.joined(["p", "u"], ""))} {fmt.operators["in"]} {fmt.script("C")}'
+    return fmt.joined([tuple_, f't {fmt.operators["in"]} {fmt.script("T")}'], '')
+
+
+@pytest.mark.parametrize(
+    ('where', 'quantifier'),
+    [
+        pytest.param('connection', lambda fmt: f'{fmt.operators["forall"]} {_connected(fmt)}', id='bare-name'),
+        pytest.param(
+            'connection AND capacity > 0',
+            lambda fmt: f'{fmt.operators["forall"]} {_connected(fmt)} {fmt.operators["such_that"]} ',
+            id='further-condition-after-the-colon',
+        ),
+        pytest.param(
+            'connection AND link',
+            lambda fmt: (
+                f'{fmt.operators["forall"]} {_connected(fmt)} {fmt.operators["such_that"]} '
+                f'{fmt.parenthesise(fmt.joined(["p", "t"], ""))} {fmt.operators["in"]} {fmt.script("L")}'
+            ),
+            id='second-dimension-sharing-a-member-is-a-condition',
+        ),
+        pytest.param(
+            'connection[bus]',
+            lambda fmt: (
+                f'{fmt.operators["forall"]} '
+                f'{fmt.joined([f"{i} {fmt.operators['in']} {fmt.script(i.upper())}" for i in "ptu"], "")} '
+                f'{fmt.operators["such_that"]} '
+            ),
+            id='a-mapping-defined-is-a-condition',
+        ),
+        pytest.param(
+            'connection OR capacity > 0',
+            lambda fmt: (
+                f'{fmt.operators["forall"]} '
+                f'{fmt.joined([f"{i} {fmt.operators['in']} {fmt.script(i.upper())}" for i in "ptu"], "")} '
+                f'{fmt.operators["such_that"]} {fmt.parenthesise(fmt.joined(["p", "u"], ""))}'
+            ),
+            id='under-or-a-condition',
+        ),
+    ],
+)
+@EVERY_FORMAT
+def test_a_dimension_with_members_ranges_over_its_tuples(name: FormatName, fmt: Format, where: str, quantifier):
+    """`where: connection` over `unit`, `port` and `t` printed `∀ p ∈ P, t ∈ T, u ∈ U : (p, u) ∈ C`.
+
+    The entry exists only at the tuples `connection` lists, as GAMS and AMPL
+    write it: `∀ (p, u) ∈ C, t ∈ T`. Under `OR` the dimension is no range.
+    """
+    model = varied(
+        CONNECTED,
+        **{'constraints.limit': {'dims': ['unit', 'port', 't'], 'where': where, 'expression': 'flow <= capacity'}},
+    )
+    assert quantifier(fmt) in typeset_line(model, 'limit', name), f'the quantifier of `where: {where}`'
+
+
+@EVERY_FORMAT
+def test_a_variable_narrowed_by_a_dimension_with_members_is_over_it(name: FormatName, fmt: Format):
+    """`flow` was listed and summed over the product of its members, though it exists only where `(p, u) ∈ C`."""
+    text = typeset(CONNECTED, name)
+    product = fmt.joined([fmt.script('C'), fmt.script('T')], fmt.operators['times'])
+    assert f'{fmt.operators["forall"]} {_connected(fmt)}' in typeset_line(CONNECTED, 'flow', name)
+    assert fmt.summation(_connected(fmt), '').rstrip() in text, 'the sum of the variable ranges over its tuples'
+    assert f'over {fmt.math(product)}' in text, 'the legend lists the variable over the dimension, not its members'
+
+
+@EVERY_FORMAT
+def test_a_sum_over_one_member_keeps_its_own_range(name: FormatName, fmt: Format):
+    """Summing `flow` over `port` alone leaves `u` bound outside the sum, so `connection` binds no index of it."""
+    model = varied(CONNECTED, **{'objective.expression': 'sum(sum(flow, over=port))'})
+    assert fmt.summation(f'p {fmt.operators["in"]} {fmt.script("P")}', '').rstrip() in typeset(model, name)
+
+
+# ---------------------------------------------------------------------------
 # scope and brackets — where a rendering can read as different math
 # ---------------------------------------------------------------------------
 

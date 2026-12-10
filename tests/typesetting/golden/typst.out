@@ -51,6 +51,7 @@ every character a notation escapes, set as text: link\_to, 100% & \#1 costs \$5 
 / $italic("op_cost")$: `op_cost` over $cal(G) times cal(T)$
 / $p$: `p` over $cal(G) times cal(T)$
 / $italic("reserve")$: `reserve` (scalar)
+/ $italic("routed")$: `routed` over $cal(W) times cal(T)$
 / $italic("site_out")$: `site_out` over $cal(I) times cal(T)$
 / $italic("slack")$: `slack` over $cal(T)$
 / $italic("spare")$: `spare` over $cal(G)$
@@ -92,6 +93,7 @@ $ upright("bus_out") & 0 <= italic("bus_out")_(u,t) & <= upright("zone_cap")_(up
   upright("op_cost") & italic("op_cost")_(g,t) & >= 0 & forall g in cal(G), t in cal(T) \
   upright("p") & upright("p")^(upright("min"))_(g) <= p_(g,t) & <= upright("p")^(upright("max"))_(g) & forall g in cal(G), t in cal(T) colon upright("p")^(upright("max"))_(g) > 0 and not upright("is_flexible")_(g) or upright("p")^(upright("min"))_(g) > 0 \
   upright("reserve") & italic("reserve") & >= 0 \
+  upright("routed") & italic("routed")_(u,g,t) & >= 0 & forall (u, g) in cal(W), t in cal(T) \
   upright("site_out") & 0 <= italic("site_out")_(i,t) & <= upright("p")^(upright("max"))_(upright("generator")(i)) & forall i in cal(I), t in cal(T) \
   upright("slack") & italic("slack")_(t) & <= 100 & forall t in cal(T) \
   upright("spare") & italic("spare")_(g) & in ZZ & forall g in cal(G) \
@@ -125,7 +127,7 @@ $ upright("ahead") & p_(g,t) & <= p_(g,t plus.o 1) & forall g in cal(G), t in ca
   upright("capped") & p_(g,t) & <= upright("p")^(upright("max"))_(g) & forall g in cal(G), t in cal(T) colon upright("spend")^(upright("cap"))_(g) > 0 or not upright("is_flexible")_(g) \
   upright("ceiling") & theta_(u) & <= infinity & forall u in cal(U) \
   upright("composed") & p_(g,t - 2) & <= upright("p")^(upright("max"))_(g) & forall g in cal(G), t in cal(T) \
-  upright("connected") & p_(g,t) & <= upright("load")_(u,t) & forall u in cal(U), g in cal(G), t in cal(T) colon (u, g) in cal(W) \
+  upright("connected") & p_(g,t) & <= upright("load")_(u,t) & forall (u, g) in cal(W), t in cal(T) \
   upright("counted") & theta_(u) & <= upright("budget") & forall u in cal(U) colon abs({e in cal(E) colon upright("tech_cap")_(u,e) > 0}) >= 2 \
   upright("counted_here") & theta_(u) & <= upright("tech_cap")_(u,e) & forall u in cal(U), e in cal(E) colon abs({e' in cal(E) colon upright("tech_cap")_(u,e') > 0}) >= 2 \
   upright("covered") & sum_(g in cal(G), t in cal(T)) p_(g,t) & <= upright("budget") & upright("where ") sum_(g in cal(G)) upright("p")^(upright("max"))_(g) >= upright("budget") \
@@ -152,6 +154,7 @@ $ upright("ahead") & p_(g,t) & <= p_(g,t plus.o 1) & forall g in cal(G), t in ca
   upright("ramped") & italic("slack")_(t) & <= upright("load")_(u,t) & forall u in cal(U), t in cal(T) colon upright("load")_(u,t) - upright("load")_(u,t minus.square_(0) 1) <= upright("zone_cap")_(upright("zone")(u)) and upright("pos")(t) > 0 \
   upright("redundant") & italic("spill")_(t) & >= 0 & forall t in cal(T) colon italic("spill")_(t) upright(" exists") \
   upright("representative") & sum_(t' in cal(T) colon upright("rep")(t') = t) italic("spill")_(t') & <= italic("spill")_(upright("rep")(t)) & forall t in cal(T) \
+  upright("routed_total") & sum_((u, g) in cal(W)) italic("routed")_(u,g,t) & <= italic("spill")_(t) & forall t in cal(T) \
   upright("run_start") & italic("slack")_(t) & <= upright("load")_(u,t) & forall u in cal(U), t in cal(T) colon upright("load")_(u,t) upright(" is defined") and not (upright("load")_(u,t - 1) upright(" is defined")) \
   upright("running") & theta_(u) & <= upright("load")_(u,t) & forall u in cal(U), t in cal(T) colon theta_(u) upright(" exists") and t >= 3 \
   upright("scalar") & italic("units")_(g) & <= upright("budget") & forall g in cal(G) colon upright("cost")_(g) upright(" is defined") \
@@ -168,7 +171,7 @@ $ upright("ahead") & p_(g,t) & <= p_(g,t plus.o 1) & forall g in cal(G), t in ca
   upright("zonal_history") & sum_(t in cal(T) colon upright("zone")(g, t) = z) p_(g,t) & <= upright("zone_cap")_(z) & forall g in cal(G), z in cal(Z) \
   upright("zonal_lookup") & p_(g,t) & <= italic("spill")_(t) dot upright("zone_cap")_(upright("zone")(g, t)) & forall g in cal(G), t in cal(T) colon upright("zone")(g, t) = upright("'north'") and upright("pos")_(upright("zone")(g, t))(g) = 0 \
   upright("zonal_membership") & sum_(g in cal(G) colon (g, t) in cal(O)) italic("units")_(g) & <= upright("budget") & forall t in cal(T) \
-  upright("zonal_spread") & p_(g,t) & <= upright("zone_cap")_(upright("zone")(g, t)) & forall g in cal(G), t in cal(T) colon (g, t) in cal(O) \
+  upright("zonal_spread") & p_(g,t) & <= upright("zone_cap")_(upright("zone")(g, t)) & forall (g, t) in cal(O) \
   upright("zoned") & theta_(u) & <= upright("budget") & forall u in cal(U) colon upright("zone_cap")_(upright("zone")(u)) upright(" is defined") \
   upright("adjacent") & (italic("weight")_(g,t))_(g in cal(G)) & in upright("SOS")2 & forall t in cal(T) \
   upright("bus_curve") & (p_(g,t))_(g in cal(G) colon upright("bus")(g) = u) & in upright("pwl")_(b in cal(B))((upright("bp_x")_(b,g))_(g in cal(G) colon upright("bus")(g) = u)) & forall u in cal(U), t in cal(T) colon upright("load")_(u,t) upright(" is defined") \
