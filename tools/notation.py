@@ -98,6 +98,7 @@ FAMILIES: dict[str, dict[str, str]] = {
         'zonal_history': 'Sum over the other member',
         'zonal_membership': 'Sum between the two members',
         'zonal_lookup': '`at` through a mapping of a dimension with members',
+        'zonal_spread': '`at` spread onto the members of a dimension',
         'site_share': '`at` onto the members of a dimension',
     },
     'Arithmetic and literals': {

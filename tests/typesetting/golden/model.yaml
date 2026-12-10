@@ -305,7 +305,11 @@ constraints:
   zonal_lookup: # the same table joined the other way, reading the slot the row's own snapshot puts the generator in
     dims: [snapshot, generator]
     where: "zoning[zone] == 'north' AND position(generator, within=zoning[zone]) == 0"
-    expression: p <= at(at(spill * zone_cap, by=zoning[snapshot, zone]), by=zoning[generator, snapshot])
+    expression: p <= at(spill * zone_cap, by=zoning[zone])
+  zonal_spread: # an operand over no member lands on the dimension, and a second at spreads it onto the members
+    dims: [snapshot, generator]
+    where: zoning
+    expression: p <= at(at(zone_cap, by=zoning[zone]), by=zoning[generator, snapshot])
   arithmetic: # division, both unary signs, a sign beside a sign, floats with and without an exponent, bracketing
     dims: [snapshot]
     expression: >-

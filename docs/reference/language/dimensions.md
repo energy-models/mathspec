@@ -341,9 +341,12 @@ members (the **flat view**), the members are the key, so a call or a condition
 reads a mapping at a unit and a port. `sum(by=)`, `within=` and a condition
 read the flat view of an operand or an entry over the members.
 
-`at` is the exception: `at(x, by=connection[bus])` on an operand not over
-`connection` lands on `connection`, whatever the operand is over. A second
-`at` by every member spreads that result onto the members, as in
+`at` reads the flat view of an operand over a member that `by=` does not
+name, and the view keyed by the dimension of every other operand
+([`at` by the members of a dimension](operators.md#at-by-the-members-of-a-dimension)).
+With `cap` over `[bus]`, an operand over no member,
+`at(cap, by=connection[bus])` is over `connection`. A second `at` by every
+member spreads that result onto the members, as in
 `at(at(cap, by=connection[bus]), by=connection[unit, port])`.
 
 ### An entry over the members
@@ -396,13 +399,14 @@ condition that `(p, u)` is in $`\mathcal{C}`$.
 In an entry over the members, a condition, a `sum` and a `within=` read
 `connection` keyed by `unit` and `port`:
 
-| Written in an entry over `[unit, port]`                      | Result                                                        |
-| ------------------------------------------------------------ | ------------------------------------------------------------- |
-| `where: connection`                                          | true at the pairs that `connection` lists                     |
-| `where: "connection[bus] == 'north'"`                        | true at the pairs whose bus is `north`                        |
-| `sum(flow, over=[unit, port], by=connection[bus])`           | the flows of each bus, added over the pairs that it lists     |
-| `sum(flow, over=port, by=connection[bus])`                   | the flows of each unit and bus, added over the ports          |
-| `at(at(cap, by=connection[bus]), by=connection[unit, port])` | `cap`, a parameter over `bus`, at the bus of each listed pair |
+| Written in an entry over `[unit, port]`                      | Result                                                                                |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| `where: connection`                                          | true at the pairs that `connection` lists                                             |
+| `where: "connection[bus] == 'north'"`                        | true at the pairs whose bus is `north`                                                |
+| `sum(flow, over=[unit, port], by=connection[bus])`           | the flows of each bus, added over the pairs that it lists                             |
+| `sum(flow, over=port, by=connection[bus])`                   | the flows of each unit and bus, added over the ports                                  |
+| `at(tariff, by=connection[bus])`                             | `tariff`, a parameter over `[bus, unit]`, at the bus and the unit of each listed pair |
+| `at(at(cap, by=connection[bus]), by=connection[unit, port])` | `cap`, a parameter over `bus`, at the bus of each listed pair                         |
 
 At load, mathspec refuses four reads that mix the two views, and prints the
 rewrite. A member is a key column in the flat view, so a comparison of it
@@ -428,8 +432,8 @@ prints:
 Variable 'sent': 'connection' is a dimension, and a bare dimension name is true at every coordinate. Remove it, or compare it: where: "connection[port] == '...'".
 ```
 
-`at` by a mapping lands on the dimension, so an `at` that is not spread again
-meets the members. With a parameter `cap` over `[bus]`, and a constraint
+`at` of an operand over no member is over the dimension, so an `at` that is
+not spread again meets the members. With a parameter `cap` over `[bus]`, and a constraint
 `limit` over `[unit, port, snapshot]` with the expression
 `flow <= at(cap, by=connection[bus])`, mathspec prints:
 

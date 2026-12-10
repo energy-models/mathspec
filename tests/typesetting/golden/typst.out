@@ -168,6 +168,7 @@ $ upright("ahead") & p_(g,t) & <= p_(g,t plus.o 1) & forall g in cal(G), t in ca
   upright("zonal_history") & sum_(t in cal(T) colon upright("zone")(g, t) = z) p_(g,t) & <= upright("zone_cap")_(z) & forall g in cal(G), z in cal(Z) \
   upright("zonal_lookup") & p_(g,t) & <= italic("spill")_(t) dot upright("zone_cap")_(upright("zone")(g, t)) & forall g in cal(G), t in cal(T) colon upright("zone")(g, t) = upright("'north'") and upright("pos")_(upright("zone")(g, t))(g) = 0 \
   upright("zonal_membership") & sum_(g in cal(G) colon (g, t) in cal(O)) italic("units")_(g) & <= upright("budget") & forall t in cal(T) \
+  upright("zonal_spread") & p_(g,t) & <= upright("zone_cap")_(upright("zone")(g, t)) & forall g in cal(G), t in cal(T) colon (g, t) in cal(O) \
   upright("zoned") & theta_(u) & <= upright("budget") & forall u in cal(U) colon upright("zone_cap")_(upright("zone")(u)) upright(" is defined") \
   upright("adjacent") & (italic("weight")_(g,t))_(g in cal(G)) & in upright("SOS")2 & forall t in cal(T) \
   upright("bus_curve") & (p_(g,t))_(g in cal(G) colon upright("bus")(g) = u) & in upright("pwl")_(b in cal(B))((upright("bp_x")_(b,g))_(g in cal(G) colon upright("bus")(g) = u)) & forall u in cal(U), t in cal(T) colon upright("load")_(u,t) upright(" is defined") \

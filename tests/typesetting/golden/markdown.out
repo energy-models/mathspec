@@ -564,6 +564,12 @@ p_{g,t} \le \mathit{spill}_{t} \cdot \mathrm{zone\_cap}_{\mathrm{zone}(g,\ t)} \
 \sum_{g \in \mathcal{G} \,:\, \left( g,\ t \right) \in \mathcal{O}} \mathit{units}_{g} \le \mathrm{budget} \qquad \forall\, t \in \mathcal{T}
 ```
 
+**`zonal_spread`**
+
+```math
+p_{g,t} \le \mathrm{zone\_cap}_{\mathrm{zone}(g,\ t)} \qquad \forall\, g \in \mathcal{G},\ t \in \mathcal{T} \,:\, \left( g,\ t \right) \in \mathcal{O}
+```
+
 **`zoned`**
 
 ```math

@@ -48,7 +48,7 @@ from mathspec._syntax import (
     names_in,
     shown,
 )
-from mathspec.errors import DimensionError, SchemaError, did_you_mean, prefixed
+from mathspec.errors import DimensionError, SchemaError, did_you_mean, listed, prefixed
 from mathspec.program import (
     Add,
     Axis,
@@ -668,6 +668,15 @@ class ExpressionResolver:
         join = self._checked_join(name, shape, call, from_roles, into_roles)
         if join is None:
             return None
+        if shape.key != (name,) and (lacking := [r for r in join.kept if shape.dim(r) not in operand.dims]):
+            held = [r for r in shape.key if shape.dim(r) in operand.dims]
+            through = f'sum(at({spelled(operand)}, by={name}[{", ".join(held)}]), over={name}, by={columns})'
+            self.refuse_dims(
+                f'{self.context}: {call}: the operand is over {listed(held)} and not over {listed(lacking)}, '
+                f"and a label of '{name}' has one label of each. Read the operand at each label of '{name}' first: "
+                f'{f"sum({through}, over={shown(plain)})" if plain else through}.'
+            )
+            return None
         if join.one_row_per_group:
             carried = (r for r in shape.key if shape.key != (name,) and shape.dim(r) in operand.dims)
             read = (*carried, *from_roles)
@@ -690,8 +699,10 @@ class ExpressionResolver:
         joins on the non-key column alone, and the key column arrives.
 
         An operand over a dimension with members, and over none of them, is
-        spread onto the members instead ([`_spread`][]). A refusal names
-        *operand* in its rewrite, where the call reads an expression.
+        spread onto the members instead ([`_spread`][]). An operand over a
+        member the call does not name reads the view keyed by the members
+        ([`reads_flat`][]). A refusal names *operand* in its rewrite, where the
+        call reads an expression.
         """
         name, call = columns.table, f'at(by={columns})'
         shape = self.ns.tables[name]
@@ -710,8 +721,25 @@ class ExpressionResolver:
         if self.spreads(columns, inner):
             return self._spread(columns, operand)
         matched = inner - {shape.dim(r) for r in columns.columns}
+        if self.reads_flat(columns, inner):
+            assert shape.flat is not None, 'a dimension with members has a flat view'
+            shape = shape.flat
         into = tuple(r for r in shape.key if shape.dim(r) not in matched)
         return self._checked_join(name, shape, call, columns.columns, into)
+
+    def reads_flat(self, columns: ColumnsNode, inner: frozenset[str]) -> bool:
+        """Whether ``at`` by *columns* reads the view keyed by the members, at an operand carrying *inner*.
+
+        It does where the operand is not over the dimension, the call names
+        mappings only, and the operand carries a member that no named column
+        is over. The call then joins on that member, as a ``sum`` of the
+        operand would, and the result is over the members. A call that names a
+        member reads the operand at each tuple, so it lands on the dimension.
+        """
+        name = columns.table
+        members = set(self.ns.spec.dimensions[name].members)
+        carried = inner - {self.ns.tables[name].dim(r) for r in columns.columns}
+        return name not in inner and not set(columns.columns) & members and bool(carried & members)
 
     def spreads(self, columns: ColumnsNode, inner: frozenset[str]) -> bool:
         """Whether ``at`` by *columns* spreads an operand carrying *inner*: it is over the dimension and over no member."""

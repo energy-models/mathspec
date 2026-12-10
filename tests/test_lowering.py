@@ -740,7 +740,7 @@ def test_a_table_lowers_with_the_join_each_call_names():
                 },
                 'priced': {
                     'dims': ['snapshot', 'generator'],
-                    'expression': 'p <= at(at(price, by=zone_of[snapshot, zone]), by=zone_of[generator, snapshot])',
+                    'expression': 'p <= at(price, by=zone_of[zone])',
                 },
                 'history': {
                     'dims': ['generator', 'zone'],
@@ -784,16 +784,17 @@ def test_a_table_lowers_with_the_join_each_call_names():
         dims=('generator', 'zone'),
     ), 'the same view joined on its other member'
     priced = program.constraints['priced'].rhs
-    landed = Join(
-        ParameterReference('price', dims=('snapshot', 'zone')),
-        JoinColumns('zone_of', keyed, ('snapshot', 'zone'), ('zone_of',)),
-        dims=('zone_of',),
-    )
     assert priced == Join(
-        landed,
-        JoinColumns('zone_of', keyed, ('zone_of',), ('generator', 'snapshot'), spreads=True),
+        ParameterReference('price', dims=('snapshot', 'zone')),
+        JoinColumns('zone_of', flat, ('snapshot', 'zone'), ('generator', 'snapshot')),
         dims=('generator', 'snapshot'),
-    ), 'an at lands on the dimension through the keyed view, and a second at spreads it over the members'
+    ), 'an at of an operand over a member is the bare join of the flat view, grouped by the members'
+    assert isinstance(priced, Join)
+    assert (priced.columns.dropped_dims, priced.columns.added_dims, priced.columns.kept) == (
+        ('zone',),
+        ('generator',),
+        ('snapshot',),
+    ), 'the at joins on the mapping and the member the operand carries, and the other member arrives'
     p_where = program.variables['p'].where
     assert p_where is not None
     assert [(type(a).__name__, a.dims) for a in p_where.atoms] == [

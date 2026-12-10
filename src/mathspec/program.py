@@ -611,7 +611,8 @@ class JoinColumns:
     ``joined`` and ``grouped`` are *roles*, which are column names of
     ``table``. ``table`` is the view the call reads: the table keyed by its
     dimension, or its [`flat`][Table.flat] view where a ``sum`` reads an
-    operand that is not over the dimension. It maps every role to its
+    operand that is not over the dimension, or an ``at`` reads one over a
+    member that the call does not name. It maps every role to its
     dimension and names the key. ``joined`` is
     every column the join matches the operand on: the columns that leave the
     frame, and every key column the call does not name. ``grouped`` is every

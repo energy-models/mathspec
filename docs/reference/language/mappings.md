@@ -336,12 +336,14 @@ Four rules apply to a lookup:
   result gains the key column `snapshot`.
 - No two columns in `by=` are over one dimension, because the operand has one
   coordinate along each of its dimensions.
-- A lookup through the table of a dimension with members lands on the
-  dimension, whichever view a sum would read. So `by=` names a column for each
-  member that the operand is over. With `price` over `[zone, period]`,
-  `at(price, by=gen_period[zone, period])` is over `gen_period`. On an operand
-  over the dimension, `at` by every member spreads it onto the members
-  instead ([`at` by the members of a dimension](operators.md#at-by-the-members-of-a-dimension)).
+- A lookup through the table of a dimension with members reads one of the two
+  views of the table
+  ([`at` by the members of a dimension](operators.md#at-by-the-members-of-a-dimension)).
+  With `price` over `[zone, period]`, `at(price, by=gen_period[zone])` joins on
+  `zone` and `period`, and is over `[generator, period]`.
+  `at(price, by=gen_period[zone, period])` names the member, and is over
+  `gen_period`. On an operand over the dimension, `at` by every member spreads
+  it onto the members instead.
 
 With `at(build, by=line[line])`, mathspec prints:
 

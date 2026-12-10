@@ -4390,7 +4390,7 @@ _PLACED: dict[str, Any] = {
         'placement': {'over': ['generator', 'period']},
     },
     'mappings': {'placement': {'zone': {'dim': 'zone'}}},
-    'parameters': {'price': {'dims': ['zone', 'period']}, 'limit': {'dims': ['zone']}},
+    'parameters': {'price': {'dims': ['zone', 'period']}, 'limit': {'dims': ['zone']}, 'size': {'dims': ['generator']}},
     'variables': {
         'built': {'dims': ['placement']},
         'p': {'dims': ['generator', 'period'], 'where': 'placement'},
@@ -4403,10 +4403,16 @@ _PLACED: dict[str, Any] = {
     ('refused', 'said', 'rewrite'),
     [
         pytest.param(
-            'at(price, by=placement[zone])',
-            "is over 'placement' and its member 'period'",
-            'at(price, by=placement[zone, period])',
-            id='a-lookup-of-an-operand-over-a-member-too',
+            'at(sold, by=placement[zone, period])',
+            "is over 'placement' and its member 'generator'",
+            'at(sold, by=placement[period, zone, generator])',
+            id='a-lookup-at-one-member-of-an-operand-over-both',
+        ),
+        pytest.param(
+            'sum(size, over=generator, by=placement[zone])',
+            "the operand is over 'generator' and not over 'period'",
+            'sum(at(size, by=placement[generator]), over=placement, by=placement[zone])',
+            id='a-sum-of-an-operand-over-one-member-only',
         ),
         pytest.param(
             'sum(price, over=zone, by=placement[generator])',

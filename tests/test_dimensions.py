@@ -161,7 +161,7 @@ def namespace() -> Namespace:
             id='the-same-table-read-along-its-other-key',
         ),
         pytest.param(
-            'at(at(zone_load, by=gen_zone[snapshot, zone]), by=gen_zone[generator, snapshot])',
+            'at(zone_load, by=gen_zone[zone])',
             {'snapshot', 'generator'},
             id='its-lookup-keeps-the-joined-key-too',
         ),
@@ -415,7 +415,7 @@ def test_a_bare_name_reaches_the_variable_a_dual_the_same_named_constraint():
         pytest.param(
             'sum(cost, over=generator, by=gen_zone[zone])',
             DimensionError,
-            r"sum\(by=gen_zone\[zone\]\) joins on \['snapshot'\]",
+            r"the operand is over 'generator' and not over 'snapshot'.*sum\(at\(cost, by=gen_zone\[generator\]\)",
             id='a-grouped-sum-needs-the-keys-it-joins-on',
         ),
         pytest.param(
@@ -437,11 +437,25 @@ def test_an_ill_dimensioned_expression_is_rejected(expr, error, match):
         _dims(expr)
 
 
-def test_a_lookup_through_a_mapping_of_a_dimension_with_members_lands_on_the_dimension():
-    """`at` reads the table keyed by its dimension, so the result is over `gen_zone` and a second `at` spreads it."""
-    assert _dims('at(zone_cap, by=gen_zone[zone])') == {'gen_zone'}, 'the lookup lands on the dimension'
-    spread = 'at(at(zone_cap, by=gen_zone[zone]), by=gen_zone[generator, snapshot])'
-    assert _dims(spread) == {'generator', 'snapshot'}, 'and the spread lands on its members'
+@pytest.mark.parametrize(
+    ('expression', 'dims'),
+    [
+        pytest.param('at(zone_cap, by=gen_zone[zone])', {'gen_zone'}, id='an-operand-over-no-member-lands-on-it'),
+        pytest.param(
+            'at(at(zone_cap, by=gen_zone[zone]), by=gen_zone[generator, snapshot])',
+            {'generator', 'snapshot'},
+            id='a-second-at-spreads-it-onto-the-members',
+        ),
+        pytest.param(
+            'at(zone_load, by=gen_zone[zone])', {'generator', 'snapshot'}, id='an-operand-over-a-member-stays-flat'
+        ),
+        pytest.param(
+            'at(zone_load, by=gen_zone[snapshot, zone])', {'gen_zone'}, id='an-operand-read-at-a-named-member-lands'
+        ),
+    ],
+)
+def test_a_lookup_through_a_mapping_of_a_dimension_with_members_is_over_it_or_over_its_members(expression, dims):
+    assert _dims(expression) == dims
 
 
 def test_an_outer_product_is_legal_and_carries_both_dim_sets():

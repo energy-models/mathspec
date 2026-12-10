@@ -205,9 +205,43 @@ lists an [alias](dimensions.md#alias) beside it, as
 `trade: { over: [from_region, region] }`, so
 `at(moved, by=trade[from_region, region])` is over `from_region` and `region`.
 
-On an expression over the members, the same call is a lookup like any other.
-It [takes the value at the members of each tuple](dimensions.md#the-table-of-the-dimension),
-and the result is over the dimension.
+On an expression that is not over the dimension, `at` is a lookup, and the
+expression sets which [view of the table](dimensions.md#the-two-views-of-the-table)
+the call reads:
+
+| The expression is over…                      | `at` reads the view…   | The result is over… |
+| -------------------------------------------- | ---------------------- | ------------------- |
+| a member that `by=` does not name            | keyed by the members   | the members         |
+| no member, or only members that `by=` names  | keyed by the dimension | the dimension       |
+
+In the first row, `by=` names mappings only. The call joins on them and on
+each member that the expression is over, and the other members arrive. With
+`zoning: { over: [generator, snapshot] }`, a mapping `zone` of `zoning`, and
+`zone_cap` over `[snapshot, zone]`:
+
+| Call                                                           | The result is over      |
+| -------------------------------------------------------------- | ----------------------- |
+| `at(zone_cap, by=zoning[zone])`                                | `[generator, snapshot]` |
+| `at(zone_cap, by=zoning[snapshot, zone])`                      | `[zoning]`              |
+| `at(cap, by=zoning[zone])`, with `cap` over `[zone]`           | `[zoning]`              |
+| `at(at(cap, by=zoning[zone]), by=zoning[generator, snapshot])` | `[generator, snapshot]` |
+
+The first call reads `zone_cap` at the zone of each pair that `zoning` lists,
+and at the snapshot of the pair. Its result is
+[absent](absence.md#how-absence-travels) at a pair that `zoning` does not
+list. The second call names the member, so it
+[takes the value at the members of each tuple](dimensions.md#the-table-of-the-dimension).
+`cap` is over no member, so the third call is over `zoning`, and the fourth
+spreads it.
+
+A call that names one member reads the expression at each tuple, so it names
+every member that the expression is over. With `quota` over
+`[generator, snapshot, zone]` and `at(quota, by=zoning[snapshot, zone])`,
+mathspec prints:
+
+```text
+Named expression 'local': at(by=zoning[snapshot, zone]) is over 'zoning' and its member 'generator', so the expression would pair every zoning with every generator. Read 'generator' through 'zoning' too: at(quota, by=zoning[snapshot, zone, generator]).
+```
 
 ## `shift`
 

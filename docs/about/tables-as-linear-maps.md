@@ -34,7 +34,7 @@ constraints:
   looked_up:
     dims: [snapshot, generator]
     where: placement
-    expression: p <= at(at(zone_cap, by=placement[snapshot, zone]), by=placement[generator, snapshot])
+    expression: p <= at(zone_cap, by=placement[zone])
 objective:
   sense: minimize
   expression: sum(p)
@@ -138,9 +138,10 @@ matrix zero outside one block per snapshot (**block-diagonal**). A table keyed b
 
 ## A lookup through a table
 
-`at(zone_cap, by=placement[snapshot, zone])` joins the same table, and sums
-over the other index. It joins on `snapshot` and `zone`, so it lands on
-`placement`, with one value per key tuple $`(g, t) \in \mathcal{L}`$:
+`at(zone_cap, by=placement[zone])` joins the same table, and sums over the
+other index. It joins on `zone` and on `snapshot`, which `zone_cap` is over,
+so its result is over `generator` and `snapshot`, with one value per key
+tuple $`(g, t) \in \mathcal{L}`$:
 
 ```math
 w_{g,t} = \sum_{z} \mathbf{1}_R(g, t, z) \cdot \mathrm{zone\_cap}_{t,z} = \mathrm{zone\_cap}_{t,\, f(g,\,t)}
@@ -163,13 +164,12 @@ It has no term elsewhere. So the contraction is the composition
 $`\mathrm{zone\_cap} \circ f`$, which is a **pullback**: the value of
 `zone_cap` at $`f(g, t)`$.
 
-`at` [always lands on the dimension](../reference/language/dimensions.md#the-two-views-of-the-table),
-here `placement`. `looked_up` is over `generator` and `snapshot`, so its outer
-`at(..., by=placement[generator, snapshot])` spreads the value from
-`placement` onto its members. That map is the indicator of $`\mathcal{L}`$ in
-$`\mathcal{G} \times \mathcal{T}`$: each tuple keeps its value, and every
-other pair of a generator and a snapshot has none. The typesetter prints the
-two maps together as $`\mathrm{zone\_cap}_{t,\mathrm{zone}(g,\ t)}`$.
+`zone_cap` is over `snapshot`, a member that the call does not name, so `at`
+[reads the table keyed by its members](../reference/language/operators.md#at-by-the-members-of-a-dimension).
+The result is over `generator` and `snapshot`, as `looked_up` is. A pair of a
+generator and a snapshot that `placement` does not list has no value. The
+typesetter prints the lookup as
+$`\mathrm{zone\_cap}_{t,\mathrm{zone}(g,\ t)}`$.
 
 That one term is the difference between `at` and `sum`, and mathspec decides
 the difference at load from the call alone. Where the columns a call groups by

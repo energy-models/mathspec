@@ -1626,3 +1626,148 @@ def test_what_the_flat_view_does_not_take_is_refused_with_the_rewrite(patch, fra
         to_spec(varied(FLAT, **patch))
     for fragment in fragments:
         assert fragment in str(caught.value)
+
+
+# --- at through a mapping, on an operand over a member the call does not name ---
+
+#: `FLAT` with operands over a member of `connection`, over both, and over none.
+LOOKUPS: dict[str, Any] = varied(
+    FLAT,
+    **{
+        'parameters.tariff': {'dims': ['bus', 'unit']},
+        'parameters.kind': {'dims': ['bus', 'unit'], 'dtype': 'str'},
+        'parameters.rating': {'dims': ['unit', 'port']},
+        'parameters.size': {'dims': ['unit']},
+    },
+)
+
+
+@pytest.mark.parametrize(
+    ('expression', 'dims', 'joined', 'grouped', 'flat'),
+    [
+        pytest.param(
+            'at(tariff, by=connection[bus])',
+            ('port', 'unit'),
+            ('unit', 'bus'),
+            ('port', 'unit'),
+            True,
+            id='an-operand-over-a-member-the-call-does-not-name',
+        ),
+        pytest.param(
+            'at(tariff, by=connection[backup])',
+            ('port', 'unit'),
+            ('unit', 'backup'),
+            ('port', 'unit'),
+            True,
+            id='through-a-mapping-that-may-hold-no-label',
+        ),
+        pytest.param(
+            'at(cap, by=connection[bus])',
+            ('connection',),
+            ('bus',),
+            ('connection',),
+            False,
+            id='an-operand-over-no-member',
+        ),
+        pytest.param(
+            'at(size, by=connection[unit])', ('connection',), ('unit',), ('connection',), False, id='a-named-member'
+        ),
+        pytest.param(
+            'at(rating, by=connection[unit, port])',
+            ('connection',),
+            ('port', 'unit'),
+            ('connection',),
+            False,
+            id='every-member-named',
+        ),
+        pytest.param(
+            'at(tariff, by=connection[unit, bus])',
+            ('connection',),
+            ('bus', 'unit'),
+            ('connection',),
+            False,
+            id='the-member-named-beside-the-mapping',
+        ),
+    ],
+)
+def test_at_reads_the_flat_view_only_at_an_operand_over_a_member_it_does_not_name(
+    expression, dims, joined, grouped, flat
+):
+    program = to_spec(varied(LOOKUPS, **{'expressions.e': expression})).program
+    join = program.expressions['e'].expression
+    assert isinstance(join, Join)
+    table = program.tables['connection']
+    assert join.columns.table is (table.flat if flat else table)
+    assert (join.dims, join.columns.joined, join.columns.grouped) == (dims, joined, grouped)
+    assert not join.columns.spreads
+
+
+def test_an_operand_over_the_dimension_is_still_read_by_the_dimension():
+    program = to_spec(
+        varied(
+            LOOKUPS, **{'variables.sent.dims': ['connection'], 'expressions.e': 'at(sent, by=connection[unit, port])'}
+        )
+    ).program
+    join = program.expressions['e'].expression
+    assert isinstance(join, Join)
+    assert join.columns.spreads
+    assert join.columns.table is program.tables['connection']
+
+
+_LOCAL = varied(
+    LOOKUPS, **{'constraints.limit': {'dims': _PAIRS, 'expression': 'flow <= at(tariff, by=connection[bus])'}}
+)
+
+
+@pytest.mark.parametrize(
+    ('fmt', 'read'),
+    [
+        pytest.param('latex', r'\mathrm{tariff}_{\mathrm{bus}(p,\ u),u}', id='latex'),
+        pytest.param('markdown', r'\mathrm{tariff}_{\mathrm{bus}(p,\ u),u}', id='markdown'),
+        pytest.param('typst', 'upright("tariff")_(upright("bus")(p, u),u)', id='typst'),
+    ],
+)
+def test_a_lookup_in_the_flat_view_prints_the_mapping_at_the_members(fmt, read):
+    assert read in typeset(to_spec(_LOCAL), fmt)
+
+
+def _kinds(first: str, second: str) -> dict[str, Any]:
+    cases = {
+        'a': {'when': f'at({first}, by=connection[bus])', 'expression': 'flow'},
+        'b': {'when': second, 'expression': '2 * flow'},
+    }
+    return varied(LOOKUPS, **{'expressions.e': {'dims': _PAIRS, 'cases': cases, 'otherwise': '0'}})
+
+
+@pytest.mark.parametrize(
+    'second',
+    [
+        pytest.param("at(kind == 'b', by=connection[bus])", id='another-label'),
+        pytest.param("not at(kind == 'a', by=connection[bus])", id='the-negation'),
+    ],
+)
+def test_cases_split_by_a_lookup_in_the_flat_view_load(second):
+    assert 'e' in to_spec(_kinds("kind == 'a'", second)).program.expressions
+
+
+def test_cases_that_both_admit_a_lookup_in_the_flat_view_are_refused():
+    with pytest.raises(
+        LanguageError, match=r"cases 'a' and 'b' both claim the value where kind through connection\[bus\] is 'a'"
+    ):
+        to_spec(_kinds("kind == 'a'", "at(kind != 'b', by=connection[bus])"))
+
+
+def test_a_named_expression_holding_a_lookup_in_the_flat_view_is_read_in_two_entries():
+    patch = {
+        'expressions.local': 'at(tariff, by=connection[bus])',
+        'constraints.each': {'dims': _PAIRS, 'expression': 'flow <= local'},
+        'constraints.per_unit': {
+            'dims': ['unit', 'snapshot'],
+            'expression': 'sum(flow, over=port) <= sum(local, over=port)',
+        },
+    }
+    program = to_spec(varied(LOOKUPS, **patch)).program
+    local = program.expressions['local'].expression
+    assert local.dims == _OVER_PAIRS
+    assert program.constraints['each'].rhs.dims == _OVER_PAIRS
+    assert program.constraints['per_unit'].rhs.dims == ('unit',)

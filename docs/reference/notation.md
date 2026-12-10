@@ -644,11 +644,27 @@ constraints:
   zonal_lookup:
     dims: [snapshot, generator]
     where: "zoning[zone] == 'north' AND position(generator, within=zoning[zone]) == 0"
-    expression: p <= at(at(spill * zone_cap, by=zoning[snapshot, zone]), by=zoning[generator, snapshot])
+    expression: p <= at(spill * zone_cap, by=zoning[zone])
 ```
 
 ```math
 p_{g,t} \le \mathit{spill}_{t} \cdot \mathrm{zone\_cap}_{\mathrm{zone}(g,\ t)} \qquad \forall\, g \in \mathcal{G},\ t \in \mathcal{T} \,:\, \mathrm{zone}(g,\ t) = \text{'}\mathrm{north}\text{'} \wedge \mathrm{pos}_{\mathrm{zone}(g,\ t)}(g) = 0
+```
+
+#### `at` spread onto the members of a dimension
+
+an operand over no member lands on the dimension, and a second at spreads it onto the members
+
+```yaml
+constraints:
+  zonal_spread:
+    dims: [snapshot, generator]
+    where: zoning
+    expression: p <= at(at(zone_cap, by=zoning[zone]), by=zoning[generator, snapshot])
+```
+
+```math
+p_{g,t} \le \mathrm{zone\_cap}_{\mathrm{zone}(g,\ t)} \qquad \forall\, g \in \mathcal{G},\ t \in \mathcal{T} \,:\, \left( g,\ t \right) \in \mathcal{O}
 ```
 
 #### `at` onto the members of a dimension
