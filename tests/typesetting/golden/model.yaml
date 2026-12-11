@@ -383,6 +383,10 @@ constraints:
     dims: [bus, technology]
     where: "count(tech_cap > 0, over=technology) >= 2"
     expression: theta <= tech_cap
+  counted_pairs: # a count over two dims, which counts the combinations of their labels
+    dims: []
+    where: "count(wiring[bus, generator], over=[bus, generator]) >= 1"
+    expression: sum(p) <= budget
   run_start: # a condition read one coordinate back, which is false where the translation vacates
     dims: [snapshot, bus]
     where: "load AND NOT shift(load, along=snapshot, offset=1)"

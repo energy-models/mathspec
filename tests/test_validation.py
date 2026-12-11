@@ -1176,6 +1176,7 @@ class TestAConditionIsAnOperand:
             pytest.param('at(r, by=g[h])', id='a-mask-read-through-a-mapping'),
             pytest.param("flag AND NOT at(h == 'north', by=g[h])", id='a-read-under-connectives'),
             pytest.param('count(at(r, by=g[h]), over=g) >= 1', id='a-read-under-a-count'),
+            pytest.param('count(q, over=[g, h]) >= 1', id='a-count-over-a-list'),
         ],
     )
     def test_a_shape_the_language_admits(self, where):
@@ -1282,6 +1283,21 @@ class TestAConditionIsAnOperand:
                 'count(flag, over=h) >= 2',
                 ('counts along a dimension the condition does not read', "Count along one of 'g'"),
                 id='a-count-over-a-dim-the-condition-lacks',
+            ),
+            pytest.param(
+                'count(q, over=[g, c]) >= 1',
+                ('count(<condition>, over=) is not a declared dimension', 'or a list of them'),
+                id='a-count-over-a-list-with-a-parameter',
+            ),
+            pytest.param(
+                'count(q, over=[g, g]) >= 1',
+                ('count(…, over=[g, g]) names a dimension twice', 'Name each once: over=g'),
+                id='a-count-over-a-dimension-twice',
+            ),
+            pytest.param(
+                'count(flag, over=[g, h]) >= 1',
+                ("count(<condition>, over='[g, h]') counts along a dimension the condition does not read",),
+                id='a-count-over-a-list-with-a-dim-the-condition-lacks',
             ),
             pytest.param(
                 'count(flag, over=g) >= 2.5',
@@ -1507,6 +1523,13 @@ class TestAConditionIsAnOperand:
         assert mask is not None
         assert sorted(mask.dims) == ['g'], "'h' is read at g[h](g), so g is all the mask is over"
         assert mask.names_read == frozenset({'g'}), 'the table is data a tool attaches, the label is not'
+
+    def test_a_count_over_a_list_reduces_every_dim_in_it_away(self):
+        """Over a list, the count is of the combinations of their labels, one number per remaining coordinate."""
+        mask = where_of('count(q, over=[h, g]) >= 1', Namespace(_spec()), 'probe')
+        assert mask is not None
+        assert mask.dims == (), "'q' is read over g and h, and both are counted away"
+        assert mask.root.over == ('g', 'h'), 'the dims of the count are sorted, whatever the order written'
 
     def test_a_count_reduces_the_dim_it_counts_along_away(self):
         """The count is one number per remaining coordinate, so a claim about each group needs no word for the group."""
