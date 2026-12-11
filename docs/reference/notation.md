@@ -1842,6 +1842,22 @@ constraints:
 \theta_{u} \le \mathrm{tech\_cap}_{u,e} \qquad \forall\, u \in \mathcal{U},\ e \in \mathcal{E} \,:\, \lvert \{ e' \in \mathcal{E} \,:\, \mathrm{tech\_cap}_{u,e'} > 0 \} \rvert \ge 2
 ```
 
+#### Count over a list of dimensions
+
+a count over two dims, which counts the combinations of their labels
+
+```yaml
+constraints:
+  counted_pairs:
+    dims: []
+    where: "count(wiring[bus, generator], over=[bus, generator]) >= 1"
+    expression: sum(p) <= budget
+```
+
+```math
+\sum_{g \in \mathcal{G},\ t \in \mathcal{T}} p_{g,t} \le \mathrm{budget} \qquad \text{where } \lvert \{ u \in \mathcal{U},\ g \in \mathcal{G} \,:\, \left( u,\ g \right) \in \mathcal{W} \} \rvert \ge 1
+```
+
 #### Condition at the previous coordinate
 
 a condition read one coordinate back, which is false where the translation vacates

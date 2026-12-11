@@ -716,9 +716,12 @@ class Walk:
             left = self._value_read(node.name, node.column, node.dims, ctx)
             right = self._value_read(node.other, node.other_column, node.dims, ctx)
         elif isinstance(node, CountComparison):
-            index, inner = ctx.reducing(node.over)
+            dummies: dict[str, str] = {}
+            inner = ctx
+            for d in node.over:
+                dummies[d], inner = inner.reducing(d)
             counted = self.format.set_of(
-                self._membership(node.over, index), self._condition(node.condition.root, inner)
+                self._ranges(list(node.over), [], dummies), self._condition(node.condition.root, inner)
             )
             left, right = self.format.cardinality(counted), self._number(node.value)
         else:
