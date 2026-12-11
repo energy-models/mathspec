@@ -614,11 +614,37 @@ pairs no two tuples that disagree.
 
 ### Joins
 
-An entry over the members states a join of two dimensions that share one.
-`at` spreads each operand onto the members, and is
-[absent](absence.md#how-absence-travels) where its dimension lists no tuple.
-So the row of `exclusive` exists only where both spreads exist, which is the
-inner join on `unit`:
+Every join of two dimensions can be written. The table lists each kind for
+`connection` over `[unit, port]` and `assignment` over `[unit, period]`, which
+share `unit`, with `sent` over `connection` and `busy` over `assignment`. The
+entry is over `[unit, port, period]` unless the row names other dimensions.
+
+| Join               | Rows of the entry                                                                                           | Written as                                                                                                                                                            |
+| ------------------ | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Inner              | a connection and an assignment of the same unit                                                             | `at(sent, by=connection[port, unit]) + at(busy, by=assignment[period, unit])`                                                                                         |
+| Left               | every connection at every period, with `busy` at 0 where the unit has no assignment                         | `at(sent, by=connection[port, unit]) + at(busy, by=assignment[period, unit], missing=0)`                                                                              |
+| Right              | every assignment at every port, with `sent` at 0 where the unit has no connection                           | `at(sent, by=connection[port, unit], missing=0) + at(busy, by=assignment[period, unit])`                                                                              |
+| Full               | the rows of the left and the right join                                                                     | `where: connection[port, unit] OR assignment[period, unit]`, with `at(sent, by=connection[port, unit], missing=0) + at(busy, by=assignment[period, unit], missing=0)` |
+| Semi               | over `[unit, port]`, the pairs that `connection` lists                                                      | `where: connection[port, unit]`                                                                                                                                       |
+| Anti               | over `[unit, port]`, the pairs that `connection` does not list                                              | `where: NOT connection[port, unit]`                                                                                                                                   |
+| Semi on one member | over `[unit]`, the units with a connection                                                                  | `where: count(connection[port, unit], over=port) >= 1`                                                                                                                |
+| Anti on one member | over `[unit]`, the units with no connection                                                                 | `where: count(connection[port, unit], over=port) == 0`                                                                                                                |
+| Cross              | over two dimensions that share no member, such as `[connection, scenario_year]`, every pair of their tuples | `dims: [connection, scenario_year]`                                                                                                                                   |
+| Self               | over `[unit, port, other_port]`, two ports of one unit, the same port included                              | `at(sent, by=connection[port, unit]) + at(at(sent, by=connection[port, unit]), by=other_port[port])`, with `other_port: { alias: port }`                              |
+| On a comparison    | over `[unit, vintage, period]`, the pairs that a dimension lists, such as each period from a vintage on     | `where: vintyr[period, vintage]`, with `vintyr: { over: [vintage, period] }`                                                                                          |
+
+mathspec compares no two dimensions, so a join on a comparison, such as
+`vintage <= period`, has its pairs listed in the data
+([what mathspec refuses](../../about/limits.md)).
+
+An entry over the members states a join of two dimensions that share one, and
+each operand sets what happens at a coordinate where its dimension lists no
+tuple. An `at` spreads its operand onto the members and is
+[absent](absence.md#how-absence-travels) there, so the row is absent. An `at`
+with `missing=0`, and a `sum` by the same columns, are 0 there, so the row
+stays. The row of
+`exclusive` exists only where both spreads exist, which is the inner join on
+`unit`:
 
 ```yaml
 dimensions:
@@ -693,35 +719,60 @@ In `idle_sends_nothing`, the sum has no term there and is 0. That entry has a
 row for every connection and period, which is the left join. Where nothing
 matches, its row is `sent <= 0`, and the lower bound makes `sent` 0.
 
-A full join keeps the tuples of either dimension, partner or not. Its
+The full join keeps the tuples of either dimension, partner or not. Its
 `where:` keeps the coordinates that either dimension lists, and
 [`missing=0`](operators.md#missing) on each spread stands where the other
 dimension lists no tuple:
 
 ```yaml
+dimensions:
+  unit: { dtype: str }
+  port: { dtype: str }
+  period: { dtype: int, ordered: true }
+  connection: { over: [unit, port] }
+  assignment: { over: [unit, period] }
+variables:
+  sent: { dims: [connection], bounds: { lower: 0 } }
+  busy: { dims: [assignment], bounds: { lower: 0 } }
 constraints:
   exclusive:
     dims: [unit, port, period]
-    where: connection[unit, port] OR assignment[unit, period]
-    expression: at(sent, by=connection[unit, port], missing=0) + at(busy, by=assignment[unit, period], missing=0) <= 1
+    where: connection[port, unit] OR assignment[period, unit]
+    expression: at(sent, by=connection[port, unit], missing=0) + at(busy, by=assignment[period, unit], missing=0) <= 1
+objective:
+  sense: minimize
+  expression: sum(sent, over=connection) + sum(busy, over=assignment)
 ```
 
 ```math
 \begin{cases} \mathit{sent}_{\left( o,\ u \right)} & \text{if } \mathit{sent}_{\left( o,\ u \right)} \text{ exists} \\ 0 & \text{otherwise} \end{cases} + \begin{cases} \mathit{busy}_{\left( p,\ u \right)} & \text{if } \mathit{busy}_{\left( p,\ u \right)} \text{ exists} \\ 0 & \text{otherwise} \end{cases} \le 1 \qquad \forall\, p \in \mathcal{P},\ o \in \mathcal{O},\ u \in \mathcal{U} \,:\, \left( o,\ u \right) \in \mathcal{C} \vee \left( p,\ u \right) \in \mathcal{A}
 ```
 
+<figure class="diagram">
+--8<-- "docs/static/dimensions-joins.svg"
+</figure>
+
+With the data in the figure, `u3` has an assignment and no connection. So the
+full join has a row for `u3` at port `p1`, where `sent` is absent and
+`missing=0` stands in its place. Without the `where:`, both spreads are 0 at
+every other coordinate too, and the entry has a row at every unit, port and
+period.
+
+A left, right or full join has no empty column. An entry has a label in
+every column of its `dims:`, so where a tuple has no partner, the join has a
+row at every label of the partner's dimension, and the operand from that
+dimension is 0 there.
+
 Without `missing=`, each spread is absent where its dimension lists no tuple,
 and the row with it, so a branch of the `OR` that does not test those tuples
 adds no row. mathspec refuses that `where:` at load. With the `where:` above
-and the `exclusive` expression of the inner join, mathspec prints:
+and the expression of the inner join, mathspec prints:
 
 ```text
 Constraint 'exclusive': where: is an OR, and a branch of it does not test 'connection[port, unit]', where at(sent, by=connection[port, unit]) is absent and the row with it. That branch adds no row there. Keep those rows at 0 with at(sent, by=connection[port, unit], missing=0), or test 'connection[port, unit]' in every branch.
 ```
 
-mathspec prints the same refusal for `assignment`. A cross product is no
-full join: it pairs every tuple of one dimension with every tuple of the
-other, units that differ included.
+mathspec prints the same refusal for `assignment`.
 
 ### `missing`
 
