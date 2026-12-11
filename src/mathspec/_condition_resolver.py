@@ -35,7 +35,9 @@ from mathspec._syntax import (
     OrNode,
     ParsedNode,
     literal_number,
+    names_in,
     nodes,
+    shown,
 )
 from mathspec.errors import DimensionError, LanguageError, SchemaError, did_you_mean, listed, tuples_of
 from mathspec.program import (
@@ -102,16 +104,13 @@ class _Plain(NamedTuple):
 
 
 def _any_tuple(name: str, members: tuple[str, ...], outside: list[str]) -> str:
-    """The test of the tuples of *name*, counted over each member in *outside*.
+    """The test of the tuples of *name*, counted over the members in *outside*.
 
     An entry short of a member cannot test a tuple at its coordinates, so the
-    rewrite asks whether any tuple matches, one ``count`` per missing member,
-    because ``count`` takes one dimension.
+    rewrite asks whether any tuple matches.
     """
     spelling = tuples_of(name, members)
-    for member in sorted(outside):
-        spelling = f'count({spelling}, over={member}) >= 1'
-    return spelling
+    return f'count({spelling}, over={shown(tuple(sorted(outside)))}) >= 1' if outside else spelling
 
 
 @dataclass(frozen=True)
@@ -283,8 +282,8 @@ class ConditionResolver:
         """
         if self.frame is None:
             return None
-        if isinstance(over := call.kwargs.get('over'), NameNode):
-            return self.frame | {over.name}
+        if (over := call.kwargs.get('over')) is not None and (names := names_in(over)):
+            return self.frame | set(names)
         by = call.kwargs.get('by')
         if isinstance(by, ColumnsNode) and by.table in self.ns.tables and self.ns.tables[by.table].flat is not None:
             if by.table in self.frame:
@@ -433,42 +432,51 @@ class ConditionResolver:
         return JoinedCondition(mask, by, sorted_dims(dims))
 
     def _count(self, call: FunctionCallNode, node: ComparisonNode) -> Condition | None:
-        """``count(<condition>, over=<dim>) <op> <integer>`` — how many coordinates the condition admits.
+        """``count(<condition>, over=<dims>) <op> <integer>`` — how many coordinates the condition admits.
 
-        The reduction leaves every dim but ``over``, so the count is one
-        number per remaining coordinate and a claim about each group needs no
-        word for the group.
+        The reduction leaves every dim but those in ``over``, so the count is
+        one number per remaining coordinate and a claim about each group needs
+        no word for the group. Over a list, it counts the combinations of their
+        labels.
         """
         context = self.context
         if (mask := self._operand(call)) is None:
             return None
-        over = call.kwargs['over']
-        if not isinstance(over, NameNode) or self.ns.kind(over.name) != 'dimension':
+        names = names_in(call.kwargs['over'])
+        if not names or any(self.ns.kind(n) != 'dimension' for n in names):
             self.errors.append(
-                f'{context}: count(<condition>, over=) is not a declared dimension. Name a declared dimension.'
+                f'{context}: count(<condition>, over=) is not a declared dimension. Name a declared dimension, '
+                f'or a list of them.'
             )
             return None
+        if len(set(names)) != len(names):
+            self.errors.append(
+                f'{context}: count(…, over={shown(names)}) names a dimension twice. Name each once: '
+                f'over={shown(tuple(sorted(set(names))))}.'
+            )
+            return None
+        over = tuple(sorted(names))
         value = literal_number(node.right)
         if value is None or not value.value.is_integer():
             self.errors.append(
                 f'{context}: a count is compared against a value that is not a literal whole number. '
-                f'Write count(…, over={over.name}) {node.op} <integer>.'
+                f'Write count(…, over={shown(over)}) {node.op} <integer>.'
             )
             return None
         if (decided := _decided_count(node.op, value.value)) is not None:
             self.errors.append(
-                f'{context}: count(…, over={over.name}) {node.op} {value} holds at {decided} coordinate, because '
+                f'{context}: count(…, over={shown(over)}) {node.op} {value} holds at {decided} coordinate, because '
                 f'a count is never negative. Delete the comparison, or write the bound it means.'
             )
             return None
-        if over.name not in mask.dims:
+        if any(n not in mask.dims for n in over):
             self.errors.append(
-                f"{context}: count(<condition>, over='{over.name}') counts along a dimension the condition does "
+                f"{context}: count(<condition>, over='{shown(over)}') counts along a dimension the condition does "
                 f'not read. Count along one of {listed(list(mask.dims))}.'
             )
             return None
-        dims = tuple(d for d in mask.dims if d != over.name)
-        return CountComparison(mask, over.name, node.op, value.value, dims)
+        dims = tuple(d for d in mask.dims if d not in over)
+        return CountComparison(mask, over, node.op, value.value, dims)
 
     def _comparison(self, node: ComparisonNode) -> Condition | None:
         """``side <op> side``, read for what each side is.

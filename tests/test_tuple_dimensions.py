@@ -1568,7 +1568,7 @@ def test_a_test_of_the_tuples_names_every_member_and_its_rewrite_loads(where, fr
         pytest.param(
             ['snapshot'],
             'connection[port, unit]',
-            'count(count(connection[port, unit], over=port) >= 1, over=unit) >= 1',
+            'count(connection[port, unit], over=[port, unit]) >= 1',
             id='no-member',
         ),
     ],

@@ -1590,15 +1590,16 @@ class TableDefined:
 class CountComparison:
     """How many coordinates *condition* admits along *over*, against a literal — ``count(points, over=bp) >= 2``.
 
-    The count is one number per coordinate of ``dims``, which is every dim
-    *condition* reads minus *over*, so a claim about each curve is written
-    without saying "each curve". A condition a leaf reads arrives as a
+    *over* is one dimension or several, sorted by name; over several, the
+    count is of the combinations of their labels. The count is one number per
+    coordinate of ``dims``, which is every dim *condition* reads minus *over*,
+    so a claim about each curve is written without saying "each curve". A condition a leaf reads arrives as a
     [`Mask`][], where a connective's operand is a bare [`Condition`][]:
     a walk recurses through the second and stops at the first.
     """
 
     condition: Mask
-    over: str
+    over: tuple[str, ...]
     op: ComparisonOperator
     value: float
     dims: tuple[str, ...]

@@ -171,6 +171,7 @@ FAMILIES: dict[str, dict[str, str]] = {
         'covered': 'Reduction in a scalar condition',
         'counted': 'Count over a dimension',
         'counted_here': 'Count along a dimension of the frame',
+        'counted_pairs': 'Count over a list of dimensions',
         'run_start': 'Condition at the previous coordinate',
         'zoned': 'Condition through a mapping',
     },
