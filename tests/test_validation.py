@@ -63,7 +63,8 @@ _OWN_REGION = (
 )
 _SHARED_REGION = (
     f"Variable 'x' lists 'demand' and 'supply' in dims:, which share 'region'. {_PAIRED_REGION.format('entry')} Write "
-    'the entry over the members, dims: [plant, region, site], with where: demand AND supply. '
+    'the entry over the members, dims: [plant, region, site], with where: demand[region, site] AND '
+    'supply[plant, region]. '
     f'{_OWN_REGION}'
 )
 
@@ -2175,7 +2176,8 @@ class TestRulesDecidedWithoutData:
                     "Variable 'x' lists 'demand', 'depot' and 'supply' in dims:, which share 'region'. A dimension "
                     'with members is opaque, so the entry would pair every demand with every depot and every supply, '
                     'whatever their region. Write the entry over the members, dims: [plant, region, site, unit], '
-                    'with where: demand AND depot AND supply. If every pair is meant, let depot and supply list '
+                    'with where: demand[region, site] AND depot[region, unit] AND supply[plant, region]. If every '
+                    'pair is meant, let depot and supply list '
                     'their own alias of the shared member: depot_region: {alias: region}, depot: {over: [depot_region, unit]}, supply_region: '
                     '{alias: region} and supply: {over: [plant, supply_region]}.',
                 ),
@@ -2193,7 +2195,7 @@ class TestRulesDecidedWithoutData:
                     "Variable 'x' lists 'demand' and 'supply' in dims:, which share 'supply_region'. A dimension with "
                     'members is opaque, so the entry would pair every demand with every supply, whatever their '
                     'supply_region. Write the entry over the members, dims: [plant, site, supply_region], with where: '
-                    'demand AND supply. If every pair '
+                    'demand[site, supply_region] AND supply[plant, supply_region]. If every pair '
                     'is meant, let supply list its own alias of the shared member: supply_supply_region: '
                     '{alias: region} and supply: {over: [plant, supply_supply_region]}.',
                 ),
@@ -3200,7 +3202,7 @@ def test_a_bare_parameter_refused_at_every_label_is_refused(dtype: str):
 #: A parameter over the pairs of `g` and `h` that a dimension with members lists, with a fill.
 _MASKED = {
     'dimensions.pair': {'over': ['g', 'h'], 'missing': 'absent'},
-    'parameters.w': {'dims': ['g', 'h'], 'where': 'pair', 'missing': 1},
+    'parameters.w': {'dims': ['g', 'h'], 'where': 'pair[g, h]', 'missing': 1},
 }
 
 
@@ -3275,7 +3277,7 @@ def test_a_masked_parameter_is_not_read_as_its_fill_outside_the_mask():
         'expressions.level': {'dims': ['g', 'h'], 'cases': cases, 'otherwise': 0},
     }
     assert _spec(**patch).program.expressions['level'] is not None, 'unmasked, a missing row reads 0 and no case holds'
-    masked = {**patch, **_MASKED, 'parameters.cost': {**patch['parameters.cost'], 'where': 'pair'}}
+    masked = {**patch, **_MASKED, 'parameters.cost': {**patch['parameters.cost'], 'where': 'pair[g, h]'}}
     assert "cases 'high' and 'low' both claim the value where cost has no row" in _refusal(**masked)
 
 
@@ -4393,7 +4395,7 @@ _PLACED: dict[str, Any] = {
     'parameters': {'price': {'dims': ['zone', 'period']}, 'limit': {'dims': ['zone']}, 'size': {'dims': ['generator']}},
     'variables': {
         'built': {'dims': ['placement']},
-        'p': {'dims': ['generator', 'period'], 'where': 'placement'},
+        'p': {'dims': ['generator', 'period'], 'where': 'placement[generator, period]'},
         'sold': {'dims': ['generator', 'period', 'zone']},
     },
 }

@@ -18,7 +18,7 @@ from itertools import combinations
 from typing import TYPE_CHECKING, assert_never
 
 from mathspec._spelling import spelled
-from mathspec.errors import DimensionError, case_context, listed
+from mathspec.errors import DimensionError, case_context, listed, tuples_of
 from mathspec.program import (
     Cases,
     CountComparison,
@@ -290,9 +290,9 @@ def spreads(group: list[str], spec: Spec, operands: Iterable[Expression] = ()) -
     return listed(calls, quoted=False)
 
 
-def keyed(group: list[str]) -> str:
+def keyed(group: list[str], spec: Spec) -> str:
     """The ``where:`` of the join over the members of each dimension in *group*: the tuples every one of them lists."""
-    return ' AND '.join(group)
+    return ' AND '.join(tuples_of(d, spec.dimensions[d].members) for d in group)
 
 
 def sorted_dims(*dims: Iterable[str]) -> tuple[str, ...]:

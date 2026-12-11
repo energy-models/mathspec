@@ -176,7 +176,7 @@ dimensions:
   from_region: { alias: region }
   trade: { over: [from_region, region] }
 parameters:
-  ire_flo: { dims: [from_region, region], where: trade }
+  ire_flo: { dims: [from_region, region], where: "trade[from_region, region]" }
 variables:
   exp: { dims: [region] }
   imp: { dims: [region] }
@@ -189,7 +189,7 @@ constraints:
 `from_region` has the labels, the `dtype` and the order of `region`, so it
 takes no `dtype:`, `one_of:` or `ordered:` of its own. `trade` lists the pairs
 of regions that trade, and `ire_flo` is over the members of `trade`, so
-`where: trade` keeps its rows at those pairs
+`where: trade[from_region, region]` keeps its rows at those pairs
 ([an entry over the members](#an-entry-over-the-members)). The data of `ire_flo`
 has the columns `from_region`, `region` and `value`, and the data has no table
 for `from_region`. `at(exp, by=from_region[region])` reads `exp` at the region
@@ -352,8 +352,9 @@ member spreads that result onto the members, as in
 ### An entry over the members
 
 An entry over the members of a dimension, and not over the dimension itself,
-reads the table in the flat view. The bare name of the dimension in its
-`where:` is true at the tuples that the dimension lists. Here `flow` is over
+reads the table in the flat view. A condition that names every member of the
+dimension, as `connection[port, unit]`, is true at the tuples that the
+dimension lists. Here `flow` is over
 `unit`, `port` and `snapshot`, and `balance` adds each flow to the bus of its
 connection:
 
@@ -372,7 +373,7 @@ parameters:
 variables:
   flow:
     dims: [unit, port, snapshot]
-    where: connection
+    where: connection[port, unit]
     bounds: { lower: 0 }
 constraints:
   balance:
@@ -401,15 +402,23 @@ In an entry over the members, a condition, a `sum` and a `within=` read
 
 | Written in an entry over `[unit, port]`                      | Result                                                                                |
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
-| `where: connection`                                          | true at the pairs that `connection` lists                                             |
+| `where: connection[port, unit]`                              | true at the pairs that `connection` lists                                             |
 | `where: "connection[bus] == 'north'"`                        | true at the pairs whose bus is `north`                                                |
 | `sum(flow, over=[unit, port], by=connection[bus])`           | the flows of each bus, added over the pairs that it lists                             |
 | `sum(flow, over=port, by=connection[bus])`                   | the flows of each unit and bus, added over the ports                                  |
 | `at(tariff, by=connection[bus])`                             | `tariff`, a parameter over `[bus, unit]`, at the bus and the unit of each listed pair |
 | `at(at(cap, by=connection[bus]), by=connection[unit, port])` | `cap`, a parameter over `bus`, at the bus of each listed pair                         |
 
-At load, mathspec refuses four reads that mix the two views, and prints the
-rewrite. A member is a key column in the flat view, so a comparison of it
+At load, mathspec refuses five reads that mix the two views, and prints the
+rewrite. A tuple is one label of the dimension, so the bare name of the
+dimension tests no tuple in an entry over the members. With `where: connection`
+on `flow`, mathspec prints:
+
+```text
+Variable 'flow': 'connection' is a dimension with members, and its bare name is one label of it. Test the tuples it lists by naming every member: where: "connection[port, unit]".
+```
+
+The test names every member and nothing else, in any order. A member is a key column in the flat view, so a comparison of it
 reads the coordinate itself. With `where: "connection[unit] == 'u1'"` on
 `flow`, mathspec prints:
 
@@ -418,18 +427,18 @@ Variable 'flow': 'connection[unit]': 'unit' is a key column of 'connection' here
 ```
 
 An entry over one member only does not reach every column of the key. With
-`half: { dims: [unit], where: connection }`, mathspec prints:
+`half: { dims: [unit], where: "connection[port, unit]" }`, mathspec prints:
 
 ```text
-Variable 'half': the table of 'connection' reads dims ['port'] outside the declared dims ['unit']. Add them to dims:, or test a name over the declared dims.
+Variable 'half': 'connection[port, unit]' reads 'port', which the entry is not over. Add it to dims:, or test whether a tuple of 'connection' matches: count(connection[port, unit], over=port) >= 1.
 ```
 
-The bare name of a dimension is true at every coordinate of an entry over the
-dimension. With `sent: { dims: [connection], where: connection }`, mathspec
+Every coordinate of an entry over the dimension is a tuple it lists. With
+`sent: { dims: [connection], where: "connection[port, unit]" }`, mathspec
 prints:
 
 ```text
-Variable 'sent': 'connection' is a dimension, and a bare dimension name is true at every coordinate. Remove it, or compare it: where: "connection[port] == '...'".
+Variable 'sent': 'connection[port, unit]' is true at every coordinate of an entry over 'connection'. Remove it.
 ```
 
 `at` of an operand over no member is over the dimension, so an `at` that is
@@ -516,9 +525,10 @@ earlier, because the shifted level is
 `position`, `piecewise:` and `sos:` take no operand that `at` can spread. An
 entry that uses one of them along a member is over the members, and a
 dimension such as `active: { over: [unit, period] }` lists the tuples. Such an
-entry uses it as `where: active`
+entry uses it as `where: active[period, unit]`
 ([an entry over the members](#an-entry-over-the-members)), and an entry over
-`connection` and `period` uses it as `where: "at(active, by=connection[unit])"`.
+`connection` and `period` uses it as
+`where: "at(active[period, unit], by=connection[unit])"`.
 
 ### Two dimensions that share a member
 

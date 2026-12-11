@@ -567,8 +567,9 @@ class Walk:
     def _narrowed(self, dims: list[str], mask: Mask | None) -> tuple[list[TableDefined], list[Condition]]:
         """The dimensions with members that *mask* narrows *dims* to, and the conjuncts of *mask* left as conditions.
 
-        A dimension ranges where its bare name is a conjunct of the ``AND``
-        spine and *dims* has all its members, so one under ``OR`` or ``NOT``
+        A dimension ranges where the test of its tuples, as
+        ``connection[port, unit]``, is a conjunct of the ``AND`` spine and
+        *dims* has all its members, so one under ``OR`` or ``NOT``
         stays a condition. So does one that shares a member with a dimension
         before it, because each index is bound once.
         """
@@ -584,7 +585,7 @@ class Walk:
         return sets, rest
 
     def _narrows(self, node: Condition, dims: list[str]) -> TypeGuard[TableDefined]:
-        """Whether *node* is the bare name of a dimension with members, read in its flat view at members all in *dims*."""
+        """Whether *node* tests the tuples of a dimension with members, read in its flat view at members all in *dims*."""
         if not isinstance(node, TableDefined) or node.column is not None:
             return False
         table = self.program.tables[node.name]

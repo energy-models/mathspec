@@ -33,7 +33,7 @@ constraints:
     expression: sum(p, over=generator, by=placement[zone]) <= zone_cap
   looked_up:
     dims: [snapshot, generator]
-    where: placement
+    where: placement[generator, snapshot]
     expression: p <= at(zone_cap, by=placement[zone])
 objective:
   sense: minimize
@@ -240,7 +240,7 @@ At two kinds of position the matrix product has no term.
   `at` has no row there (it is [absent](../reference/glossary.md#absence)), and
   [absence spreads](../reference/language/absence.md#how-absence-travels) to
   the row. The domain is $`\mathcal{L}`$, the tuples that `placement` lists.
-  With [`where: placement`](../reference/language/absence.md#where),
+  With [`where: placement[generator, snapshot]`](../reference/language/absence.md#where),
   `looked_up` declares the domain of $`f`$ in the spec, so a reader sees which
   rows exist without opening the data.
 

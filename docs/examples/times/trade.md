@@ -49,20 +49,20 @@ parameters:
   ire_flo:
     description: the share of an export that arrives as an import (IRE_FLO)
     dims: [from_region, from_commodity, region, commodity, process]
-    where: top_ire
+    where: top_ire[commodity, from_commodity, from_region, process, region]
   demand: { dims: [commodity, region], description: what a region needs of a commodity }
   supply_cost: { dims: [commodity, region], description: the cost of a unit produced in a region }
   trade_cost:
     description: the cost of a unit exported along a link
     dims: [from_region, from_commodity, region, commodity, process]
-    where: top_ire
+    where: top_ire[commodity, from_commodity, from_region, process, region]
 
 variables:
   supply: { dims: [commodity, region], bounds: { lower: 0 }, description: what a region produces of a commodity }
   export:
     description: what leaves along a link through a process (VAR_IRE)
     dims: [from_region, from_commodity, region, commodity, process]
-    where: top_ire
+    where: top_ire[commodity, from_commodity, from_region, process, region]
     bounds: { lower: 0 }
 
 constraints:

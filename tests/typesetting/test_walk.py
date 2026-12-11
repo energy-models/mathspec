@@ -725,7 +725,7 @@ def test_a_value_column_the_call_consumes_is_a_condition_like_a_produced_one():
 # ---------------------------------------------------------------------------
 
 
-#: Entries over the members of `connection`, narrowed by its bare name.
+#: Entries over the members of `connection`, narrowed by naming its members.
 CONNECTED = {
     'dimensions': {
         'unit': {},
@@ -737,7 +737,7 @@ CONNECTED = {
     },
     'mappings': {'connection': {'bus': {'dim': 'bus', 'missing': 'absent'}}},
     'parameters': {'capacity': {'dims': ['unit']}},
-    'variables': {'flow': {'dims': ['unit', 'port', 't'], 'where': 'connection', 'bounds': {'lower': 0}}},
+    'variables': {'flow': {'dims': ['unit', 'port', 't'], 'where': 'connection[port, unit]', 'bounds': {'lower': 0}}},
     'objective': {'sense': 'minimize', 'expression': 'sum(flow)'},
 }
 
@@ -751,14 +751,16 @@ def _connected(fmt: Format) -> str:
 @pytest.mark.parametrize(
     ('where', 'quantifier'),
     [
-        pytest.param('connection', lambda fmt: f'{fmt.operators["forall"]} {_connected(fmt)}', id='bare-name'),
         pytest.param(
-            'connection AND capacity > 0',
+            'connection[port, unit]', lambda fmt: f'{fmt.operators["forall"]} {_connected(fmt)}', id='the-members-named'
+        ),
+        pytest.param(
+            'connection[port, unit] AND capacity > 0',
             lambda fmt: f'{fmt.operators["forall"]} {_connected(fmt)} {fmt.operators["such_that"]} ',
             id='further-condition-after-the-colon',
         ),
         pytest.param(
-            'connection AND link',
+            'connection[port, unit] AND link[port, t]',
             lambda fmt: (
                 f'{fmt.operators["forall"]} {_connected(fmt)} {fmt.operators["such_that"]} '
                 f'{fmt.parenthesise(fmt.joined(["p", "t"], ""))} {fmt.operators["in"]} {fmt.script("L")}'
@@ -775,7 +777,7 @@ def _connected(fmt: Format) -> str:
             id='a-mapping-defined-is-a-condition',
         ),
         pytest.param(
-            'connection OR capacity > 0',
+            'connection[port, unit] OR capacity > 0',
             lambda fmt: (
                 f'{fmt.operators["forall"]} '
                 f'{fmt.joined([f"{i} {fmt.operators['in']} {fmt.script(i.upper())}" for i in "ptu"], "")} '
@@ -787,7 +789,7 @@ def _connected(fmt: Format) -> str:
 )
 @EVERY_FORMAT
 def test_a_dimension_with_members_ranges_over_its_tuples(name: FormatName, fmt: Format, where: str, quantifier):
-    """`where: connection` over `unit`, `port` and `t` printed `∀ p ∈ P, t ∈ T, u ∈ U : (p, u) ∈ C`.
+    """`where: connection[port, unit]` over `unit`, `port` and `t` printed `∀ p ∈ P, t ∈ T, u ∈ U : (p, u) ∈ C`.
 
     The entry exists only at the tuples `connection` lists, as GAMS and AMPL
     write it: `∀ (p, u) ∈ C, t ∈ T`. Under `OR` the dimension is no range.

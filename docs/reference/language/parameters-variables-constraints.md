@@ -463,7 +463,7 @@ dimensions:
   snapshot: { dtype: int }
   connection: { over: [entity, bus] }
 parameters:
-  efficiency: { dims: [entity, bus, snapshot], where: connection, missing: 1 }
+  efficiency: { dims: [entity, bus, snapshot], where: "connection[bus, entity]", missing: 1 }
 variables:
   p: { dims: [entity, snapshot] }
 constraints:
@@ -478,7 +478,8 @@ $$\sum_{e \in \mathcal{E}} \mathrm{efficiency}_{b,e,t} \cdot p_{e,t} = 0 \qquad 
 --8<-- "docs/static/parameters-where.svg"
 </figure>
 
-`efficiency` is over the members of `connection`, so `where: connection` is
+`efficiency` is over the members of `connection`, so
+`where: connection[bus, entity]` is
 true at the pairs that `connection` lists
 ([an entry over the members](dimensions.md#an-entry-over-the-members)). With
 the data in the figure, `efficiency` has rows only at those pairs. A tool drops the data row for `boiler` at `el`, and

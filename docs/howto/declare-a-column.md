@@ -50,7 +50,7 @@ variables:
   dispatch: { dims: [snapshot, generator], bounds: { lower: 0, upper: availability } }
   reserve:
     dims: [snapshot, generator, bus]
-    where: connection
+    where: connection[bus, generator]
     bounds: { lower: 0, upper: availability }
 
 constraints:

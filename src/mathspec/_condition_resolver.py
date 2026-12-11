@@ -37,7 +37,7 @@ from mathspec._syntax import (
     literal_number,
     nodes,
 )
-from mathspec.errors import DimensionError, LanguageError, SchemaError, did_you_mean, listed
+from mathspec.errors import DimensionError, LanguageError, SchemaError, did_you_mean, listed, tuples_of
 from mathspec.program import (
     Add,
     And,
@@ -99,6 +99,19 @@ class _Plain(NamedTuple):
     left: _Entry
     op: ComparisonOperator
     value: float | str | _Entry
+
+
+def _any_tuple(name: str, members: tuple[str, ...], outside: list[str]) -> str:
+    """The test of the tuples of *name*, counted over each member in *outside*.
+
+    An entry short of a member cannot test a tuple at its coordinates, so the
+    rewrite asks whether any tuple matches, one ``count`` per missing member,
+    because ``count`` takes one dimension.
+    """
+    spelling = tuples_of(name, members)
+    for member in sorted(outside):
+        spelling = f'count({spelling}, over={member}) >= 1'
+    return spelling
 
 
 @dataclass(frozen=True)
@@ -208,7 +221,11 @@ class ConditionResolver:
             case 'dimension':
                 members = ns.spec.dimensions[node.name].members
                 if members and node.name not in (self.frame or ()):
-                    return TableDefined(node.name, tuple(sorted(members)))
+                    self.errors.append(
+                        f"{context}: '{node.name}' is a dimension with members, and its bare name is one label of "
+                        f'it. Test the tuples it lists by naming every member: where: "{tuples_of(node.name, members)}".'
+                    )
+                    return None
                 compared = f"{node.name}[{members[0]}] == '...'" if members else f'{node.name} > 0'
                 self.errors.append(
                     f"{context}: '{node.name}' is a dimension, and a bare dimension "
@@ -260,7 +277,9 @@ class ConditionResolver:
         A count is over the dimension it counts along as well. An ``at``
         through a dimension with members gathers onto the dimension or
         spreads from it, so its operand is over the dimension where the frame
-        is not, and the reverse.
+        is not, and the reverse. Where the frame is over the dimension, the
+        operand is also over the dimensions of the columns the ``at`` reads,
+        so a test of the tuples of another dimension finds those members.
         """
         if self.frame is None:
             return None
@@ -268,12 +287,23 @@ class ConditionResolver:
             return self.frame | {over.name}
         by = call.kwargs.get('by')
         if isinstance(by, ColumnsNode) and by.table in self.ns.tables and self.ns.tables[by.table].flat is not None:
+            if by.table in self.frame:
+                table = self.ns.tables[by.table]
+                read = {table.dim(c) for c in by.columns if c in table.roles}
+                return (self.frame - {by.table}) | read
             return self.frame ^ {by.table}
         return self.frame
 
     def _column_defined(self, node: ColumnsNode) -> Condition | None:
-        """``subject[mapping]`` alone: true where the row at the frame's coordinates has a label in the mapping."""
+        """``subject[mapping]`` alone: true where the row at the frame's coordinates has a label in the mapping.
+
+        ``dimension[members]`` alone, naming every member of a dimension with
+        members, is true at the tuples the dimension lists.
+        """
         ns, context, name = self.ns, self.context, node.table
+        members = ns.spec.dimensions[name].members if name in ns.spec.dimensions else ()
+        if set(node.columns) & set(members):
+            return self._tuples_listed(node, members)
         if len(node.columns) != 1:
             each = ' AND '.join(f'{name}[{column}]' for column in node.columns)
             self.errors.append(
@@ -288,12 +318,6 @@ class ConditionResolver:
             )
             return None
         shape = self._table(name)
-        if column in shape.key:
-            self.errors.append(
-                f"{context}: '{node}': '{column}' is a member of '{name}', and every tuple has one. Test the tuple "
-                f"with the bare name '{name}'."
-            )
-            return None
         if column not in shape.values:
             self.errors.append(_not_a_column(context, str(node), column, name, shape))
             return None
@@ -309,6 +333,37 @@ class ConditionResolver:
             )
             return None
         return TableDefined(name, tuple(sorted(shape.dim(k) for k in shape.key)), column)
+
+    def _tuples_listed(self, node: ColumnsNode, members: tuple[str, ...]) -> TableDefined | None:
+        """``dimension[members]`` alone: true at the tuples the dimension lists, read at its members.
+
+        It names every member and nothing else, because a tuple is one label
+        and a condition reads the members of a dimension only through a
+        spelling that names them. In an entry over the dimension every
+        coordinate is a tuple it lists.
+        """
+        name = node.table
+        outside = [] if self.frame is None or name in self.frame else [m for m in members if m not in self.frame]
+        spelling = _any_tuple(name, members, outside)
+        if sorted(node.columns) != list(members):
+            self.errors.append(
+                f"{self.context}: '{node}' names {listed(list(node.columns))}, and a test of the tuples of "
+                f"'{name}' names every member of it once, and nothing else: {spelling}."
+            )
+            return None
+        if name in (self.frame or ()):
+            self.errors.append(
+                f"{self.context}: '{node}' is true at every coordinate of an entry over '{name}'. Remove it."
+            )
+            return None
+        if outside:
+            them = 'it' if len(outside) == 1 else 'them'
+            self.errors.append(
+                f"{self.context}: '{node}' reads {listed(outside)}, which the entry is not over. Add {them} to "
+                f'dims:, or test whether a tuple of {name!r} matches: {spelling}.'
+            )
+            return None
+        return TableDefined(name, members)
 
     def _condition_call(self, node: FunctionCallNode) -> Condition | None:
         """``shift(<condition>, along=, offset=)`` or ``at(<condition>, by=dimension[column])`` — the two operators that read a condition and answer one.
