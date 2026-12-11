@@ -12,6 +12,7 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 
 ## Upcoming version
 
+- fix(language): an OR branch with no rows is refused ([#1098](https://github.com/energy-models/mathspec/pull/1098))
 - feat(language): a lookup fills where it reads nothing ([#1097](https://github.com/energy-models/mathspec/pull/1097))
 - feat(language)!: count takes a list of dimensions ([#1096](https://github.com/energy-models/mathspec/pull/1096))
 - feat(language)!: a test of tuples names every member ([#1090](https://github.com/energy-models/mathspec/pull/1090))

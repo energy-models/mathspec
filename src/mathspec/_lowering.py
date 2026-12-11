@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from mathspec._branches import unreached_branch_refusals
 from mathspec._dimensions import check_spec
 from mathspec._divisors import zero_divisor_refusals
 from mathspec._expansion import parse_template
@@ -179,7 +180,9 @@ def lower(spec: Spec) -> Program:
         where = resolve_condition_text(cdef.where, ns, context, errors, frame=cdef.dims)
         if (sides := resolve_constraint_text(cdef.expression, ns, context, errors)) is not None:
             lhs, sense, rhs = sides
-            constraints[cname] = Constraint(cdef.dims, lhs, sense, rhs, mask_of(where), description=cdef.description)
+            mask = mask_of(where)
+            errors.extend(unreached_branch_refusals(context, mask, (lhs, rhs)))
+            constraints[cname] = Constraint(cdef.dims, lhs, sense, rhs, mask, description=cdef.description)
 
     objective = None
     if spec.objective is not None:
