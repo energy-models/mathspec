@@ -4,8 +4,9 @@
 
 """The load-time refusal of a divisor that the file itself makes 0.
 
-Two things put that 0 in: a missing row of a ``missing: 0`` parameter, and
-the edge of a shift written ``edge=0``. No data can repair either. A guard
+Three things put that 0 in: a missing row of a ``missing: 0`` parameter, the
+edge of a shift written ``edge=0``, and a lookup written ``missing=0`` where it
+reads nothing. No data can repair any of them. A guard
 spares a divisor of the first kind where it is false at every missing row: a
 conjunct of the ``where`` of the declaration, of the ``when`` of a case, or of
 the mask of a ``missing: absent`` variable that is a factor of the quotient,
