@@ -430,7 +430,7 @@ An entry over one member only does not reach every column of the key. With
 `half: { dims: [unit], where: "connection[port, unit]" }`, mathspec prints:
 
 ```text
-Variable 'half': the table of 'connection' reads dims ['port'] outside the declared dims ['unit']. Add them to dims:, or test a name over the declared dims.
+Variable 'half': 'connection[port, unit]' reads 'port', which the entry is not over. Add it to dims:, or test whether a tuple of 'connection' matches: count(connection[port, unit], over=port) >= 1.
 ```
 
 Every coordinate of an entry over the dimension is a tuple it lists. With

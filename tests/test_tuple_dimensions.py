@@ -1558,6 +1558,30 @@ def test_a_test_of_the_tuples_names_every_member_and_its_rewrite_loads(where, fr
     assert to_spec(_flat_probe('flow <= 1', _PAIRS, where=rewritten)).program.constraints['probe'].where is not None
 
 
+@pytest.mark.parametrize(
+    ('dims', 'where', 'rewrite'),
+    [
+        pytest.param(['unit'], 'connection[unit]', 'count(connection[port, unit], over=port) >= 1', id='one-member'),
+        pytest.param(
+            ['unit'], 'connection[port, unit]', 'count(connection[port, unit], over=port) >= 1', id='every-member'
+        ),
+        pytest.param(
+            ['snapshot'],
+            'connection[port, unit]',
+            'count(count(connection[port, unit], over=port) >= 1, over=unit) >= 1',
+            id='no-member',
+        ),
+    ],
+)
+def test_a_test_of_the_tuples_in_an_entry_short_of_a_member_suggests_a_count_that_loads(dims, where, rewrite):
+    """The refusal suggests a rewrite that loads, rather than a test of the tuples the entry is not over."""
+    with pytest.raises(LanguageError) as caught:
+        to_spec(varied(FLAT, **{'variables.half': {'dims': dims, 'where': where}}))
+    assert str(caught.value).rstrip('.').endswith(rewrite), 'the refusal ends in the count over the missing members'
+    spec = to_spec(varied(FLAT, **{'variables.half': {'dims': dims, 'where': rewrite}}))
+    assert spec.program.variables['half'].where is not None
+
+
 def test_a_where_over_the_dimension_reads_the_same_mapping_by_the_dimension():
     spec = to_spec(varied(FLAT, **{'variables.sent': {'dims': ['connection'], 'where': 'connection[backup]'}}))
     assert spec.program.variables['sent'].where.atoms == (TableDefined('connection', ('connection',), 'backup'),)
@@ -1635,7 +1659,7 @@ def test_a_listed_pair_prints_as_membership_of_the_dimension(fmt):
         ),
         pytest.param(
             {'variables.half': {'dims': ['unit'], 'where': 'connection[port, unit]'}},
-            ("reads dims ['port'] outside the declared dims ['unit']", 'Add them to dims:'),
+            ("'connection[port, unit]' reads 'port', which the entry is not over", 'Add it to dims:'),
             id='a-frame-over-one-member-only',
         ),
         pytest.param(
