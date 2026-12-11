@@ -277,6 +277,12 @@ constraints:
   lookup: # at(), which re-indexes through a mapping instead of an offset
     dims: [snapshot, bus]
     expression: spill <= at(zone_cap, by=bus[zone])
+  lookup_filled: # the same lookup with a fill: present where it reads nothing, which the cases say
+    dims: [snapshot, bus]
+    expression: spill <= at(zone_cap, by=bus[zone], missing=0)
+  representative_filled: # a filled lookup of a variable, which exists rather than is defined
+    dims: [snapshot]
+    expression: spill <= at(spill, by=snapshot[rep], missing=0)
   grouped_once: # one table read to two mappings: the domain carries a condition per column
     dims: [snapshot, bus, technology]
     expression: sum(p, over=generator, by=generator[bus, technology]) <= tech_cap
