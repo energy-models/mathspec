@@ -101,6 +101,19 @@ class _Plain(NamedTuple):
     value: float | str | _Entry
 
 
+def _any_tuple(name: str, members: tuple[str, ...], outside: list[str]) -> str:
+    """The test of the tuples of *name*, counted over each member in *outside*.
+
+    An entry short of a member cannot test a tuple at its coordinates, so the
+    rewrite asks whether any tuple matches, one ``count`` per missing member,
+    because ``count`` takes one dimension.
+    """
+    spelling = tuples_of(name, members)
+    for member in sorted(outside):
+        spelling = f'count({spelling}, over={member}) >= 1'
+    return spelling
+
+
 @dataclass(frozen=True)
 class ConditionResolver:
     """One resolution walk over a condition, and the things every step of it reads.
@@ -264,7 +277,9 @@ class ConditionResolver:
         A count is over the dimension it counts along as well. An ``at``
         through a dimension with members gathers onto the dimension or
         spreads from it, so its operand is over the dimension where the frame
-        is not, and the reverse.
+        is not, and the reverse. Where the frame is over the dimension, the
+        operand is also over the dimensions of the columns the ``at`` reads,
+        so a test of the tuples of another dimension finds those members.
         """
         if self.frame is None:
             return None
@@ -272,6 +287,10 @@ class ConditionResolver:
             return self.frame | {over.name}
         by = call.kwargs.get('by')
         if isinstance(by, ColumnsNode) and by.table in self.ns.tables and self.ns.tables[by.table].flat is not None:
+            if by.table in self.frame:
+                table = self.ns.tables[by.table]
+                read = {table.dim(c) for c in by.columns if c in table.roles}
+                return (self.frame - {by.table}) | read
             return self.frame ^ {by.table}
         return self.frame
 
@@ -323,7 +342,9 @@ class ConditionResolver:
         spelling that names them. In an entry over the dimension every
         coordinate is a tuple it lists.
         """
-        name, spelling = node.table, tuples_of(node.table, members)
+        name = node.table
+        outside = [] if self.frame is None or name in self.frame else [m for m in members if m not in self.frame]
+        spelling = _any_tuple(name, members, outside)
         if sorted(node.columns) != list(members):
             self.errors.append(
                 f"{self.context}: '{node}' names {listed(list(node.columns))}, and a test of the tuples of "
@@ -333,6 +354,13 @@ class ConditionResolver:
         if name in (self.frame or ()):
             self.errors.append(
                 f"{self.context}: '{node}' is true at every coordinate of an entry over '{name}'. Remove it."
+            )
+            return None
+        if outside:
+            them = 'it' if len(outside) == 1 else 'them'
+            self.errors.append(
+                f"{self.context}: '{node}' reads {listed(outside)}, which the entry is not over. Add {them} to "
+                f'dims:, or test whether a tuple of {name!r} matches: {spelling}.'
             )
             return None
         return TableDefined(name, members)
