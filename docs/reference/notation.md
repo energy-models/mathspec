@@ -485,6 +485,36 @@ constraints:
 \mathit{spill}_{t} \le \mathrm{zone\_cap}_{\mathrm{zone}(u)} \qquad \forall\, u \in \mathcal{U},\ t \in \mathcal{T}
 ```
 
+#### `at` with `missing=`
+
+the same lookup with a fill: present where it reads nothing, which the cases say
+
+```yaml
+constraints:
+  lookup_filled:
+    dims: [snapshot, bus]
+    expression: spill <= at(zone_cap, by=bus[zone], missing=0)
+```
+
+```math
+\mathit{spill}_{t} \le \begin{cases} \mathrm{zone\_cap}_{\mathrm{zone}(u)} & \text{if } \mathrm{zone\_cap}_{\mathrm{zone}(u)} \text{ is defined} \\ 0 & \text{otherwise} \end{cases} \qquad \forall\, u \in \mathcal{U},\ t \in \mathcal{T}
+```
+
+#### `at` of a variable with `missing=`
+
+a filled lookup of a variable, which exists rather than is defined
+
+```yaml
+constraints:
+  representative_filled:
+    dims: [snapshot]
+    expression: spill <= at(spill, by=snapshot[rep], missing=0)
+```
+
+```math
+\mathit{spill}_{t} \le \begin{cases} \mathit{spill}_{\mathrm{rep}(t)} & \text{if } \mathit{spill}_{\mathrm{rep}(t)} \text{ exists} \\ 0 & \text{otherwise} \end{cases} \qquad \forall\, t \in \mathcal{T}
+```
+
 #### Sum through two mappings
 
 one table read to two mappings: the domain carries a condition per column

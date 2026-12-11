@@ -29,6 +29,7 @@ A file cannot add an operator, and only
 | `sum(array, over=dim, by=dimension[c])`                     | `sum` removes `dim`, and groups the result by the column `c` of the [table](mappings.md#the-table-of-a-dimension) of `dimension`. The call joins on the other key columns, so `array` and the result are indexed over them |
 | `sum(array, over=[dim, …], by=dimension[c, …])`             | The call does the same with several dimensions and several columns of one table, joins on them together, and groups by their product                            |
 | `at(array, by=dimension[c])`                                | The result is `array` read at the label in column `c` of the table of `dimension`, once per label of `dimension`. The result gains `dimension`                                                |
+| `at(array, by=dimension[c], missing=v)`                     | The same, with the number `v` where the bare `at` is [absent](absence.md): where the table has no row, or `array` has no value at the label |
 | `shift(array, along=dim, offset=n)`                        | The result is the value `n` positions earlier along `dim`, and the vacated edge is [absent](absence.md)                                                                         |
 | `shift(array, along=dim, offset=n, edge='wrap')`           | The result is the value `n` positions earlier, counted cyclically, so nothing is vacated                                                                                    |
 | `shift(array, along=dim, offset=n, edge=v)`                | The result is the value `n` positions earlier, with the number `v` at the vacated edge                                                                                      |
@@ -242,6 +243,31 @@ mathspec prints:
 ```text
 Named expression 'local': at(by=zoning[snapshot, zone]) is over 'zoning' and its member 'generator', so the expression would pair every zoning with every generator. Read 'generator' through 'zoning' too: at(quota, by=zoning[snapshot, zone, generator]).
 ```
+
+### `missing=`
+
+`at` is absent where it reads nothing: where the table has no row for the
+label, or the expression has no value at the label the row gives. `missing=`
+states a number for those places instead, and the row stays. In `meter`
+in [`at` by the members of a dimension](#at-by-the-members-of-a-dimension), `at(flow, by=connection[unit, port], missing=0)` gives `meter` a row
+for `u2` and `in`, `metered[u2, in] == 0`, which the `sum` by the same columns
+also gives:
+
+```math
+\mathit{metered}_{p,u} = \begin{cases} \mathit{flow}_{\left( p,\ u \right)} & \text{if } \mathit{flow}_{\left( p,\ u \right)} \text{ exists} \\ 0 & \text{otherwise} \end{cases} \qquad \forall\, p \in \mathcal{P},\ u \in \mathcal{U}
+```
+
+`missing=` takes a number, or `'absent'`, which is what leaving it out says.
+Over a variable it takes `0` only, as [`edge=`](#shift) does. With
+`missing=1` in `meter`, mathspec prints:
+
+```text
+Constraint 'meter': at(missing=1) reads a variable, and over a variable only missing=0 is allowed. Write missing=0, and add the constant to the expression.
+```
+
+In a `where:`, a lookup that reads nothing is false, so `at` there takes no
+`missing=`. An engine that cannot fill a lookup finds the tables it would
+fill in [`footprint.fills`](../reading.md#footprint).
 
 ## `shift`
 
@@ -505,6 +531,7 @@ The typesetter prints each form from the smallest spec that uses it.
 | `sum(array, over=[dim, …], by=dimension[c, …])` | $`\sum_{g \in \mathcal{G},\ e \in \mathcal{E} \,:\, \mathrm{bus}(g,\ e) = b \wedge \mathrm{technology}(g,\ e) = t} p_{g,e} \le \mathrm{cap}_{b,t} \qquad \forall\, b \in \mathcal{B},\ t \in \mathcal{T}`$ |
 | `at(array, by=dimension[c])` | $`p_{t} \le \mathrm{cap}_{\mathrm{period}(t)} \qquad \forall\, t \in \mathcal{T}`$ |
 | `at(array, by=dimension[c]), two columns over one dimension` | $`f_{l} \le \mathrm{cap}_{\mathrm{bus0}(l)} \qquad \forall\, l \in \mathcal{L}`$ |
+| `at(array, by=dimension[c], missing=v)` | $`p_{t} \le \begin{cases} \mathrm{cap}_{\mathrm{period}(t)} & \text{if } \mathrm{cap}_{\mathrm{period}(t)} \text{ is defined} \\ 0 & \text{otherwise} \end{cases} \qquad \forall\, t \in \mathcal{T}`$ |
 | `shift(array, along=dim, offset=n)` | $`p_{t} \le p_{t - 1} \qquad \forall\, t \in \mathcal{T}`$ |
 | `shift(array, along=dim, offset=n, edge='wrap')` | $`p_{t} \le p_{t \ominus 1} \qquad \forall\, t \in \mathcal{T}`$ |
 | `shift(array, along=dim, offset=n, edge=v)` | $`p_{t} \le p_{t \boxminus_{0} 1} \qquad \forall\, t \in \mathcal{T}`$ |

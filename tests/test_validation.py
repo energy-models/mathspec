@@ -20,7 +20,7 @@ from mathspec._typesetting import FORMATS, to_markdown, typeset, typeset_line
 from mathspec._validation import to_spec
 from mathspec._yaml import parse_yaml, read_yaml
 from mathspec.errors import DimensionError, LanguageError, SchemaError
-from mathspec.program import DimensionPosition, MissingBy
+from mathspec.program import DimensionPosition, Join, MissingBy, walk
 from mathspec.spec import DimensionSpec
 from tests.fixtures import DISPATCH_MODEL, EXAMPLES, OPERATOR_PROBES, SMALL_MODEL, spec_of, varied, where_of
 
@@ -4395,6 +4395,100 @@ def test_a_divisor_a_shift_fills_with_zero_is_refused(divisor, patch):
 def test_a_divisor_a_shift_fills_with_another_value_loads(divisor):
     spec = to_spec(varied(SMALL_MODEL, **{'constraints.cap': {'dims': ['g'], 'expression': f'p / ({divisor}) <= 1'}}))
     assert 'cap' in spec.program.constraints
+
+
+def _cap(expression: str, **patch: Any) -> dict[str, Any]:
+    """`SMALL_MODEL` with a parameter `d` over `h` and a constraint `cap` over `g` that states *expression*."""
+    return {'parameters.d': {'dims': ['h']}, 'constraints.cap': {'dims': ['g'], 'expression': expression}, **patch}
+
+
+@pytest.mark.parametrize(
+    ('expression', 'fill'),
+    [
+        pytest.param('p <= at(d, by=g[h], missing=0)', 0.0, id='zero'),
+        pytest.param('p <= at(d, by=g[h], missing=2.5)', 2.5, id='another-number-over-data'),
+        pytest.param('p <= at(d, by=g[h], missing=-1)', -1.0, id='a-negative-number'),
+        pytest.param('p + at(r, by=g[h], missing=0) <= 1', 0.0, id='zero-over-a-variable'),
+        pytest.param("p <= at(d, by=g[h], missing='absent')", None, id='absent-says-what-leaving-it-out-says'),
+        pytest.param('p <= at(d, by=g[h])', None, id='left-out'),
+    ],
+)
+def test_a_lookup_states_what_stands_where_it_reads_nothing(expression, fill):
+    """`at(x, by=…, missing=)` loads, and the lookup it builds carries the fill (#1093)."""
+    program = to_spec(varied(SMALL_MODEL, **_cap(expression))).program
+    (join,) = (n for n in walk(program.constraints['cap'].lhs, program.constraints['cap'].rhs) if isinstance(n, Join))
+    assert join.fill == fill
+    assert program.footprint.fills == (frozenset() if fill is None else {'g'}), 'the footprint names a filled table'
+
+
+@pytest.mark.parametrize(
+    ('expression', 'fragments'),
+    [
+        pytest.param(
+            'p <= at(d, by=g[h], missing=absent)',
+            ("at(missing=absent) has no quotes. Write missing='absent'.",),
+            id='a-bare-absent',
+        ),
+        pytest.param(
+            'p <= at(d, by=g[h], missing=k)',
+            ("at(missing=) takes a number or the keyword 'absent'. Write a number, such as missing=0.",),
+            id='a-parameter',
+        ),
+        pytest.param(
+            "p <= at(d, by=g[h], missing='zero')",
+            ("at(missing=) takes a number or the keyword 'absent'",),
+            id='another-keyword',
+        ),
+        pytest.param(
+            'p <= at(d, by=g[h], missing=1 + 1)',
+            ("at(missing=) takes a number or the keyword 'absent'",),
+            id='an-expression',
+        ),
+        pytest.param(
+            'p + at(r, by=g[h], missing=2) <= 1',
+            (
+                'at(missing=2) reads a variable, and over a variable only missing=0 is allowed. Write missing=0, '
+                'and add the constant to the expression.',
+            ),
+            id='a-number-other-than-zero-over-a-variable',
+        ),
+        pytest.param(
+            'p <= sum(d, missing=0, over=h)',
+            ('sum() expects sum(<expr>), sum(<expr>, over=<dim>)',),
+            id='an-operator-other-than-at',
+        ),
+        pytest.param(
+            'p / at(d, by=g[h], missing=0) <= 1',
+            (
+                "the divisor is 0 where the at(missing=0) through 'g' reads nothing. Leave missing= out, so the row "
+                'drops there, or write a value other than 0.',
+            ),
+            id='a-divisor-filled-with-zero',
+        ),
+    ],
+)
+def test_a_lookup_that_states_what_stands_there_wrongly_is_refused(expression, fragments):
+    message = _refusal(**_cap(expression))
+    for fragment in fragments:
+        assert fragment in message, message
+
+
+def test_a_lookup_in_a_condition_takes_no_fill():
+    """A condition is false where its lookup reads nothing, so `missing=` has nothing to say there."""
+    message = _refusal(**_cap('p <= 1', **{'constraints.cap.where': 'at(r, by=g[h], missing=0)'}))
+    assert "at(<condition>) does not take 'missing='. It takes only 'by='." in message
+
+
+def test_a_bound_looked_up_through_a_mapping_takes_a_fill():
+    program = to_spec(
+        varied(
+            SMALL_MODEL, **{'parameters.ch': {'dims': ['h']}, 'variables.p.bounds.upper': 'at(ch, by=g[h], missing=0)'}
+        )
+    ).program
+    upper = program.variables['p'].upper
+    assert isinstance(upper, Join)
+    assert upper.fill == 0
+    assert program.footprint.fills == {'g'}, 'a bound counts in the footprint'
 
 
 def test_a_misspelled_dim_of_a_mapping_is_an_undeclared_dimension_and_nothing_else():

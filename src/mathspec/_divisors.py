@@ -89,6 +89,14 @@ def _edge_zero(along: str) -> str:
     return f"is 0 where shift(along={along}, edge=0) vacates. Write edge='wrap', or an edge= value other than 0."
 
 
+def _fill_zero(table: str) -> str:
+    """Why an ``at(missing=0)`` makes the divisor 0. No guard spares it, so the rewrite is the fill."""
+    return (
+        f"is 0 where the at(missing=0) through '{table}' reads nothing. Leave missing= out, so the row drops "
+        f'there, or write a value other than 0.'
+    )
+
+
 def _zero_divisors(
     e: Expression, parameters: Mapping[str, ParameterSpec], masks: Mapping[str, Mask | None], spared: frozenset[str]
 ) -> Iterator[str]:
@@ -128,7 +136,8 @@ def _zero_in(e: Expression, parameters: Mapping[str, ParameterSpec], spared: fro
     """Why the file can make *e* 0, or ``None`` where it cannot.
 
     The cause is a ``missing: 0`` parameter not in *spared*, or a shift
-    written ``edge=0``, which no guard spares. A factor, the numerator of a
+    written ``edge=0`` or a lookup written ``missing=0``, which no guard
+    spares. A factor, the numerator of a
     quotient, the base of a power, and the operand of a sum, a shift, a lookup
     or a named expression make *e* 0 where they are 0; a sum of terms only
     where every term is, so ``p + 1`` never is; a case where any region is.
@@ -141,6 +150,8 @@ def _zero_in(e: Expression, parameters: Mapping[str, ParameterSpec], spared: fro
             return _missing_zero(name, declared)
         case Translate(along=along, fill=fill) if fill == 0:
             return _edge_zero(along)
+        case Join(columns=columns, fill=fill) if fill == 0:
+            return _fill_zero(columns.name)
         case Sum(operand=operand) | WindowSum(operand=operand) | Translate(operand=operand) | Join(operand=operand):
             return _zero_in(operand, parameters, frozenset())
         case Negate(operand=operand) | ExpressionReference(body=operand):
