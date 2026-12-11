@@ -12,7 +12,7 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 
 ## Upcoming version
 
-- docs: which operands give an inner, left or union join ([#1091](https://github.com/energy-models/mathspec/pull/1091))
+- docs: the reference lists every kind of join ([#1091](https://github.com/energy-models/mathspec/pull/1091))
 - feat(language)!: a test of tuples names every member ([#1090](https://github.com/energy-models/mathspec/pull/1090))
 - feat(language)!: mappings replace relations ([#1089](https://github.com/energy-models/mathspec/pull/1089))
 - feat(api): a tool imports is_name from mathspec.spec ([#1086](https://github.com/energy-models/mathspec/pull/1086))
