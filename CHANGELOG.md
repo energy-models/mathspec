@@ -12,6 +12,7 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 
 ## Upcoming version
 
+- docs: the reference lists every kind of join ([#1091](https://github.com/energy-models/mathspec/pull/1091))
 - fix(language): an OR branch with no rows is refused ([#1098](https://github.com/energy-models/mathspec/pull/1098))
 - feat(language): a lookup fills where it reads nothing ([#1097](https://github.com/energy-models/mathspec/pull/1097))
 - feat(language)!: count takes a list of dimensions ([#1096](https://github.com/energy-models/mathspec/pull/1096))
