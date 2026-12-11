@@ -22,13 +22,14 @@ if TYPE_CHECKING:
 class Builtin:
     """The call shape of one built-in operator.
 
-    Keyword arguments come in four kinds, and the kind decides what resolution
+    Keyword arguments come in five kinds, and the kind decides what resolution
     turns the value into: ``dimension_kwargs`` name a dimension or a list of
     them (``sum(x, over=generator)``); ``column_kwargs`` name columns of one
     table, written ``dimension[column, …]`` (``sum(x, over=generator,
     by=gen_bus[bus])``), and beside one a ``dimension_kwargs`` name is a
     column of that table where it has one; ``edge_kwargs`` take a closed
-    keyword or a number;
+    keyword or a number; ``missing_kwargs`` take the quoted keyword
+    ``'absent'`` or a number;
     ``required_value_kwargs`` are ordinary values that must be present — a
     number, never a name to resolve (``shift(..., offset=1)``).
 
@@ -42,6 +43,7 @@ class Builtin:
     dimension_kwargs: tuple[str, ...] = ()
     column_kwargs: tuple[str, ...] = ()
     edge_kwargs: tuple[str, ...] = ()
+    missing_kwargs: tuple[str, ...] = ()
     required_value_kwargs: tuple[str, ...] = ()
     optional_kwargs: tuple[str, ...] = ()
     with_columns: tuple[str, ...] = ()
@@ -53,7 +55,7 @@ class Builtin:
             frozenset(self.dimension_kwargs) | frozenset(self.column_kwargs) | frozenset(self.required_value_kwargs)
         ) - frozenset(self.optional_kwargs)
 
-    def kind_of(self, kwarg: str) -> Literal['dimension', 'columns', 'edge', 'value'] | None:
+    def kind_of(self, kwarg: str) -> Literal['dimension', 'columns', 'edge', 'missing', 'value'] | None:
         """What resolution turns the value of *kwarg* into, or ``None`` where the operator does not declare it."""
         if kwarg in self.dimension_kwargs:
             return 'dimension'
@@ -61,6 +63,8 @@ class Builtin:
             return 'columns'
         if kwarg in self.edge_kwargs:
             return 'edge'
+        if kwarg in self.missing_kwargs:
+            return 'missing'
         if kwarg in self.required_value_kwargs:
             return 'value'
         return None
@@ -75,8 +79,9 @@ BUILTINS: dict[str, Builtin] = {
         with_columns=('over',),
     ),
     'at': Builtin(
-        'at(<expr>, by=<dimension>[<column>])',
+        "at(<expr>, by=<dimension>[<column>][, missing=<number>|'absent'])",
         column_kwargs=('by',),
+        missing_kwargs=('missing',),
     ),
     'sum_back': Builtin(
         "sum_back(<expr>, along=<dim>, window=<n|parameter>[, edge='wrap'][, within=<dimension>[<column>]])",
@@ -135,6 +140,7 @@ AMOUNTS: dict[str, Amount] = {
 }
 
 EDGE_WRAP = 'wrap'
+MISSING_ABSENT = 'absent'
 
 
 def edge_error(name: str, given: str) -> str:
@@ -149,7 +155,7 @@ def call_shape_error(name: str, positional: int, kwargs: Iterable[str]) -> str |
     """Why a call to *name* does not fit its signature; ``None`` if it fits."""
     builtin = BUILTINS[name]
     keys = set(kwargs)
-    optional = {*builtin.edge_kwargs, *builtin.optional_kwargs}
+    optional = {*builtin.edge_kwargs, *builtin.missing_kwargs, *builtin.optional_kwargs}
     if keys & set(builtin.column_kwargs) and (unsaid := sorted(frozenset(builtin.with_columns) - keys)):
         return (
             f'{name}() through a mapping does not name {", ".join(f"{k}=" for k in unsaid)}. A sum through a '

@@ -166,6 +166,7 @@
 \text{lead\_time} && p_{g,t \boxminus_{0} \mathrm{lead}} & \le \mathrm{p}^{\mathrm{max}}_{g} && \forall\, g \in \mathcal{G},\ t \in \mathcal{T} \\
 \text{looked\_up\_once} && \mathit{units}_{g} & \le \mathrm{tech\_cap}_{\mathrm{bus}(g),\mathrm{technology}(g)} && \forall\, g \in \mathcal{G} \\
 \text{lookup} && \mathit{spill}_{t} & \le \mathrm{zone\_cap}_{\mathrm{zone}(u)} && \forall\, u \in \mathcal{U},\ t \in \mathcal{T} \\
+\text{lookup\_filled} && \mathit{spill}_{t} & \le \begin{cases} \mathrm{zone\_cap}_{\mathrm{zone}(u)} & \text{if } \mathrm{zone\_cap}_{\mathrm{zone}(u)} \text{ is defined} \\ 0 & \text{otherwise} \end{cases} && \forall\, u \in \mathcal{U},\ t \in \mathcal{T} \\
 \text{margin} && p_{g,t} & \le \mathrm{p}^{\mathrm{max}}_{g} && \forall\, g \in \mathcal{G},\ t \in \mathcal{T} \,:\, \mathrm{p}^{\mathrm{max}}_{g} - \mathrm{p}^{\mathrm{min}}_{g} > \frac{\mathrm{cost}_{g}}{2} \\
 \text{masked} && p_{g,t} & \le \mathrm{p}^{\mathrm{max}}_{g} && \forall\, g \in \mathcal{G},\ t \in \mathcal{T} \,:\, \mathrm{priced\_dispatch}_{g} \wedge \mathrm{pos}(t) > 0 \\
 \text{netted} && \sum_{g \in \mathcal{G} \,:\, \mathrm{bus}(g) = u} p_{g,t} + \mathit{net}_{t} & = \mathrm{load}_{u,t} && \forall\, u \in \mathcal{U},\ t \in \mathcal{T} \\
@@ -175,6 +176,7 @@
 \text{ramped} && \mathit{slack}_{t} & \le \mathrm{load}_{u,t} && \forall\, u \in \mathcal{U},\ t \in \mathcal{T} \,:\, \mathrm{load}_{u,t} - \mathrm{load}_{u,t \boxminus_{0} 1} \le \mathrm{zone\_cap}_{\mathrm{zone}(u)} \wedge \mathrm{pos}(t) > 0 \\
 \text{redundant} && \mathit{spill}_{t} & \ge 0 && \forall\, t \in \mathcal{T} \,:\, \mathit{spill}_{t} \text{ exists} \\
 \text{representative} && \sum_{t' \in \mathcal{T} \,:\, \mathrm{rep}(t') = t} \mathit{spill}_{t'} & \le \mathit{spill}_{\mathrm{rep}(t)} && \forall\, t \in \mathcal{T} \\
+\text{representative\_filled} && \mathit{spill}_{t} & \le \begin{cases} \mathit{spill}_{\mathrm{rep}(t)} & \text{if } \mathit{spill}_{\mathrm{rep}(t)} \text{ exists} \\ 0 & \text{otherwise} \end{cases} && \forall\, t \in \mathcal{T} \\
 \text{routed\_total} && \sum_{\left( u,\ g \right) \in \mathcal{W}} \mathit{routed}_{u,g,t} & \le \mathit{spill}_{t} && \forall\, t \in \mathcal{T} \\
 \text{run\_start} && \mathit{slack}_{t} & \le \mathrm{load}_{u,t} && \forall\, u \in \mathcal{U},\ t \in \mathcal{T} \,:\, \mathrm{load}_{u,t} \text{ is defined} \wedge \neg \left( \mathrm{load}_{u,t - 1} \text{ is defined} \right) \\
 \text{running} && \theta_{u} & \le \mathrm{load}_{u,t} && \forall\, u \in \mathcal{U},\ t \in \mathcal{T} \,:\, \theta_{u} \text{ exists} \wedge t \ge 3 \\

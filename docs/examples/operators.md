@@ -294,6 +294,42 @@ objective: { sense: minimize, expression: sum(f) }
 
 $`f_{l} \le \mathrm{cap}_{\mathrm{bus0}(l)} \qquad \forall\, l \in \mathcal{L}`$
 
+### `at(array, by=dimension[c], missing=v)`
+
+`examples/operators/at_missing.yaml`
+
+```yaml
+description: >-
+  A lookup that states what stands where it reads nothing:
+  `at(array, by=dimension[c], missing=v)` is `v` at a `snapshot` whose
+  `period` has no `cap`, where the bare `at` would be absent and drop the row.
+
+dimensions:
+  snapshot: { dtype: int }
+  period: { dtype: int }
+
+mappings:
+  snapshot:
+    period: { dim: period }
+
+parameters:
+  cap: { dims: [period] }
+
+variables:
+  p:
+    dims: [snapshot]
+    bounds: { lower: 0 }
+
+constraints:
+  within_cap:
+    dims: [snapshot]
+    expression: p <= at(cap, by=snapshot[period], missing=0)
+
+objective: { sense: minimize, expression: sum(p) }
+```
+
+$`p_{t} \le \begin{cases} \mathrm{cap}_{\mathrm{period}(t)} & \text{if } \mathrm{cap}_{\mathrm{period}(t)} \text{ is defined} \\ 0 & \text{otherwise} \end{cases} \qquad \forall\, t \in \mathcal{T}`$
+
 ### `shift(array, along=dim, offset=n)`
 
 `examples/operators/shift.yaml`

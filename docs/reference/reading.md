@@ -359,6 +359,7 @@ sorted(footprint.sos_types)  # []
 kinds = sorted(kind.__name__ for kind in footprint.kinds)
 kinds  # ['Constant', 'Multiply', 'ParameterReference', 'Sum', 'VariableReference']
 sorted(footprint.spreads)  # []
+sorted(footprint.fills)  # []
 ```
 
 The expanded curve has no quadratic term, no SOS, and only continuous
@@ -370,6 +371,11 @@ its members, as `at(flow, by=connection[unit, port])` does. A spread is a
 `Join` among the kinds, as a lookup is, so an engine without spread support
 refuses a program where this field is not empty. Like `kinds`, it leaves out
 `where:` conditions.
+
+`footprint.fills` lists each table that a row or a bound reads through with
+`at(x, by=…, missing=v)`. A filled lookup is a `Join` among the kinds, whose
+`fill` is the number `v`, so an engine that leaves the row out where a lookup
+reads nothing refuses a program where this field is not empty.
 
 Each engine decides whether its solver takes a construct. The footprint has no field for convexity.
 

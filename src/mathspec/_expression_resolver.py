@@ -12,7 +12,7 @@ doors that call this.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, assert_never, cast
 
 from mathspec._dimensions import check_meeting, check_node, joined, operand_over, sorted_dims
@@ -22,6 +22,7 @@ from mathspec._operators import (
     AMOUNTS,
     BUILTINS,
     EDGE_WRAP,
+    MISSING_ABSENT,
     call_shape_error,
     edge_error,
     unknown_operator_message,
@@ -279,12 +280,17 @@ class ExpressionResolver:
         over: tuple[str, ...] | None = None
         amounts: dict[str, int | str | None] = {}
         edge: _Edge | None = None
+        missing: float | str = MISSING_ABSENT
         unread = False
         for key, value in node.kwargs.items():
             match builtin.kind_of(key):
                 case 'edge':
                     edge = self._edge(value, node.name)
                     unread |= edge is None
+                case 'missing':
+                    read = self._missing(value)
+                    unread |= read is None
+                    missing = MISSING_ABSENT if read is None else read
                 case 'dimension':
                     if key == 'along':
                         along = self._dim_ref(value, node.name, key)
@@ -308,7 +314,7 @@ class ExpressionResolver:
             return self._sum(operand, over, columns)
         if node.name == 'at':
             assert columns is not None, 'the call shape requires at(by=)'
-            return self._at(operand, columns)
+            return self._at(operand, columns, None if missing == MISSING_ABSENT else float(missing))
         assert along is not None, 'the call shape requires along='
         partition = None
         if columns is not None and (partition := self.partition(columns, node.name, along, operand.dims)) is None:
@@ -354,10 +360,22 @@ class ExpressionResolver:
             return None
         return node
 
-    def _at(self, operand: Expression, columns: ColumnsNode) -> Expression | None:
-        """``at(x, by=dimension[column])``: *operand* read at the value of *columns* each row of the table holds."""
+    def _at(self, operand: Expression, columns: ColumnsNode, fill: float | None) -> Expression | None:
+        """``at(x, by=dimension[column], missing=fill)``: *operand* read at the value of *columns* each row of the table holds.
+
+        A nonzero *fill* over a variable is refused for the reason
+        [`_edge_fits`][] refuses a nonzero ``edge=``.
+        """
+        if fill is not None and fill != 0 and carries_variable(operand):
+            self.errors.append(
+                f'{self.context}: at(missing={fill:g}) reads a variable, and over a variable only missing=0 is '
+                f'allowed. Write missing=0, and add the constant to the expression.'
+            )
+            return None
         join = self.lookup(columns, frozenset(operand.dims), operand)
-        return None if join is None else self._joined(operand, join)
+        if join is None or (read := self._joined(operand, join)) is None:
+            return None
+        return read if fill is None else replace(read, fill=fill)
 
     def _translation(
         self,
@@ -488,6 +506,28 @@ class ExpressionResolver:
             )
             return None
         return False, literal.value
+
+    def _missing(self, value: ParsedNode) -> float | str | None:
+        """``missing=``: the quoted keyword ``'absent'``, or a number to stand where ``at`` reads nothing.
+
+        ``None`` where the value is refused, or is a formal.
+        """
+        if self._formal(value):
+            return None
+        if isinstance(value, KeywordNode) and value.value == MISSING_ABSENT:
+            return MISSING_ABSENT
+        if isinstance(value, NameNode) and value.name == MISSING_ABSENT:
+            self.errors.append(
+                f"{self.context}: at(missing={MISSING_ABSENT}) has no quotes. Write missing='{MISSING_ABSENT}'."
+            )
+            return None
+        if (literal := literal_number(value)) is None:
+            self.errors.append(
+                f"{self.context}: at(missing=) takes a number or the keyword '{MISSING_ABSENT}'. Write a number, "
+                f'such as missing=0.'
+            )
+            return None
+        return literal.value
 
     def _dim_ref(self, value: ParsedNode, operator: str, key: str) -> str | None:
         """An operator kwarg whose *value* must name a declared dimension."""

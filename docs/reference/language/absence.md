@@ -354,6 +354,7 @@ An operator has one of two results for an absent input:
 | `sum_back(x, along=d, window=w)` | the positions in the window   | the sum leaves it out, and the row stays         |
 | `shift(x, along=d, offset=n)`    | one position, `n` back        | that input is the only one, so the row is absent |
 | `at(x, by=s[c])`                 | one position, through the map | that input is the only one, so the row is absent |
+| `at(x, by=s[c], missing=v)`      | one position, through the map | `v` stands for it, and the row stays             |
 
 With data attached, a missing row that takes the value `0` can leave a
 constraint row with no variable in it. In a constraint

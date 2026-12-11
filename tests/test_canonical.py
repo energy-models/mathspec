@@ -103,6 +103,8 @@ def test_the_form_loads_and_is_already_in_the_form(path):
         pytest.param('b ** a', 'b ** a', id='nor-is-an-exponent'),
         pytest.param('shift(p, edge=0, along=t)', 'shift(p, along=t, edge=0)', id='a-calls-kwargs-are-sorted'),
         pytest.param('at(q, by=r) - p', 'at(q, by=r)\n- p', id='a-call-sorts-as-the-text-it-prints'),
+        pytest.param("at(q, missing='absent', by=r)", 'at(q, by=r)', id='at-says-absent-by-leaving-missing-out'),
+        pytest.param('at(q, missing=0, by=r)', 'at(q, by=r, missing=0)', id='and-keeps-any-other-missing'),
     ],
 )
 def test_an_expression_is_written_one_way(written, canonical):

@@ -146,6 +146,7 @@ $ upright("ahead") & p_(g,t) & <= p_(g,t plus.o 1) & forall g in cal(G), t in ca
   upright("lead_time") & p_(g,t minus.square_(0) upright("lead")) & <= upright("p")^(upright("max"))_(g) & forall g in cal(G), t in cal(T) \
   upright("looked_up_once") & italic("units")_(g) & <= upright("tech_cap")_(upright("bus")(g),upright("technology")(g)) & forall g in cal(G) \
   upright("lookup") & italic("spill")_(t) & <= upright("zone_cap")_(upright("zone")(u)) & forall u in cal(U), t in cal(T) \
+  upright("lookup_filled") & italic("spill")_(t) & <= cases(upright("zone_cap")_(upright("zone")(u)) & upright("if ") upright("zone_cap")_(upright("zone")(u)) upright(" is defined"), 0 & upright("otherwise")) & forall u in cal(U), t in cal(T) \
   upright("margin") & p_(g,t) & <= upright("p")^(upright("max"))_(g) & forall g in cal(G), t in cal(T) colon upright("p")^(upright("max"))_(g) - upright("p")^(upright("min"))_(g) > frac(upright("cost")_(g), 2) \
   upright("masked") & p_(g,t) & <= upright("p")^(upright("max"))_(g) & forall g in cal(G), t in cal(T) colon upright("priced_dispatch")_(g) and upright("pos")(t) > 0 \
   upright("netted") & sum_(g in cal(G) colon upright("bus")(g) = u) p_(g,t) + italic("net")_(t) & = upright("load")_(u,t) & forall u in cal(U), t in cal(T) \
@@ -155,6 +156,7 @@ $ upright("ahead") & p_(g,t) & <= p_(g,t plus.o 1) & forall g in cal(G), t in ca
   upright("ramped") & italic("slack")_(t) & <= upright("load")_(u,t) & forall u in cal(U), t in cal(T) colon upright("load")_(u,t) - upright("load")_(u,t minus.square_(0) 1) <= upright("zone_cap")_(upright("zone")(u)) and upright("pos")(t) > 0 \
   upright("redundant") & italic("spill")_(t) & >= 0 & forall t in cal(T) colon italic("spill")_(t) upright(" exists") \
   upright("representative") & sum_(t' in cal(T) colon upright("rep")(t') = t) italic("spill")_(t') & <= italic("spill")_(upright("rep")(t)) & forall t in cal(T) \
+  upright("representative_filled") & italic("spill")_(t) & <= cases(italic("spill")_(upright("rep")(t)) & upright("if ") italic("spill")_(upright("rep")(t)) upright(" exists"), 0 & upright("otherwise")) & forall t in cal(T) \
   upright("routed_total") & sum_((u, g) in cal(W)) italic("routed")_(u,g,t) & <= italic("spill")_(t) & forall t in cal(T) \
   upright("run_start") & italic("slack")_(t) & <= upright("load")_(u,t) & forall u in cal(U), t in cal(T) colon upright("load")_(u,t) upright(" is defined") and not (upright("load")_(u,t - 1) upright(" is defined")) \
   upright("running") & theta_(u) & <= upright("load")_(u,t) & forall u in cal(U), t in cal(T) colon theta_(u) upright(" exists") and t >= 3 \

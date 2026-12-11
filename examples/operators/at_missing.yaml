@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: mathspec Contributors
+#
+# SPDX-License-Identifier: MIT
+
+description: >-
+  A lookup that states what stands where it reads nothing:
+  `at(array, by=dimension[c], missing=v)` is `v` at a `snapshot` whose
+  `period` has no `cap`, where the bare `at` would be absent and drop the row.
+
+dimensions:
+  snapshot: { dtype: int }
+  period: { dtype: int }
+
+mappings:
+  snapshot:
+    period: { dim: period }
+
+parameters:
+  cap: { dims: [period] }
+
+variables:
+  p:
+    dims: [snapshot]
+    bounds: { lower: 0 }
+
+constraints:
+  within_cap:
+    dims: [snapshot]
+    expression: p <= at(cap, by=snapshot[period], missing=0)
+
+objective: { sense: minimize, expression: sum(p) }

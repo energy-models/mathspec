@@ -63,7 +63,8 @@ def spelled(node: Expression) -> str:
             return f'sum({spelled(node.operand)}, over=[{", ".join(axis.dimension for axis in node.over)}])'
         case Join(columns=columns):
             named = columns.grouped if columns.spreads else columns.dropped
-            return f'at({spelled(node.operand)}, by={columns.name}[{", ".join(named)}])'
+            missing = '' if node.fill is None else f', missing={spelled(Constant(node.fill, dims=()))}'
+            return f'at({spelled(node.operand)}, by={columns.name}[{", ".join(named)}]{missing})'
         case Translate():
             edge = "'wrap'" if node.wrap else None if node.fill is None else spelled(Constant(node.fill, dims=()))
             passed = (f'offset={node.offset}', *(() if edge is None else (f'edge={edge}',)))

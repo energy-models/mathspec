@@ -87,6 +87,8 @@ FAMILIES: dict[str, dict[str, str]] = {
         'balance': 'Sum through a mapping',
         'total': 'Sum over every dimension',
         'lookup': '`at` through a mapping',
+        'lookup_filled': '`at` with `missing=`',
+        'representative_filled': '`at` of a variable with `missing=`',
         'grouped_once': 'Sum through two mappings',
         'looked_up_once': '`at` through two mappings',
         'within_bus': 'Shift within one mapping',
