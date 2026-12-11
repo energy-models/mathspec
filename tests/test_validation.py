@@ -4491,6 +4491,114 @@ def test_a_bound_looked_up_through_a_mapping_takes_a_fill():
     assert program.footprint.fills == {'g'}, 'a bound counts in the footprint'
 
 
+#: A unit with ports and periods, a set of each pair, a variable over each set, `z` over the whole frame, and a
+#: price looked up at the region of each unit.
+_TWO_SETS: dict[str, Any] = {
+    'dimensions': {
+        'unit': {},
+        'port': {},
+        'period': {},
+        'region': {},
+        'connection': {'over': ['unit', 'port']},
+        'assignment': {'over': ['unit', 'period']},
+    },
+    'variables': {
+        'sent': {'dims': ['connection']},
+        'busy': {'dims': ['assignment']},
+        'z': {'dims': ['unit', 'port', 'period']},
+    },
+    'mappings': {'unit': {'region': {'dim': 'region'}}},
+    'parameters': {'price': {'dims': ['region']}},
+}
+_SENT = 'at(sent, by=connection[port, unit])'
+_BUSY = 'at(busy, by=assignment[period, unit])'
+
+
+def _exclusive(where: str, expression: str) -> dict[str, Any]:
+    return varied(
+        _TWO_SETS,
+        **{'constraints.exclusive': {'dims': ['unit', 'port', 'period'], 'where': where, 'expression': expression}},
+    )
+
+
+@pytest.mark.parametrize(
+    ('where', 'expression', 'fragments'),
+    [
+        pytest.param(
+            'connection[port, unit] OR assignment[period, unit]',
+            f'{_SENT} + {_BUSY} <= 1',
+            (
+                "where: is an OR, and a branch of it does not test 'connection[port, unit]', where "
+                'at(sent, by=connection[port, unit]) is absent and the row with it. That branch adds no row there. '
+                'Keep those rows at 0 with at(sent, by=connection[port, unit], missing=0), or test '
+                "'connection[port, unit]' in every branch.",
+                "a branch of it does not test 'assignment[period, unit]'",
+            ),
+            id='each-branch-tests-one-set-the-other-spread-needs',
+        ),
+        pytest.param(
+            'connection[port, unit] OR assignment[period, unit]',
+            f'z + 2 * {_SENT} <= 1',
+            ("a branch of it does not test 'connection[port, unit]'",),
+            id='one-spread-under-a-product',
+        ),
+        pytest.param(
+            "connection[port, unit] OR unit == 'u1'",
+            f'z + {_SENT} <= 1',
+            ("a branch of it does not test 'connection[port, unit]'",),
+            id='a-branch-on-a-label',
+        ),
+    ],
+)
+def test_an_or_whose_branch_an_unfilled_spread_cannot_reach_is_refused(where, expression, fragments):
+    """`where: A OR B` with an `at` spread onto each set kept only the rows of A AND B, and nothing said so (#1092)."""
+    with pytest.raises(LanguageError) as caught:
+        to_spec(_exclusive(where, expression))
+    for fragment in fragments:
+        assert fragment in str(caught.value), str(caught.value)
+
+
+@pytest.mark.parametrize(
+    ('where', 'expression'),
+    [
+        pytest.param(
+            'connection[port, unit] OR assignment[period, unit]',
+            'at(sent, by=connection[port, unit], missing=0) + at(busy, by=assignment[period, unit], missing=0) <= 1',
+            id='both-filled',
+        ),
+        pytest.param(
+            'connection[port, unit] OR assignment[period, unit]',
+            'sum(sent, over=connection, by=connection[port, unit]) '
+            '+ sum(busy, over=assignment, by=assignment[period, unit]) <= 1',
+            id='both-summed',
+        ),
+        pytest.param(
+            "connection[port, unit] AND assignment[period, unit] OR connection[port, unit] AND unit == 'u1'",
+            f'z + {_SENT} <= 1',
+            id='every-branch-tests-the-set',
+        ),
+        pytest.param(
+            'connection[port, unit] AND assignment[period, unit]',
+            f'{_SENT} + {_BUSY} <= 1',
+            id='no-or',
+        ),
+        pytest.param(
+            'connection[port, unit] OR assignment[period, unit]',
+            f'z + sum({_SENT}, over=port) <= 1',
+            id='a-spread-under-a-sum',
+        ),
+        pytest.param("unit == 'u1'", f'z + {_SENT} <= 1', id='a-where-that-is-no-or'),
+        pytest.param(
+            'connection[port, unit] OR assignment[period, unit]',
+            'z + at(price, by=unit[region]) <= 1',
+            id='a-lookup-that-spreads-nothing',
+        ),
+    ],
+)
+def test_an_or_every_branch_of_which_has_a_row_loads(where, expression):
+    assert 'exclusive' in to_spec(_exclusive(where, expression)).program.constraints
+
+
 def test_a_misspelled_dim_of_a_mapping_is_an_undeclared_dimension_and_nothing_else():
     """`dim: hh` on a mapping named `h` was refused for the name of the mapping too, as if the name were wrong."""
     message = _refusal(**{'mappings.g.h': {'dim': 'hh'}})
