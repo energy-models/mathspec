@@ -62,7 +62,7 @@ parameters:
   zone_cap: { dims: [zone] }
   corridor_cap: { dims: [corridor] } # over a dimension whose two members hold the same labels
   tech_cap: { dims: [bus, technology], missing: absent }
-  link_eff: { dims: [generator, bus], where: wiring, missing: 1 }
+  link_eff: { dims: [generator, bus], where: "wiring[bus, generator]", missing: 1 }
   susceptance: { dims: [from_bus, bus], missing: 0 } # over one set twice, through its alias
   min_up: { dims: [generator], dtype: int }
   eta: { dims: [generator] } # a Greek name that is *given*, so the rule wins and it prints as the word
@@ -250,7 +250,7 @@ narrowed by a dimension with members, so it ranges over the pairs the dimension 
 variables:
   routed:
     dims: [snapshot, generator, bus]
-    where: wiring
+    where: wiring[bus, generator]
     bounds: { lower: 0 }
 ```
 
@@ -554,7 +554,7 @@ a dimension with members as a where: the row of the frame has to be a member of 
 constraints:
   connected:
     dims: [snapshot, generator, bus]
-    where: "wiring"
+    where: "wiring[bus, generator]"
     expression: p <= load
 ```
 
@@ -691,7 +691,7 @@ an operand over no member lands on the dimension, and a second at spreads it ont
 constraints:
   zonal_spread:
     dims: [snapshot, generator]
-    where: zoning
+    where: zoning[generator, snapshot]
     expression: p <= at(at(zone_cap, by=zoning[zone]), by=zoning[generator, snapshot])
 ```
 

@@ -241,7 +241,7 @@ _SPREAD_EACH = (
     'and spread each operand onto them: at(<operand>, by=assignment[period, unit]) and at(<operand>, '
     'by=connection[port, unit])'
 )
-_KEYED = 'with where: assignment AND connection'
+_KEYED = 'with where: assignment[period, unit] AND connection[port, unit]'
 
 
 @pytest.mark.parametrize(
@@ -323,7 +323,10 @@ def _curve(along: str) -> dict[str, Any]:
             {
                 'dimensions.plugged': {'over': ['port', 'unit'], 'missing': 'absent'},
                 'dimensions.busy': {'over': ['period', 'unit'], 'missing': 'absent'},
-                'variables.x': {'dims': ['period', 'port', 'unit'], 'where': 'plugged AND busy'},
+                'variables.x': {
+                    'dims': ['period', 'port', 'unit'],
+                    'where': 'plugged[port, unit] AND busy[period, unit]',
+                },
             },
             id='a-variable-over-the-members-with-a-mapping-for-each',
         ),
@@ -532,7 +535,7 @@ def test_tuple_dimensions_without_a_shared_member_share_an_entry():
 
 def test_a_sparse_set_with_an_ordered_member_is_read_at_a_tuple():
     """Rule 9 of #1011: `active` stays a dimension with members over (unit, period), and an entry over `connection` reads it with `at`."""
-    built = {'dims': ['connection', 'period'], 'where': 'at(active, by=connection[unit])'}
+    built = {'dims': ['connection', 'period'], 'where': 'at(active[period, unit], by=connection[unit])'}
     spec = to_spec(varied(MODEL, **{'variables.built': built}))
     (atom,) = spec.program.variables['built'].where.atoms
     assert isinstance(atom, JoinedCondition)
@@ -1096,7 +1099,11 @@ def test_a_member_read_inside_a_spread_prints_as_the_index_of_the_member(fmt):
         ),
         pytest.param(
             _constraint('sum_back(flow, along=connection, window=2) >= 0', ['connection', 'snapshot']),
-            ("sum_back(along=connection) reads the order of 'connection'", 'orders no dimension with members'),
+            (
+                "sum_back(along=connection) reads the order of 'connection'",
+                'orders no dimension with members',
+                'with `where: "connection[port, unit]"`',
+            ),
             id='sum-back',
         ),
         pytest.param(
@@ -1468,7 +1475,9 @@ FLAT: dict[str, Any] = {
         'snapshot': {'season': {'dim': 'area'}},
     },
     'parameters': {'load': {'dims': ['bus', 'snapshot']}, 'cap': {'dims': ['bus']}},
-    'variables': {'flow': {'dims': ['unit', 'port', 'snapshot'], 'where': 'connection', 'bounds': {'lower': 0}}},
+    'variables': {
+        'flow': {'dims': ['unit', 'port', 'snapshot'], 'where': 'connection[port, unit]', 'bounds': {'lower': 0}}
+    },
     'constraints': {
         'balance': {
             'dims': ['bus', 'snapshot'],
@@ -1500,7 +1509,10 @@ def test_a_dimension_with_members_has_a_view_keyed_by_its_members():
 @pytest.mark.parametrize(
     ('where', 'atom'),
     [
-        pytest.param('connection', TableDefined('connection', _OVER_PAIRS), id='the-pair-is-listed'),
+        pytest.param('connection[port, unit]', TableDefined('connection', _OVER_PAIRS), id='the-pair-is-listed'),
+        pytest.param(
+            'connection[unit, port]', TableDefined('connection', _OVER_PAIRS), id='the-members-in-another-order'
+        ),
         pytest.param(
             'connection[backup]', TableDefined('connection', _OVER_PAIRS, 'backup'), id='a-mapping-gives-a-label'
         ),
@@ -1519,6 +1531,31 @@ def test_a_dimension_with_members_has_a_view_keyed_by_its_members():
 def test_a_where_over_the_members_reads_the_table_by_its_members(where, atom):
     spec = to_spec(_flat_probe('flow <= 1', _PAIRS, where=where))
     assert spec.program.constraints['probe'].where.atoms == (atom,)
+
+
+@pytest.mark.parametrize(
+    ('where', 'fragment'),
+    [
+        pytest.param(
+            'connection', "'connection' is a dimension with members, and its bare name is one label of it", id='bare'
+        ),
+        pytest.param('not connection', 'its bare name is one label of it', id='bare-under-not'),
+        pytest.param('connection[unit]', "'connection[unit]' names 'unit', and a test of the tuples", id='one-member'),
+        pytest.param('connection[unit, bus]', "names 'unit' and 'bus'", id='a-member-beside-a-mapping'),
+        pytest.param('connection[unit, port, unit]', "names 'unit', 'port' and 'unit'", id='a-member-twice'),
+    ],
+)
+def test_a_test_of_the_tuples_names_every_member_and_its_rewrite_loads(where, fragment):
+    """A tuple is one label of the dimension, so an entry over the members reaches the tuples only by naming them."""
+    with pytest.raises(LanguageError) as caught:
+        to_spec(_flat_probe('flow <= 1', _PAIRS, where=where))
+    message = str(caught.value)
+    assert fragment in message
+    assert message.rstrip('".').endswith('connection[port, unit]'), (
+        'the refusal ends in the test that names every member'
+    )
+    rewritten = where.replace(where.removeprefix('not '), 'connection[port, unit]')
+    assert to_spec(_flat_probe('flow <= 1', _PAIRS, where=rewritten)).program.constraints['probe'].where is not None
 
 
 def test_a_where_over_the_dimension_reads_the_same_mapping_by_the_dimension():
@@ -1566,7 +1603,7 @@ def test_a_sum_of_an_operand_over_the_members_joins_the_flat_view(expression, di
     ],
 )
 def test_an_entry_over_the_members_loads_and_is_typeset(expression):
-    spec = to_spec(_flat_probe(expression, _PAIRS, where='connection'))
+    spec = to_spec(_flat_probe(expression, _PAIRS, where='connection[port, unit]'))
     for fmt in FORMATS:
         assert typeset(spec, fmt)
 
@@ -1597,7 +1634,7 @@ def test_a_listed_pair_prints_as_membership_of_the_dimension(fmt):
             id='a-member-column-in-a-frame-over-the-members',
         ),
         pytest.param(
-            {'variables.half': {'dims': ['unit'], 'where': 'connection'}},
+            {'variables.half': {'dims': ['unit'], 'where': 'connection[port, unit]'}},
             ("reads dims ['port'] outside the declared dims ['unit']", 'Add them to dims:'),
             id='a-frame-over-one-member-only',
         ),
@@ -1618,6 +1655,11 @@ def test_a_listed_pair_prints_as_membership_of_the_dimension(fmt):
             {'variables.sent': {'dims': ['connection'], 'where': 'connection'}},
             ('a bare dimension name is true at every coordinate',),
             id='the-bare-dimension-in-a-frame-over-it',
+        ),
+        pytest.param(
+            {'variables.sent': {'dims': ['connection'], 'where': 'connection[port, unit]'}},
+            ("'connection[port, unit]' is true at every coordinate of an entry over 'connection'. Remove it.",),
+            id='the-members-named-in-a-frame-over-the-dimension',
         ),
     ],
 )
