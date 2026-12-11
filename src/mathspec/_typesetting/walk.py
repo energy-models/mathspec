@@ -57,6 +57,7 @@ from mathspec.program import (
     VariableDefined,
     VariableReference,
     WindowSum,
+    carries_variable,
 )
 
 if TYPE_CHECKING:
@@ -481,8 +482,22 @@ class Walk:
         return self.format.summation(domain, self._reduction_body(join.operand, inner)), _PRECEDENCE['+']
 
     def _join(self, node: Join, ctx: _Context) -> tuple[str, int]:
-        """``at`` emits no operator of its own: it re-indexes the operand, so the lookup shows at the leaves."""
-        return self._arithmetic(node.operand, self._looked_up(node.columns, ctx))
+        """``at`` emits no operator of its own: it re-indexes the operand, so the lookup shows at the leaves.
+
+        ``missing=`` prints as cases: the read where it is defined, and the
+        fill otherwise.
+        """
+        read = self._arithmetic(node.operand, self._looked_up(node.columns, ctx))
+        if node.fill is None:
+            return read
+        text = read[0]
+        defined = self.format.prose(' exists' if carries_variable(node.operand) else ' is defined')
+        return self.format.cases(
+            [
+                (text, f'{self.format.prose("if ")} {text} {defined}'),
+                (self._number(node.fill), self.format.prose('otherwise')),
+            ]
+        ), _ATOM
 
     def _translate(self, node: Translate, ctx: _Context) -> tuple[str, int]:
         """``shift`` emits no operator of its own: it re-indexes the operand, so the translation shows at the leaves.
@@ -716,9 +731,12 @@ class Walk:
             left = self._value_read(node.name, node.column, node.dims, ctx)
             right = self._value_read(node.other, node.other_column, node.dims, ctx)
         elif isinstance(node, CountComparison):
-            index, inner = ctx.reducing(node.over)
+            dummies: dict[str, str] = {}
+            inner = ctx
+            for d in node.over:
+                dummies[d], inner = inner.reducing(d)
             counted = self.format.set_of(
-                self._membership(node.over, index), self._condition(node.condition.root, inner)
+                self._ranges(list(node.over), [], dummies), self._condition(node.condition.root, inner)
             )
             left, right = self.format.cardinality(counted), self._number(node.value)
         else:

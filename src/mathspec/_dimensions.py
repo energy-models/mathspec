@@ -668,7 +668,7 @@ def _check_condition_dims(mask: Mask | None, frame: frozenset[str], context: str
             case ExpressionComparison():
                 leaf = 'a comparison of expressions'
             case CountComparison():
-                leaf = f"a count over '{atom.over}'"
+                leaf = f'a count over {listed(atom.over)}'
             case TranslatedCondition():
                 leaf = f"a condition translated along '{atom.along}'"
             case JoinedCondition():

@@ -485,6 +485,36 @@ constraints:
 \mathit{spill}_{t} \le \mathrm{zone\_cap}_{\mathrm{zone}(u)} \qquad \forall\, u \in \mathcal{U},\ t \in \mathcal{T}
 ```
 
+#### `at` with `missing=`
+
+the same lookup with a fill: present where it reads nothing, which the cases say
+
+```yaml
+constraints:
+  lookup_filled:
+    dims: [snapshot, bus]
+    expression: spill <= at(zone_cap, by=bus[zone], missing=0)
+```
+
+```math
+\mathit{spill}_{t} \le \begin{cases} \mathrm{zone\_cap}_{\mathrm{zone}(u)} & \text{if } \mathrm{zone\_cap}_{\mathrm{zone}(u)} \text{ is defined} \\ 0 & \text{otherwise} \end{cases} \qquad \forall\, u \in \mathcal{U},\ t \in \mathcal{T}
+```
+
+#### `at` of a variable with `missing=`
+
+a filled lookup of a variable, which exists rather than is defined
+
+```yaml
+constraints:
+  representative_filled:
+    dims: [snapshot]
+    expression: spill <= at(spill, by=snapshot[rep], missing=0)
+```
+
+```math
+\mathit{spill}_{t} \le \begin{cases} \mathit{spill}_{\mathrm{rep}(t)} & \text{if } \mathit{spill}_{\mathrm{rep}(t)} \text{ exists} \\ 0 & \text{otherwise} \end{cases} \qquad \forall\, t \in \mathcal{T}
+```
+
 #### Sum through two mappings
 
 one table read to two mappings: the domain carries a condition per column
@@ -1840,6 +1870,22 @@ constraints:
 
 ```math
 \theta_{u} \le \mathrm{tech\_cap}_{u,e} \qquad \forall\, u \in \mathcal{U},\ e \in \mathcal{E} \,:\, \lvert \{ e' \in \mathcal{E} \,:\, \mathrm{tech\_cap}_{u,e'} > 0 \} \rvert \ge 2
+```
+
+#### Count over a list of dimensions
+
+a count over two dims, which counts the combinations of their labels
+
+```yaml
+constraints:
+  counted_pairs:
+    dims: []
+    where: "count(wiring[bus, generator], over=[bus, generator]) >= 1"
+    expression: sum(p) <= budget
+```
+
+```math
+\sum_{g \in \mathcal{G},\ t \in \mathcal{T}} p_{g,t} \le \mathrm{budget} \qquad \text{where } \lvert \{ u \in \mathcal{U},\ g \in \mathcal{G} \,:\, \left( u,\ g \right) \in \mathcal{W} \} \rvert \ge 1
 ```
 
 #### Condition at the previous coordinate

@@ -331,6 +331,12 @@ p_{g,t} \le \mathrm{load}_{u,t} \qquad \forall\, \left( u,\ g \right) \in \mathc
 \theta_{u} \le \mathrm{tech\_cap}_{u,e} \qquad \forall\, u \in \mathcal{U},\ e \in \mathcal{E} \,:\, \lvert \{ e' \in \mathcal{E} \,:\, \mathrm{tech\_cap}_{u,e'} > 0 \} \rvert \ge 2
 ```
 
+**`counted_pairs`**
+
+```math
+\sum_{g \in \mathcal{G},\ t \in \mathcal{T}} p_{g,t} \le \mathrm{budget} \qquad \text{where } \lvert \{ u \in \mathcal{U},\ g \in \mathcal{G} \,:\, \left( u,\ g \right) \in \mathcal{W} \} \rvert \ge 1
+```
+
 **`covered`**
 
 ```math
@@ -421,6 +427,12 @@ p_{g,t \boxminus_{0} \mathrm{lead}} \le \mathrm{p}^{\mathrm{max}}_{g} \qquad \fo
 \mathit{spill}_{t} \le \mathrm{zone\_cap}_{\mathrm{zone}(u)} \qquad \forall\, u \in \mathcal{U},\ t \in \mathcal{T}
 ```
 
+**`lookup_filled`**
+
+```math
+\mathit{spill}_{t} \le \begin{cases} \mathrm{zone\_cap}_{\mathrm{zone}(u)} & \text{if } \mathrm{zone\_cap}_{\mathrm{zone}(u)} \text{ is defined} \\ 0 & \text{otherwise} \end{cases} \qquad \forall\, u \in \mathcal{U},\ t \in \mathcal{T}
+```
+
 **`margin`**
 
 ```math
@@ -473,6 +485,12 @@ p_{g,t} - p_{g,t \ominus 1} \le p_{g,t - 1} + \mathrm{p}^{\mathrm{max}}_{g} \qqu
 
 ```math
 \sum_{t' \in \mathcal{T} \,:\, \mathrm{rep}(t') = t} \mathit{spill}_{t'} \le \mathit{spill}_{\mathrm{rep}(t)} \qquad \forall\, t \in \mathcal{T}
+```
+
+**`representative_filled`**
+
+```math
+\mathit{spill}_{t} \le \begin{cases} \mathit{spill}_{\mathrm{rep}(t)} & \text{if } \mathit{spill}_{\mathrm{rep}(t)} \text{ exists} \\ 0 & \text{otherwise} \end{cases} \qquad \forall\, t \in \mathcal{T}
 ```
 
 **`routed_total`**

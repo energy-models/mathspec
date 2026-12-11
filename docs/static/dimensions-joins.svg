@@ -4,7 +4,7 @@ SPDX-License-Identifier: CC-BY-4.0
 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 336" width="760" height="336" style="max-width: 100%; height: auto" role="img" aria-labelledby="dj-t dj-d" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13">
   <title id="dj-t">Three entries over unit, port and period join connection and assignment</title>
-  <desc id="dj-d">connection lists u1 p1 and u2 p1. assignment lists u1 at period 1 and u3 at period 2. With two at spreads, exclusive has one row, u1 p1 1, the inner join on unit. With an at of sent and a sum of busy, it has a row for each connection at each period, four rows, with busy 0 where the unit has no assignment. With a where of connection OR assignment and two sums, it has those four rows and u3 p1 2, where the sum of sent is 0.</desc>
+  <desc id="dj-d">connection lists u1 p1 and u2 p1. assignment lists u1 at period 1 and u3 at period 2. With two at spreads, exclusive has one row, u1 p1 1, the inner join on unit. With an at of sent and an at of busy with missing=0, it has a row for each connection at each period, four rows, with busy 0 where the unit has no assignment. With a where of connection OR assignment and missing=0 on both, it has those four rows and u3 p1 2, where sent stands as 0.</desc>
   <defs>
     <marker id="dj-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto">
       <path d="M0,0 L8,4 L0,8 z" fill="currentColor"/>
@@ -129,10 +129,10 @@ SPDX-License-Identifier: CC-BY-4.0
   <g fill="currentColor" font-size="12">
     <text x="138" y="132">at + at</text>
     <text x="138" y="148" fill-opacity="0.7">the inner join on unit</text>
-    <text x="388" y="132">at + sum</text>
+    <text x="388" y="132">at + at(missing=0)</text>
     <text x="388" y="148" fill-opacity="0.7">every connection, each period</text>
     <text x="638" y="132">where: … OR …</text>
-    <text x="638" y="148">sum + sum</text>
+    <text x="638" y="148">missing=0 on both</text>
     <text x="638" y="164" fill-opacity="0.7">both, every label</text>
   </g>
   <g fill="none" stroke="currentColor" stroke-width="1">
