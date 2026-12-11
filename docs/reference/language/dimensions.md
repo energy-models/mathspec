@@ -693,12 +693,61 @@ In `idle_sends_nothing`, the sum has no term there and is 0. That entry has a
 row for every connection and period, which is the left join. Where nothing
 matches, its row is `sent <= 0`, and the lower bound makes `sent` 0.
 
-No entry states an outer join, which would keep the tuples of either
-dimension with no partner. A cross product is no outer join: it pairs every
-tuple of one dimension with every tuple of the other, units that differ
-included. A `where:` cannot state one either. In `exclusive` above, the sum of
-the two spreads is [absent](absence.md#how-absence-travels) where either
-spread is absent, whichever rows a `where:` keeps.
+In an entry over the members, each operand sets what happens at a coordinate
+where its dimension lists no tuple. An `at` is absent there, so the row is
+absent. A `sum` by the same columns has no term there and is 0, so the row
+stays. In an entry over `[unit, port, period]`, three choices of operand and
+`where:` give three sets of rows:
+
+| `where:`                                             | `sent` as                 | `busy` as                 | Rows of the entry                                                    |
+| ---------------------------------------------------- | ------------------------- | ------------------------- | -------------------------------------------------------------------- |
+| none                                                 | `at(sent, by=…)`          | `at(busy, by=…)`          | the inner join on `unit`                                             |
+| none                                                 | `at(sent, by=…)`          | `sum(busy, over=…, by=…)` | every connection at every period, which is the left join             |
+| `connection[port, unit] OR assignment[period, unit]` | `sum(sent, over=…, by=…)` | `sum(busy, over=…, by=…)` | every connection at every period, and every assignment at every port |
+
+The third keeps the tuples of both dimensions:
+
+```yaml
+dimensions:
+  unit: { dtype: str }
+  port: { dtype: str }
+  period: { dtype: int, ordered: true }
+  connection: { over: [unit, port] }
+  assignment: { over: [unit, period] }
+variables:
+  sent: { dims: [connection], bounds: { lower: 0 } }
+  busy: { dims: [assignment], bounds: { lower: 0 } }
+constraints:
+  exclusive:
+    dims: [unit, port, period]
+    where: connection[port, unit] OR assignment[period, unit]
+    expression: sum(sent, over=connection, by=connection[port, unit]) + sum(busy, over=assignment, by=assignment[period, unit]) <= 1
+objective:
+  sense: minimize
+  expression: sum(sent, over=connection) + sum(busy, over=assignment)
+```
+
+```math
+\sum_{c \in \mathcal{C} \,:\, \mathrm{port}(c) = o \wedge \mathrm{unit}(c) = u} \mathit{sent}_{c} + \sum_{a \in \mathcal{A} \,:\, \mathrm{period}(a) = p \wedge \mathrm{unit}(a) = u} \mathit{busy}_{a} \le 1 \qquad \forall\, p \in \mathcal{P},\ o \in \mathcal{O},\ u \in \mathcal{U} \,:\, \left( o,\ u \right) \in \mathcal{C} \vee \left( p,\ u \right) \in \mathcal{A}
+```
+
+<figure class="diagram">
+--8<-- "docs/static/dimensions-joins.svg"
+</figure>
+
+With the data in the figure, `u3` has an assignment and no connection. So the
+third entry has a row for `u3` at port `p1`, where the sum of `sent` has no
+term and is 0. Without the `where:`, both sums are 0 at every other
+coordinate too, and the entry has a row at every unit, port and period.
+
+No entry states an outer join, which leaves the column of a tuple with no
+partner empty. An entry has a label in every column of its `dims:`, so the
+third entry fills that column with every label of the dimension instead. A
+cross product is no outer join either: it pairs every tuple of one dimension
+with every tuple of the other, units that differ included. A `where:` adds no
+row that its operands leave out. With the two spreads of the first entry, the
+sum is [absent](absence.md#how-absence-travels) where either spread is
+absent, whichever rows a `where:` keeps.
 
 ### `missing`
 

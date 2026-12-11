@@ -1,0 +1,144 @@
+<!--
+SPDX-FileCopyrightText: mathspec contributors
+SPDX-License-Identifier: CC-BY-4.0
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 336" width="760" height="336" style="max-width: 100%; height: auto" role="img" aria-labelledby="dj-t dj-d" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13">
+  <title id="dj-t">Three entries over unit, port and period join connection and assignment</title>
+  <desc id="dj-d">connection lists u1 p1 and u2 p1. assignment lists u1 at period 1 and u3 at period 2. With two at spreads, exclusive has one row, u1 p1 1, the inner join on unit. With an at of sent and a sum of busy, it has a row for each connection at each period, four rows, with busy 0 where the unit has no assignment. With a where of connection OR assignment and two sums, it has those four rows and u3 p1 2, where the sum of sent is 0.</desc>
+  <defs>
+    <marker id="dj-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M0,0 L8,4 L0,8 z" fill="currentColor"/>
+    </marker>
+  </defs>
+  <g stroke="none">
+    <path d="M16,56 H166 V95 A3,3 0 0 1 163,98 H19 A3,3 0 0 1 16,95 Z" fill="#0072B2" fill-opacity="0.08"/>
+    <path d="M16,56 V37 A3,3 0 0 1 19,34 H163 A3,3 0 0 1 166,37 V56 Z" fill="#0072B2" fill-opacity="0.2"/>
+  </g>
+  <g fill="currentColor">
+    <text x="16" y="24" font-weight="bold">connection</text>
+    <text x="100.0" y="24" fill-opacity="0.7">a dimension</text>
+    <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">
+      <text x="24" y="49" font-weight="bold">unit</text>
+      <text x="84" y="49" font-weight="bold">port</text>
+      <text x="24" y="74">u1</text><text x="84" y="74">p1</text>
+      <text x="24" y="92">u2</text><text x="84" y="92">p1</text>
+    </g>
+  </g>
+  <g fill="none" stroke="currentColor" stroke-width="1">
+    <rect x="16" y="34" width="150" height="64" rx="3"/>
+    <line x1="16" y1="56" x2="166" y2="56"/>
+  </g>
+  <g stroke="none">
+    <path d="M196,56 H346 V95 A3,3 0 0 1 343,98 H199 A3,3 0 0 1 196,95 Z" fill="#0072B2" fill-opacity="0.08"/>
+    <path d="M196,56 V37 A3,3 0 0 1 199,34 H343 A3,3 0 0 1 346,37 V56 Z" fill="#0072B2" fill-opacity="0.2"/>
+  </g>
+  <g fill="currentColor">
+    <text x="196" y="24" font-weight="bold">assignment</text>
+    <text x="280.0" y="24" fill-opacity="0.7">a dimension</text>
+    <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">
+      <text x="204" y="49" font-weight="bold">unit</text>
+      <text x="264" y="49" font-weight="bold">period</text>
+      <text x="204" y="74">u1</text><text x="264" y="74">1</text>
+      <text x="204" y="92">u3</text><text x="264" y="92">2</text>
+    </g>
+  </g>
+  <g fill="none" stroke="currentColor" stroke-width="1">
+    <rect x="196" y="34" width="150" height="64" rx="3"/>
+    <line x1="196" y1="56" x2="346" y2="56"/>
+  </g>
+  <g stroke="none">
+    <path d="M12,228 H248 V249 A3,3 0 0 1 245,252 H15 A3,3 0 0 1 12,249 Z" fill="#009E73" fill-opacity="0.08"/>
+    <path d="M12,228 V209 A3,3 0 0 1 15,206 H245 A3,3 0 0 1 248,209 V228 Z" fill="#009E73" fill-opacity="0.2"/>
+  </g>
+  <g fill="currentColor">
+    <text x="12" y="196" font-weight="bold">exclusive</text>
+    <text x="88.39999999999999" y="196" fill-opacity="0.7">a constraint</text>
+    <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">
+      <text x="20" y="221" font-weight="bold">unit</text>
+      <text x="58" y="221" font-weight="bold">port</text>
+      <text x="98" y="221" font-weight="bold">period</text>
+      <text x="150" y="221" font-weight="bold">terms</text>
+      <text x="20" y="246">u1</text><text x="58" y="246">p1</text><text x="98" y="246">1</text><text x="150" y="246">sent + busy</text>
+    </g>
+  </g>
+  <g fill="none" stroke="currentColor" stroke-width="1">
+    <rect x="12" y="206" width="236" height="46" rx="3"/>
+    <line x1="12" y1="228" x2="248" y2="228"/>
+  </g>
+  <g stroke="none">
+    <path d="M262,228 H498 V303 A3,3 0 0 1 495,306 H265 A3,3 0 0 1 262,303 Z" fill="#009E73" fill-opacity="0.08"/>
+    <path d="M262,228 V209 A3,3 0 0 1 265,206 H495 A3,3 0 0 1 498,209 V228 Z" fill="#009E73" fill-opacity="0.2"/>
+  </g>
+  <g fill="currentColor">
+    <text x="262" y="196" font-weight="bold">exclusive</text>
+    <text x="338.4" y="196" fill-opacity="0.7">a constraint</text>
+    <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">
+      <text x="270" y="221" font-weight="bold">unit</text>
+      <text x="308" y="221" font-weight="bold">port</text>
+      <text x="348" y="221" font-weight="bold">period</text>
+      <text x="400" y="221" font-weight="bold">terms</text>
+      <text x="270" y="246">u1</text><text x="308" y="246">p1</text><text x="348" y="246">1</text><text x="400" y="246">sent + busy</text>
+      <text x="270" y="264">u1</text><text x="308" y="264">p1</text><text x="348" y="264">2</text><text x="400" y="264">sent + 0</text>
+      <text x="270" y="282">u2</text><text x="308" y="282">p1</text><text x="348" y="282">1</text><text x="400" y="282">sent + 0</text>
+      <text x="270" y="300">u2</text><text x="308" y="300">p1</text><text x="348" y="300">2</text><text x="400" y="300">sent + 0</text>
+    </g>
+  </g>
+  <g fill="none" stroke="currentColor" stroke-width="1">
+    <rect x="262" y="206" width="236" height="100" rx="3"/>
+    <line x1="262" y1="228" x2="498" y2="228"/>
+  </g>
+  <g stroke="none">
+    <path d="M512,228 H748 V321 A3,3 0 0 1 745,324 H515 A3,3 0 0 1 512,321 Z" fill="#009E73" fill-opacity="0.08"/>
+    <path d="M512,228 V209 A3,3 0 0 1 515,206 H745 A3,3 0 0 1 748,209 V228 Z" fill="#009E73" fill-opacity="0.2"/>
+  </g>
+  <g fill="currentColor">
+    <text x="512" y="196" font-weight="bold">exclusive</text>
+    <text x="588.4" y="196" fill-opacity="0.7">a constraint</text>
+    <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">
+      <text x="520" y="221" font-weight="bold">unit</text>
+      <text x="558" y="221" font-weight="bold">port</text>
+      <text x="598" y="221" font-weight="bold">period</text>
+      <text x="650" y="221" font-weight="bold">terms</text>
+      <text x="520" y="246">u1</text><text x="558" y="246">p1</text><text x="598" y="246">1</text><text x="650" y="246">sent + busy</text>
+      <text x="520" y="264">u1</text><text x="558" y="264">p1</text><text x="598" y="264">2</text><text x="650" y="264">sent + 0</text>
+      <text x="520" y="282">u2</text><text x="558" y="282">p1</text><text x="598" y="282">1</text><text x="650" y="282">sent + 0</text>
+      <text x="520" y="300">u2</text><text x="558" y="300">p1</text><text x="598" y="300">2</text><text x="650" y="300">sent + 0</text>
+      <text x="520" y="318">u3</text><text x="558" y="318">p1</text><text x="598" y="318">2</text><text x="650" y="318">0 + busy</text>
+    </g>
+  </g>
+  <g fill="none" stroke="currentColor" stroke-width="1">
+    <rect x="512" y="206" width="236" height="118" rx="3"/>
+    <line x1="512" y1="228" x2="748" y2="228"/>
+  </g>
+  <g fill="none" stroke="currentColor" stroke-width="1">
+    <rect x="12" y="258" width="236" height="24" rx="3" stroke-dasharray="4 3" stroke-opacity="0.6"/>
+  </g>
+  <g fill="currentColor" font-size="12">
+    <text x="20" y="274" fill-opacity="0.7" font-style="italic">no row for u2 or u3: an at is absent</text>
+  </g>
+  <g stroke="currentColor" fill="none" stroke-width="1.2">
+    <path d="M91,98 V110"/>
+    <path d="M271,98 V110"/>
+    <path d="M91,110 H630"/>
+  </g>
+  <g stroke="currentColor" fill="none" stroke-width="1.2" marker-end="url(#dj-arrow)">
+    <path d="M130,110 V180"/>
+    <path d="M380,110 V180"/>
+    <path d="M630,110 V180"/>
+  </g>
+  <g fill="currentColor" font-size="12">
+    <text x="138" y="132">at + at</text>
+    <text x="138" y="148" fill-opacity="0.7">the inner join on unit</text>
+    <text x="388" y="132">at + sum</text>
+    <text x="388" y="148" fill-opacity="0.7">every connection, each period</text>
+    <text x="638" y="132">where: … OR …</text>
+    <text x="638" y="148">sum + sum</text>
+    <text x="638" y="164" fill-opacity="0.7">both, every label</text>
+  </g>
+  <g fill="none" stroke="currentColor" stroke-width="1">
+    <rect x="420" y="40" width="14" height="14" stroke-dasharray="4 3" stroke-opacity="0.6"/>
+  </g>
+  <g fill="currentColor" font-size="12">
+    <text x="440" y="51">absent: no row</text>
+  </g>
+</svg>
