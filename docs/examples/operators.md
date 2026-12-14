@@ -313,7 +313,7 @@ mappings:
     period: { dim: period }
 
 parameters:
-  cap: { dims: [period] }
+  cap: { dims: [period], missing: absent }
 
 variables:
   p:
