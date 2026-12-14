@@ -42,7 +42,7 @@ the file changes nothing:
 
 - the entries of each section, and of each kind under `given:`
 - each `dims:` list
-- each side of a relation, with the columns of the key first
+- the members under `over:`, and the mappings of each subject
 - the cases under `cases:`
 - the `kwargs:` of a macro
 - the labels under `one_of:`
@@ -165,16 +165,18 @@ the colon is the description that the file sets.
 [`missing:`](language/absence.md#missing) for a missing row of that parameter.
 It is
 `'refused'`, `'absent'`, the value that a tool uses for the row, or a
-`MissingBy`. A `MissingBy` reads the label that the value column `column` of
-the relation `by` gives the coordinate: the row takes `fill[label]` where
-`fill` names the label, and `otherwise` at every other coordinate.
-`program.relations[name].missing` is `'refused'` or `'absent'`. The program of
+`MissingBy`. A `MissingBy` reads the label that the mapping `column` of the
+table `by` gives the coordinate: the row takes `fill[label]` where `fill`
+names the label, and `otherwise` at every other coordinate. The program of
 `spec.expand(...)` has the same `missing` values.
 
-`program.relations` also holds the relation that a dimension with
-[members](language/dimensions.md#over) implies, under the name of the
-dimension. A tool takes its rows from the labels of that dimension, and reads
-no table of its own for it.
+`program.tables` holds the [table](language/mappings.md#the-table-of-a-dimension)
+of each dimension with members, an alias or mappings, under the name of the
+dimension. A `Table` has its `columns`, its `key` and its `missing`. Its
+`partial` lists the mappings under `missing: absent`, whose column may have no
+label in a row. Its `flat` is the same table keyed by the members of the
+dimension, or `None` for a dimension without members.
+`program.table(name, dims)` returns the view that a read at `dims` uses.
 
 A [given](language/parameters-variables-constraints.md#given) parameter is a
 `GivenParameter` under `program.given.parameters`, and not under
@@ -229,7 +231,7 @@ An `ExpressionReference` is the node for a use of an `expressions:` entry. Its
 
 Every expression node has `dims`, the dimensions that it is indexed over,
 sorted by name. A sum has the dimensions of its operand, less the ones it sums
-over. A `Join` under a sum through a relation has the dimensions of that sum.
+over. A `Join` under a sum through a table has the dimensions of that sum.
 A `Join` also opens an index per dropped column (an `Axis`). An axis is not a dimension and is not in `dims`. An
 `ExpressionReference` has the dimensions of its body.
 
@@ -269,27 +271,29 @@ A `Region`'s `when` is a `Mask` too, and every `Mask` has five attributes:
 A comparison of expressions arrives as an `ExpressionComparison`. Its two
 sides are program expressions, as a constraint's are, and its `dims` are every
 dimension that either side has. Its `names_read` are every parameter and
-relation that the sides use, including the relation of a grouping.
+table that the sides use, including the table of a grouping.
 
 A name compared against a literal is a different node. `p_max > 5` is a
 `ParameterComparison` and `1 * p_max > 5` is an `ExpressionComparison`, though
 both are true at the same coordinates.
 
-A comparison on a relation column is a `RelationComparison`, and a comparison
-of two relation columns is a `RelationPairComparison`. The page on [conditions](language/expressions.md#conditions) defines both,
-and both are false for every operator where the relation has no row.
+A comparison on a column of a table is a `TableComparison`, and a comparison
+of two columns is a `TablePairComparison`. The page on [conditions](language/expressions.md#conditions) defines both,
+and both are false for every operator where the table has no row or the
+mapping has no label. A bare table, such as `outage[line]` or the name of a
+dimension with members, is a `TableDefined`.
 
 Three conditions contain another condition rather than an entry. A
 `CountComparison` contains the condition that it counts and the dimension that
 it counts away. A `TranslatedCondition` contains the condition that it
 evaluates at a neighbouring coordinate. A `JoinedCondition` contains the
-condition that it evaluates through a relation, and the `JoinColumns` that it
+condition that it evaluates through a table, and the `JoinColumns` that it
 joins on and groups by.
 
 Each of the three contains its inner condition as a `Mask`, whereas a
 connective contains a bare condition. So `condition_children()` recurses through a
 connective and stops at these three conditions. `.names_read` and `.dims`
-include the conditions inside all three, and the relation of a
+include the conditions inside all three, and the table of a
 `JoinedCondition` is in its `.names_read`.
 
 ## What a program does not build
@@ -400,12 +404,12 @@ report has these attributes:
   sums it away, a wrapped shift, or an `sos:` set. In brackets, each entry states the change that would remove the tie.
 - `undecided` lists each `shift` or join whose reach, the number of
   coordinates that it looks across, is known only when the data is attached.
-  Each is a `Reach`, with the entry, the parameter or relation that the entry
+  Each is a `Reach`, with the entry, the parameter or table that the entry
   uses, and the kind of use.
 - `resolved()` is a method that takes a mapping from a parameter under `undecided` to the least of its
   values. It returns the report with each `shift` offset in the mapping folded
   into `ahead`. A reach through a
-  relation stays undecided, and a name that no undecided reach uses raises
+  table stays undecided, and a name that no undecided reach uses raises
   `KeyError`.
 - `restarts` lists each entry that counts a `position()` along the dimension.
 - `linking_rows` lists each constraint that no single window contains.
@@ -462,7 +466,7 @@ Writing the canonical form out again gives the same text. The canonical form
 has these rules:
 
 - The sections come in one fixed order: `version`, `description`, `given`,
-  `dimensions`, `relations`, `parameters`, `conditions`, `variables`,
+  `dimensions`, `mappings`, `parameters`, `conditions`, `variables`,
   `expressions`, `objective`, `constraints`, `sos`, `piecewise`,
   `assumptions`, `macros`. The keys of an entry also come in one order.
 - Entries are sorted by name within each section, and so is every other list
@@ -473,8 +477,8 @@ has these rules:
   brackets are the printer's rather than the author's.
 - The terms of a sum are sorted with their signs, so `y - x` is written as
   `-x + y`. The factors of a product, the keyword arguments of a call, and a
-  list of names or the columns of a relation in a call, such as
-  `over=[generator, snapshot]`, are sorted too.
+  list of names or the columns of a table in a call, such as
+  `over=[generator, snapshot]` or `connection[port, unit]`, are sorted too.
 - A sum of two or more terms is broken one term to a line, each under its
   own sign.
 - A constant is never folded into another, so `2 * 3` stays `2 * 3`.

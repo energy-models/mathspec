@@ -34,13 +34,13 @@ def test_an_alias_has_the_labels_dtype_and_order_of_its_dimension():
     'shifted',
     [
         pytest.param('shift(x, along=from_g, offset=1, edge=0)', id='along'),
-        pytest.param('shift(x, along=from_g, offset=1, edge=0, within=from_g[g])', id='within-its-relation'),
+        pytest.param('shift(x, along=from_g, offset=1, edge=0, within=from_g[g])', id='within-its-mapping'),
     ],
 )
 def test_an_alias_is_ordered_where_its_dimension_is(shifted: str):
     """`shift` along an alias steps as it does along the dimension it aliases.
 
-    Was: `within=` through the relation of an alias was refused as the order of
+    Was: `within=` through the mapping of an alias was refused as the order of
     a dimension that lists members.
     """
     ramp = {'dims': ['from_g'], 'expression': f'x >= {shifted}'}
@@ -58,7 +58,7 @@ def test_an_alias_prints_as_a_primed_index_over_the_same_set(fmt: str):
     """The read through the alias is the identity, so the far end prints at the primed index, not through a function."""
     out = typeset(to_spec(TWICE), fmt)
     assert "g'" in out, 'the alias is the index of g, primed'
-    assert 'from_g(' not in out and 'g(' not in out.replace("g'", ''), 'the identity relation prints no function'
+    assert 'from_g(' not in out and 'g(' not in out.replace("g'", ''), 'the identity table prints no function'
 
 
 @pytest.mark.parametrize(
@@ -95,15 +95,10 @@ def test_an_alias_prints_as_a_primed_index_over_the_same_set(fmt: str):
             id='an-alias-of-an-alias',
         ),
         pytest.param(
-            {'dimensions.from_g': {'alias': 'g'}, 'relations.from_g': {'key': 'from_g', 'values': 'g'}},
-            "Relation 'from_g' collides with the relation that dimension 'from_g' implies, read as from_g[g]. "
-            "Delete 'from_g' under relations:.",
-            id='its-relation-declared-again',
-        ),
-        pytest.param(
-            {'dimensions.from_g': {'alias': 'g'}, 'relations.from_g': {'key': 'h', 'values': 'g'}},
-            "Relation 'from_g' collides with the dimension of the same name. Rename one of them.",
-            id='another-relation-under-its-name',
+            {'dimensions.from_g': {'alias': 'g'}, 'mappings.from_g.h': {'dim': 'h'}},
+            "mappings: 'from_g' is an alias of 'g', and an alias has no mappings of its own. Declare them on the "
+            'dimension it is an alias of: mappings: g:.',
+            id='a-mapping-under-the-alias',
         ),
     ],
 )
@@ -146,9 +141,9 @@ def test_a_sum_inside_an_entry_over_the_alias_takes_an_index_of_its_own(
     assert indexed in typeset(spec, 'markdown'), 'each sum takes an index no dimension and no enclosing sum prints'
 
 
-#: `from_h` is an alias of `h`, and no relation and no entry other than `p` is over either.
+#: `from_h` is an alias of `h`, and no mapping and no entry other than `p` is over either.
 ALIASED_H: dict[str, Any] = varied(
-    SMALL_MODEL, relations={}, variables={'p': {'dims': ['g']}}, **{'dimensions.from_h': {'alias': 'h'}}
+    SMALL_MODEL, mappings={}, variables={'p': {'dims': ['g']}}, **{'dimensions.from_h': {'alias': 'h'}}
 )
 
 
@@ -159,8 +154,8 @@ ALIASED_H: dict[str, Any] = varied(
         pytest.param({'variables.w': {'dims': ['from_h']}}, [], id='an-entry-is-over-the-alias'),
     ],
 )
-def test_the_relation_an_alias_implies_reaches_no_dimension(patch: dict[str, Any], unused: list[str]):
-    """An alias nothing used drew no advice: the relation it implies counted as a column over both dimensions."""
+def test_the_table_an_alias_implies_reaches_no_dimension(patch: dict[str, Any], unused: list[str]):
+    """An alias nothing used drew no advice: the mapping it implies counted as a column over both dimensions."""
     notes = advice(varied(ALIASED_H, **patch))
     assert [n.subject for n in notes if n.kind == 'never-an-axis'] == unused, (
         'an unused alias is advised, and an alias in use reaches the dimension whose labels it has'
@@ -168,6 +163,6 @@ def test_the_relation_an_alias_implies_reaches_no_dimension(patch: dict[str, Any
 
 
 def test_a_condition_compares_the_label_an_alias_reads():
-    """`from_g[g] == 'a'` was refused as a column of a dimension: a condition did not read the relation the alias implies."""
+    """`from_g[g] == 'a'` was refused as a column of a dimension: a condition did not read the mapping the alias implies."""
     out = typeset(to_spec(varied(TWICE, **{'parameters.link.where': "from_g[g] == 'a'"})), 'markdown')
     assert "only where $`g' = " in out, 'the condition reads the label at the primed index'

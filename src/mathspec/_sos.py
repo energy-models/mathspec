@@ -31,7 +31,7 @@ def coefficients(domain: str, lower: float | str | None, upper: float | str | No
 
     The 0 and 1 a binary's domain fixes, which no ``bounds:`` carries;
     otherwise the element's own declared bounds, each a number, the name of a
-    parameter, or its lookup through a relation. A parameter is a coefficient
+    parameter, or its lookup through a table. A parameter is a coefficient
     like any other: it is what the row multiplies by, and no rewrite needs to
     know its value. Nothing else is a
     coefficient: a number below the bound would cap a picked element the set

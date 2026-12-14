@@ -16,7 +16,7 @@ import math
 import re
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -175,13 +175,22 @@ def _stated(name: str, row: str) -> bool:
     return re.fullmatch(re.sub(r'\\\{[a-z]\\\}', '.+', re.escape(name)), row) is not None
 
 
+def _entries(spec: Spec, section: str) -> dict[str, Any]:
+    """The entries of *section* by name, a mapping under ``subject[mapping]``."""
+    if section != 'mappings':
+        return dict(getattr(spec, section))
+    return {
+        f'{subject}[{name}]': entry for subject, mappings in spec.mappings.items() for name, entry in mappings.items()
+    }
+
+
 @pytest.mark.parametrize('page', sorted(PATCHED))
 def test_a_patch_keeps_the_pypsa_name_of_what_it_changes(page: str):
     """A patch rewrites entries of the base; a rewritten name keeps its PyPSA name and its dtype, or it has drifted."""
     own = SPECS[page]
     drifted = []
-    for section in ('parameters', 'relations', 'variables', 'constraints'):
-        theirs, ours = getattr(BASE, section), getattr(own, section)
+    for section in ('parameters', 'mappings', 'variables', 'constraints'):
+        theirs, ours = _entries(BASE, section), _entries(own, section)
         for name in set(theirs) & set(ours):
             if (theirs[name].description or '').split(' — ')[0] != (ours[name].description or '').split(' — ')[0]:
                 drifted.append(f'{section}.{name}: description')

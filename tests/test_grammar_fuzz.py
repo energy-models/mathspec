@@ -54,7 +54,7 @@ PER_CHUNK = 400
 
 GRAMMARS: tuple[Grammar, ...] = ('expression', 'condition')
 
-NAME_FIELDS = frozenset({'name', 'relation', 'columns', 'names'})
+NAME_FIELDS = frozenset({'name', 'table', 'columns', 'names'})
 
 NUMBER = re.compile(r'\d+\.?\d*(?:[eE][+-]?\d+)?|\.inf')
 
@@ -83,7 +83,7 @@ def shape(node: object) -> object:
 
 
 def names_in(node: object) -> Iterator[str]:
-    """Every name *node* holds: of an entry, a callee, a keyword, a relation or a column."""
+    """Every name *node* holds: of an entry, a callee, a keyword, a table or a column."""
     if isinstance(node, Mapping):
         for key, value in node.items():
             yield key

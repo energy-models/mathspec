@@ -25,9 +25,9 @@ class Builtin:
     Keyword arguments come in four kinds, and the kind decides what resolution
     turns the value into: ``dimension_kwargs`` name a dimension or a list of
     them (``sum(x, over=generator)``); ``column_kwargs`` name columns of one
-    relation, written ``relation[column, …]`` (``sum(x, over=generator,
+    table, written ``dimension[column, …]`` (``sum(x, over=generator,
     by=gen_bus[bus])``), and beside one a ``dimension_kwargs`` name is a
-    column of that relation where it has one; ``edge_kwargs`` take a closed
+    column of that table where it has one; ``edge_kwargs`` take a closed
     keyword or a number;
     ``required_value_kwargs`` are ordinary values that must be present — a
     number, never a name to resolve (``shift(..., offset=1)``).
@@ -68,18 +68,18 @@ class Builtin:
 
 BUILTINS: dict[str, Builtin] = {
     'sum': Builtin(
-        'sum(<expr>), sum(<expr>, over=<dim>) or sum(<expr>, over=<column>, by=<relation>[<column>])',
+        'sum(<expr>), sum(<expr>, over=<dim>) or sum(<expr>, over=<column>, by=<dimension>[<column>])',
         dimension_kwargs=('over',),
         column_kwargs=('by',),
         optional_kwargs=('over', 'by'),
         with_columns=('over',),
     ),
     'at': Builtin(
-        'at(<expr>, by=<relation>[<column>])',
+        'at(<expr>, by=<dimension>[<column>])',
         column_kwargs=('by',),
     ),
     'sum_back': Builtin(
-        "sum_back(<expr>, along=<dim>, window=<n|parameter>[, edge='wrap'][, within=<relation>[<column>]])",
+        "sum_back(<expr>, along=<dim>, window=<n|parameter>[, edge='wrap'][, within=<dimension>[<column>]])",
         dimension_kwargs=('along',),
         column_kwargs=('within',),
         required_value_kwargs=('window',),
@@ -87,7 +87,7 @@ BUILTINS: dict[str, Builtin] = {
         optional_kwargs=('within',),
     ),
     'shift': Builtin(
-        "shift(<expr>, along=<dim>, offset=<n>[, edge='wrap'|<number>][, within=<relation>[<column>]])",
+        "shift(<expr>, along=<dim>, offset=<n>[, edge='wrap'|<number>][, within=<dimension>[<column>]])",
         dimension_kwargs=('along',),
         column_kwargs=('within',),
         required_value_kwargs=('offset',),
@@ -101,7 +101,7 @@ BUILTIN_NAMES = frozenset(BUILTINS)
 
 CONDITION_CALLS: dict[str, tuple[tuple[str, ...], str]] = {
     'shift': (('along', 'offset'), 'shift(<condition>, along=<dimension>, offset=<integer>)'),
-    'at': (('by',), 'at(<condition>, by=<relation>[<column>])'),
+    'at': (('by',), 'at(<condition>, by=<dimension>[<column>])'),
     'count': (('over',), 'count(<condition>, over=<dimension>) <op> <integer>'),
 }
 """The operators that read a condition in a where string, each with the keywords it takes there and how a refusal spells the call."""
@@ -152,8 +152,8 @@ def call_shape_error(name: str, positional: int, kwargs: Iterable[str]) -> str |
     optional = {*builtin.edge_kwargs, *builtin.optional_kwargs}
     if keys & set(builtin.column_kwargs) and (unsaid := sorted(frozenset(builtin.with_columns) - keys)):
         return (
-            f'{name}() through a relation does not name {", ".join(f"{k}=" for k in unsaid)}. A sum through a '
-            f'relation names in over= the columns it sums away.\n'
+            f'{name}() through a mapping does not name {", ".join(f"{k}=" for k in unsaid)}. A sum through a '
+            f'mapping names in over= the columns it sums away.\n'
             f'Write: {builtin.usage}'
         )
     fits = positional == 1 and keys - optional == builtin.required

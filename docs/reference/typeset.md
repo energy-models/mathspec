@@ -325,7 +325,7 @@ symbols.set['snapshot']  # \mathcal{T}
 The variable `dispatch` is italic and the parameter `cost` is upright, as in
 the document. Each map of `Symbols` is keyed by the name in the file. `name`
 covers parameters, variables, named expressions and named conditions.
-`constraint`, `index`, `set` and `relation` cover the rest.
+`constraint`, `index` and `set` cover the rest.
 
 !!! info "See also"
 

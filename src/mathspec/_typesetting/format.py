@@ -110,8 +110,8 @@ OPERATOR_NAMES = frozenset(get_args(OperatorName))
 class Line:
     """One typeset line of the spec, split where a format may align it.
 
-    ``left`` and ``right`` are the two sides of a relation — ``right`` carries
-    the relation symbol, so a format aligns on the boundary between them
+    ``left`` and ``right`` are the two sides of a comparison — ``right`` carries
+    the comparison sign, so a format aligns on the boundary between them
     without having to parse anything back out.
     """
 
@@ -261,7 +261,7 @@ def number(value: float, fmt: Format) -> str:
 
 
 def aligned_rows(lines: list[Line], fmt: Format, *, gap: str) -> list[str]:
-    """One alignment row per line — label, left, right, condition — *gap* around the relation, trailing empty cells stripped."""
+    """One alignment row per line — label, left, right, condition — *gap* around the comparison sign, trailing empty cells stripped."""
     return [
         f'{fmt.prose(line.label) if line.label else ""}{gap}{line.left} & {line.right}{gap}{line.condition}'.rstrip(
             ' &'

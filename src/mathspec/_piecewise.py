@@ -42,7 +42,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping
 
     from mathspec._resolution import Namespace
-    from mathspec.program import Expression, JoinColumns, Mask, Program, Relation
+    from mathspec.program import Expression, JoinColumns, Mask, Program
 
 
 _UNGATED = '_ungated'
@@ -192,7 +192,9 @@ def assumptions_of(name: str, curve: Piecewise, where: str | None) -> dict[str, 
         if link.walks:
             assumed[f'{name}_{link.name}_complete'] = AssumptionSpec(
                 holds=link.values,
-                where=through(where, link) if link.reads else _all_of(link.walk.name if link.walk else None, where),
+                where=through(where, link, curve)
+                if link.reads
+                else _all_of(labelled(link.walk) if link.walk else None, where),
                 description=f"piecewise '{name}' link '{link.name}': every breakpoint the curve runs through needs a "
                 f"row in '{link.values}' at every row of the link. A missing row does not shorten "
                 f'the curve. {rewrite}',
@@ -237,36 +239,55 @@ _GAP: dict[PiecewiseMethod, str] = {
 _ASSUMED = ('complete', 'increasing', 'curvature', 'breakpoints', 'contiguous')
 
 
-def through(text: str | None, link: Link) -> str | None:
-    """*text* as *link*'s row reads it: through the link's relation where the row reads the where so, else as written."""
+def through(text: str | None, link: Link, curve: Piecewise) -> str | None:
+    """*text*, a where of *curve*, as *link*'s row reads it: through the link's table where the row reads it so."""
     if text is None or not link.reads:
         return text
-    return f'at({text}, by={link.by})'
+    return _walked(text, _carried(curve), link)
+
+
+def _carried(curve: Piecewise) -> frozenset[str]:
+    """The dims the ``where:`` of *curve* tests, the breakpoint dim aside."""
+    return frozenset(curve.where.dims if curve.where is not None else ()) - {curve.along}
 
 
 def _walked(text: str, dims: Iterable[str], link: Link | None) -> str:
-    """*text*, over *dims*, as *link*'s row reads it: through its relation where the walk drops one of *dims*.
+    """*text*, over *dims*, as *link*'s row reads it: through its table where the walk drops one of *dims*.
 
     A gate over fewer dims than the curve may carry none the walk drops, and
-    then reads as written on the link's row, as a where does.
+    then reads as written on the link's row, as a where does. The read names
+    the columns over *dims* alone, because ``at`` joins on every column it
+    names and *text* carries no other.
     """
     if link is None or link.walk is None or not set(dims) & set(link.walk.dropped_dims):
         return text
-    return f'at({text}, by={link.by})'
+    walk = link.walk
+    read = [role for role in walk.dropped if walk.dim(role) in set(dims)]
+    by = link.by if read == list(walk.dropped) else f'{walk.name}[{", ".join(read)}]'
+    return f'at({text}, by={by})'
 
 
-def _on_walk(text: str | None, link: Link) -> str | None:
-    """*text* as *link*'s row reads it, admitted only at the keys its relation has a row for.
+def _on_walk(text: str | None, link: Link, curve: Piecewise) -> str | None:
+    """*text* as *link*'s row reads it, admitted only where the mapping it walks gives a label.
 
-    A relation declared ``missing: absent`` may lack a key, and there the
-    walked read of the curve is absent, so the row would pin the link's
+    A mapping declared ``missing: absent`` may give a row no label, and there
+    the walked read of the curve is absent, so the row would pin the link's
     expression to an empty sum, or to the first breakpoint under
-    ``incremental``. A where read through the relation is already false
-    there, and under ``missing: refused`` every key has a row.
+    ``incremental``. A where read through the mapping is already false
+    there, and under ``missing: refused`` every row has a label.
     """
-    if link.walk is None or link.reads or link.walk.relation.missing == 'refused':
-        return through(text, link)
-    return _all_of(link.walk.name, text)
+    if link.walk is None or link.reads or (found := labelled(link.walk)) is None:
+        return through(text, link, curve)
+    return _all_of(found, text)
+
+
+def labelled(walk: JoinColumns) -> str | None:
+    """The condition that *walk* finds a label, ``subject[mapping]`` for each mapping it reads that may give none.
+
+    ``None`` where every mapping it reads is under ``missing: refused``.
+    """
+    partial = [role for role in walk.dropped if role in walk.table.partial]
+    return ' AND '.join(f'{walk.name}[{role}]' for role in partial) or None
 
 
 def _quoted(names: Iterable[str]) -> str:
@@ -441,23 +462,23 @@ class Emitted:
         )
 
 
-def leaves_ungated(gate: VariableSpec | Variable, relation: Relation | None = None) -> bool:
-    """Whether a curve gated by *gate*, read through *relation* if any, can run ungated, which takes a second row.
+def leaves_ungated(gate: VariableSpec | Variable, walk: JoinColumns | None = None) -> bool:
+    """Whether a curve gated by *gate*, read through *walk* if any, can run ungated, which takes a second row.
 
     A masked gate is absent off its mask, and there the curve sums to 1;
     ``missing: 0`` reads the gate as 0 there instead, which one row states.
-    A relation declared ``missing: absent`` may have no row for a curve, and
+    A mapping declared ``missing: absent`` may give a curve no label, and
     there the read is absent whatever the gate's ``missing:``. Under
-    ``missing: refused`` every curve has a row.
+    ``missing: refused`` every curve has one.
     """
-    absent = relation is not None and relation.missing == 'absent'
+    absent = walk is not None and walk.table.missing_at(walk.dropped) == 'absent'
     return absent or (gate.where is not None and gate.missing != 0)
 
 
 def gate_of(text: str) -> str | None:
     """The variable an ``activity:`` names, or ``None`` where it is neither a bare name nor ``at(<name>, by=...)``.
 
-    The gate is a variable as written, or one read through a relation as
+    The gate is a variable as written, or one read through a table as
     ``at`` reads it. What the ``by=`` names is resolution's to refuse, with
     the refusals ``at`` gives.
     """
@@ -480,13 +501,13 @@ def gate_text(text: str, gate: VariableSpec | Variable, read: Expression) -> tup
     *text* is the ``activity:`` the file wrote, and *read* the expression it
     resolved to. Where [`leaves_ungated`][] says a curve can run ungated,
     the where is the read itself, which exists where the gate and the row of
-    its relation both do. Under ``missing: 0`` a walked gate reads 0 off its
-    mask, so the relation alone decides, and its name is the where.
+    label both do. Under ``missing: 0`` a walked gate reads 0 off its
+    mask, so the mapping alone decides, and that it gives a label is the where.
     """
     walk = read.columns if isinstance(read, Join) else None
-    if not leaves_ungated(gate, None if walk is None else walk.relation):
+    if not leaves_ungated(gate, walk):
         return text, None
-    return text, text if walk is None or gate.missing != 0 else walk.name
+    return text, text if walk is None or gate.missing != 0 else labelled(walk)
 
 
 # ---------------------------------------------------------------------------
@@ -509,9 +530,9 @@ def resolve_links(name: str, pw: PiecewiseSpec, ns: Namespace, errors: list[str]
 
 
 def resolve_walks(name: str, pw: PiecewiseSpec, ns: Namespace, errors: list[str]) -> dict[str, JoinColumns] | None:
-    """Entry *name*'s walks by link key, each read as ``at(..., by=)`` reads its relation, or ``None`` once one failed.
+    """Entry *name*'s walks by link key, each read as ``at(..., by=)`` reads its table, or ``None`` once one failed.
 
-    The expansion writes a walked row as ``at(<entry>_lam, by=<relation>[<column>])``,
+    The expansion writes a walked row as ``at(<entry>_lam, by=<dimension>[<column>])``,
     so a walk is held to every rule that call is held to, and refused here on
     the link the file wrote. Each refusal is appended to *errors*.
     """
@@ -526,8 +547,8 @@ def resolve_walks(name: str, pw: PiecewiseSpec, ns: Namespace, errors: list[str]
         if columns is not None and resolver.spreads(columns, weights):
             failed = True
             resolver.refuse_dims(
-                f"{resolver.context}: by: {link.by} names members of '{columns.relation}', and the curve is over "
-                f"'{columns.relation}'. Leave by: out, and read the expression at each tuple: "
+                f"{resolver.context}: by: {link.by} names members of '{columns.table}', and the curve is over "
+                f"'{columns.table}'. Leave by: out, and read the expression at each tuple: "
                 f'at(<expression>, by={link.by}).'
             )
         elif columns is None or (walk := resolver.lookup(columns, weights)) is None:
@@ -541,13 +562,13 @@ def walked_columns(by: str, resolver: ExpressionResolver) -> ColumnsNode | None:
     """A ``by:`` key as ``at(..., by=)`` reads it, or ``None`` with its refusal appended to *resolver*'s errors.
 
     The expansion pastes *by* into an ``at`` call as text, so anything but
-    ``relation[column, ...]`` is refused before the text is read, and the
+    ``dimension[column, ...]`` is refused before the text is read, and the
     columns are then held to every rule ``at`` holds them to.
     """
     if (columns := columns_of(by)) is None:
         resolver.errors.append(
-            f'{resolver.context}: by: {by!r} is not a relation with its columns in brackets. Write '
-            f'by: <relation>[<column>], as in at(..., by=).'
+            f'{resolver.context}: by: {by!r} is not a dimension with its columns in brackets. Write '
+            f'by: <dimension>[<column>], as in at(..., by=).'
         )
         return None
     return resolver.columns_ref(columns, 'at', 'by')
@@ -560,7 +581,7 @@ def resolve_gate(
 
     The gate is resolved as the expression the file wrote, so a walked gate
     is held to every rule ``at(..., by=)`` is held to before anything reads
-    its relation. Each refusal is appended to *errors*.
+    its table. Each refusal is appended to *errors*.
     """
     assert pw.activity is not None
     variable = gate_of(pw.activity)
@@ -574,7 +595,7 @@ def resolve_gate(
         return Gate(variable, read)
     if not isinstance(read, Join):
         return Gate(variable, read, declared.where)
-    exists = mask_of(resolve_condition_text(exists_text, ns, context, errors))
+    exists = mask_of(resolve_condition_text(exists_text, ns, context, errors, frame=read.dims))
     return None if exists is None else Gate(variable, read, exists)
 
 
@@ -613,7 +634,7 @@ def declaration_of(
     its expression carries exactly that row, its values parameter varies
     along it and the breakpoint dim and nothing else, and the ``where:``
     tests ``dims:`` and the breakpoint dim alone. A walked row reads the where
-    through its relation when the mask carries a dim the walk drops. The gate
+    through its table when the mask carries a dim the walk drops. The gate
     lands inside ``dims:``. Decided here, on the link the file wrote, rather
     than on the rows the expansion writes, whose refusal would name
     ``<entry>_lam``, a variable the author never wrote.
@@ -672,19 +693,13 @@ def _walk_fits(ctx: str, entry: PiecewiseSpec, walk: JoinColumns) -> None:
         )
     if not added:
         raise DimensionError(
-            f'{ctx}: by: {walk.name} adds no dimension, because its key {sorted(walk.joined_dims)} is already '
+            f'{ctx}: by: {walk.name} adds no dimension, because its key {sorted(walk.grouped_dims)} is already '
             f'in dims:. Drop the key from dims:, so that the walk adds it.'
         )
     if framed := sorted(added & {*entry.dims, entry.along}):
         raise DimensionError(
-            f'{ctx}: by: {walk.name} adds {framed}, which the curve is already over. Walk through a relation '
-            f'whose key is over a dimension outside dims: and along:.'
-        )
-    if entry.along in walk.joined_dims:
-        raise DimensionError(
-            f"{ctx}: by: {walk.name} is keyed on '{entry.along}', the breakpoint dimension, so a row of the "
-            f'link could take each breakpoint from a different curve. Walk through a relation whose key leaves '
-            f"out '{entry.along}'."
+            f'{ctx}: by: {walk.name} adds {framed}, which the curve is already over. Walk through a mapping '
+            f'whose subject is a dimension outside dims: and along:.'
         )
 
 
@@ -692,7 +707,7 @@ def _row(entry: PiecewiseSpec, walk: JoinColumns | None) -> tuple[str, ...]:
     """The dims one link's row is built over: ``dims:``, or its refinement through the link's walk.
 
     The added dims stand where the dropped ones did, so a walked row reads in
-    the shape of the curve it ties rather than in relation order.
+    the shape of the curve it ties rather than in table order.
     """
     if walk is None:
         return tuple(entry.dims)
@@ -706,10 +721,10 @@ def _row(entry: PiecewiseSpec, walk: JoinColumns | None) -> tuple[str, ...]:
 
 
 def _reads(walk: JoinColumns | None, carried: frozenset[str]) -> bool:
-    """Whether a walked link's row reads the entry's ``where:`` through its relation; ``False`` for one that does not walk.
+    """Whether a walked link's row reads the entry's ``where:`` through its table; ``False`` for one that does not walk.
 
     A walked row is over the dims the walk adds, where a mask over a dim it
-    drops cannot be read as written. Read through the relation it can, as
+    drops cannot be read as written. Read through the table it can, as
     ``at`` reads it: the read joins the mask on the dims it carries and
     brings in the rest of the key, which the row is over too (*carried* is
     what the mask carries, the breakpoint dim aside). A mask carrying none
@@ -736,14 +751,14 @@ def _link_fits(ctx: str, key: str, entry: PiecewiseSpec, found: frozenset[str], 
         raise DimensionError(
             f"{ctx}: link '{key}' expression is over {stray}, and its row {list(own)} is not, so every "
             f'coordinate of {stray} would share one curve. Add {stray} to dims:, sum it out, or look the curve '
-            f'up through a relation with by: <relation>[<column>].'
+            f'up through a mapping with by: <subject>[<mapping>].'
         )
     if added := sorted(set(own) - found - set(entry.dims)):
         by = entry.links[key].by
         raise DimensionError(
             f"{ctx}: link '{key}' expression is not over {added}, which by: {by} adds to its row {list(own)}, "
             f'so one value of the expression would lie on every curve along {added} at once. Write an '
-            f'expression over {added}, or walk through a relation whose key leaves out {added}.'
+            f'expression over {added}, or walk through a mapping whose subject leaves out {added}.'
         )
     if missing := sorted(set(own) - found):
         raise DimensionError(
@@ -788,7 +803,7 @@ def _where_fits(ctx: str, entry: PiecewiseSpec, where: Mask | None, walks: dict[
     for key, walk in walks.items():
         if into := [d for d in stray if d in walk.added_dims]:
             raise DimensionError(
-                f"{ctx}: where {entry.where!r} tests {into}, which link '{key}' adds through its relation. A "
+                f"{ctx}: where {entry.where!r} tests {into}, which link '{key}' adds through the mapping it walks. A "
                 f'where: sets which curves exist, one per coordinate of dims: {list(entry.dims)}, and only the rows of '
                 f'the link are over {into}. Test {list(entry.dims)} in the where:, or declare a where: over {into} on '
                 f'the variable of the link, so that its rows are absent.'
@@ -812,14 +827,14 @@ def _gate_fits(ctx: str, entry: PiecewiseSpec, gate: Gate, walks: dict[str, Join
     listable = not unlistable & set(stray)
     if entry.activity != gate.variable:
         found = f'over {stray} after the lookup'
-        rewrite = 'Look it up through a relation that leaves it over dims:' + (
+        rewrite = 'Look it up through a mapping that leaves it over dims:' + (
             f', or add {stray} to dims:.' if listable else '.'
         )
     else:
         found = f'over {stray}'
         rewrite = (f'Add {stray} to dims:, or gate' if listable else 'Gate') + (
-            f' with a variable over dims:, or read the gate through a relation with '
-            f'activity: at({gate.variable}, by=<relation>[<column>]).'
+            f' with a variable over dims:, or read the gate through a mapping with '
+            f'activity: at({gate.variable}, by=<subject>[<mapping>]).'
         )
     raise DimensionError(
         f"{ctx}: activity '{gate.variable}' is {found}, which is not in dims: {list(entry.dims)}. The gate switches "
@@ -901,7 +916,7 @@ class _Expansion:
                 cname,
                 link.dims,
                 f'({written.expression}) {link.sign} sum({self._weights_read(link)} * {link.values}, over={d})',
-                _on_walk(self.exists, link),
+                _on_walk(self.exists, link, self.curve),
             )
         if pw.method in ('sos2', 'adjacency'):
             sos.section(self.raw, 'sos')[self.name] = {'variable': emitted.lam, 'along': d, 'type': 2}
@@ -947,11 +962,11 @@ class _Expansion:
                     cname + suffix,
                     [*link.dims, d],
                     f'({written.expression}) {link.sign} {start} + {filled}',
-                    _all_of(_on_walk(first, link), where),
+                    _all_of(_on_walk(first, link, self.curve), where),
                 )
 
     def _weights_read(self, link: Link) -> str:
-        """How one link reads the curve's weights: by name, or through the relation that refines its frame.
+        """How one link reads the curve's weights: by name, or through the table that refines its frame.
 
         The walk is an ``at``, so the weights stay on the curve's own frame and
         the spec never names them — which is the whole reason the entry emits
@@ -974,11 +989,11 @@ class _Expansion:
 
         ``missing: 0`` is the other reading and stays one row — the gate is 0
         where it does not exist, so the curve is pinned off there. A gate read
-        through a relation declared ``missing: absent`` takes two whatever its
-        ``missing:``, since the relation may have no row for a curve.
+        through a table declared ``missing: absent`` takes two whatever its
+        ``missing:``, since the table may have no row for a curve.
 
         *link* reads the gate and its where as its row does: through its
-        relation where either carries a dim the walk drops.
+        table where either carries a dim the walk drops.
         """
         gate, activity = self.curve.activity, self.pw.activity
         if gate is None or activity is None:

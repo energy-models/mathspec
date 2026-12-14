@@ -27,15 +27,16 @@ dimensions:
     ordered: true
   process:
     description: generalised multi-port converters, each with an internal power that every port draws or delivers at its own rate
-
-relations:
+  start:
+    description: the snapshot a maintenance event starts in
+    alias: snapshot
   Process_maintenance_cover:
     description: >-
       the snapshots a maintenance event covers, by the snapshot it starts in,
       data prep. In a scenario, they are the start and the snapshots after it,
       until their generator weightings reach that scenario's
       `maintenance_duration`. A process that is not maintainable has no rows
-    key: { scenario: scenario, process: process, start: snapshot, covered: snapshot }
+    over: [scenario, process, start, snapshot]
     missing: absent
 
 parameters:
@@ -147,7 +148,7 @@ constraints:
       the maintenance status is at most one
     dims: [scenario, snapshot, process]
     where: Process_maintainable AND Process_active
-    expression: Process_maintenance == sum(Process_maintenance_start, over=start, by=Process_maintenance_cover[covered])
+    expression: Process_maintenance == sum(at(Process_maintenance_start, by=start[snapshot]), over=start, by=Process_maintenance_cover[snapshot])
   Process_maint_start_horizon:
     description: "`Process-maint-start-horizon` — no event starts where it could not run its whole duration"
     dims: [scenario, snapshot, process]

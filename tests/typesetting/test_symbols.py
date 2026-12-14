@@ -102,7 +102,7 @@ DEFAULTED = varied(
     DISPATCH_MODEL,
     **{
         'dimensions.bus': {'dtype': 'str'},
-        'relations.gen_bus': {'key': 'generator', 'values': 'bus', 'missing': 'absent'},
+        'mappings.generator.bus': {'dim': 'bus', 'missing': 'absent'},
         'parameters.p_max.missing': 'inf',
         'parameters.cost.missing': 1,
         'parameters.load.missing': 0,
@@ -125,12 +125,15 @@ def test_the_legend_prints_what_a_missing_row_means(name: FormatName, fmt: Forma
         fmt.mono('true'),
         fmt.math(number(0, fmt)),
         fmt.mono('absent'),
-        f'{fmt.mono("gen_bus")} is {fmt.mono("absent")}',
     ):
         assert f'{shown} where the data has no row' in out
-    assert out.count('where the data has no row') == 8, (
-        'six parameters and the map in each of its two sets say what a missing row means; '
-        '`ramp` keeps the default, refused, and says nothing'
+    absent = f'{fmt.mono("generator[bus]")} is {fmt.mono("absent")} where the data gives no label'
+    assert absent in out, 'a mapping that may give no label says so beside its subject'
+    assert out.count('where the data has no row') == 6, (
+        'six parameters say what a missing row means; `ramp` keeps the default, refused, and says nothing'
+    )
+    assert out.count('where the data gives no label') == 2, (
+        'the mapping says it under its subject and under its dimension'
     )
 
 
@@ -312,9 +315,23 @@ def test_a_model_renders_identically_with_an_empty_table():
 
 @EVERY_FORMAT
 def test_typeset_symbols_returns_the_symbols_the_document_prints(name: FormatName, fmt: Format):
-    """A tool that lays out its own legend reads each symbol as `typeset` prints it, a relation's included."""
+    """A tool that lays out its own legend reads each symbol as `typeset` prints it."""
     symbols = typeset_symbols(golden.MODEL, name)
     printed = typeset(golden.MODEL, name)
-    returned = [*symbols.name.values(), *symbols.index.values(), *symbols.set.values(), *symbols.relation.values()]
-    assert symbols.relation, 'the golden spec declares relations, so the relation symbols are checked too'
+    returned = [*symbols.name.values(), *symbols.index.values(), *symbols.set.values()]
     assert [s for s in returned if s not in printed] == [], 'every returned symbol appears in the typeset document'
+
+
+def test_a_derived_index_letter_leaves_the_letters_the_table_chose():
+    """`generation` took `g` before `generator` was read, and the table then gave `generator` the same `g`.
+
+    Dimensions are read in name order, so a dimension the table says nothing
+    about derived a letter the table chose for a later one, and two sets
+    printed under one symbol.
+    """
+    spec = to_spec(varied(DISPATCH_MODEL, **{'dimensions.generation': {'over': ['generator', 'snapshot']}}))
+    table = {'notation': 'latex', 'dimensions': {'generator': {'index': 'g'}}}
+    symbols = typeset_symbols(spec, 'latex', symbols=table)
+    assert symbols.index['generator'] == 'g'
+    assert symbols.index['generation'] != 'g', 'the derived letter is one the table left free'
+    assert symbols.set['generation'] != symbols.set['generator'], 'and so is the derived set'

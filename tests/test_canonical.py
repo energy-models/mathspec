@@ -144,7 +144,7 @@ SECTIONS = [
     'description',
     'given',
     'dimensions',
-    'relations',
+    'mappings',
     'parameters',
     'conditions',
     'variables',
@@ -242,7 +242,7 @@ def test_the_order_a_macro_lists_its_keywords_in_is_no_difference():
             'constraints.slot_cap.expression',
             'sum(p, over=[generator, period], by=slot_of[bus, technology]) <= cap',
             'sum(p, over=[generator, period], by=slot_of[technology, bus]) <= cap',
-            id='the-columns-of-a-relation',
+            id='the-columns-of-a-mapping',
         ),
         pytest.param(
             DISPATCH_MODEL,
@@ -297,8 +297,8 @@ def test_the_order_a_macro_lists_its_keywords_in_is_no_difference():
         pytest.param(
             raw_of(GOLDEN_MODEL),
             'parameters.load.missing',
-            {'by': 'zone_of[zone]', 'fill': {'south': 'absent', 'north': 0}, 'otherwise': 2},
-            {'by': 'zone_of[zone]', 'fill': {'north': 0.0, 'south': 'absent'}, 'otherwise': 2.0},
+            {'by': 'bus[zone]', 'fill': {'south': 'absent', 'north': 0}, 'otherwise': 2},
+            {'by': 'bus[zone]', 'fill': {'north': 0.0, 'south': 'absent'}, 'otherwise': 2.0},
             id='a-reading-per-label-of-a-float-parameter',
         ),
         pytest.param(
@@ -318,7 +318,7 @@ def test_the_order_a_macro_lists_its_keywords_in_is_no_difference():
     ],
 )
 def test_two_spellings_of_one_spec_write_one_canonical_text(source, key, written, respelled):
-    """A list of names and the columns of a relation in a call name a set, and the program reads them sorted. A
+    """A list of names and the columns of a mapping in a call name a set, and the program reads them sorted. A
     condition is read by its own grammar. The form printed each as the file wrote it, so two files whose lists
     differ in order, or whose conditions differ in the order of AND or OR, the case of a keyword, a bracket or a
     space, stated one spec and wrote two texts. A ``missing:`` number written as ``1`` stayed an int where ``1.0``
@@ -339,7 +339,7 @@ def test_two_spellings_of_one_spec_write_one_canonical_text(source, key, written
         pytest.param('not (not a)', 'NOT (NOT a)', id='and-another-not'),
         pytest.param('true or a', 'True OR a', id='a-literal'),
         pytest.param("tag == 'it\\'s'", "tag == 'it\\'s'", id='a-quoted-label-keeps-its-escape'),
-        pytest.param('lk[h] == h', 'lk[h] == h', id='a-column-of-a-relation'),
+        pytest.param('lk[h] == h', 'lk[h] == h', id='a-column-of-a-mapping'),
         pytest.param('count(b or a, over=t) >= 2', 'count(a OR b, over=t) >= 2', id='a-count'),
         pytest.param('count(a, over=t, by=g) >= 1', 'count(a, by=g, over=t) >= 1', id='a-calls-kwargs-are-sorted'),
     ],
@@ -592,7 +592,7 @@ def test_the_form_declares_the_same_spec(path):
         'piecewise',
         'sos',
         'dimensions',
-        'relations',
+        'tables',
         'assumptions',
     )
     for group in groups:

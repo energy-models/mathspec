@@ -11,27 +11,28 @@ dimensions:
   port: { description: an output of a unit }
   bus: { description: a node of the network }
   period: { dtype: int, ordered: true, description: a step of the horizon }
-
-relations:
   connection:
     description: the ports a unit has, and the bus each feeds
-    key: [unit, port]
-    values: bus
+    over: [unit, port]
     missing: absent
   active:
     description: the periods a unit runs in
-    key: [unit, period]
+    over: [unit, period]
     missing: absent
 
+mappings:
+  connection:
+    bus: { dim: bus }
+
 parameters:
-  efficiency: { dims: [unit, port, period], where: connection, missing: 1, description: share of the output a port delivers }
+  efficiency: { dims: [unit, port, period], where: "connection[port, unit]", missing: 1, description: share of the output a port delivers }
   capacity: { dims: [unit], description: the most a unit produces in a period }
   ramp: { dims: [unit], description: the most a unit's output rises from one period to the next }
   load: { dims: [bus, period], description: demand to be met }
 
 variables:
-  output: { dims: [unit, period], where: active, bounds: { lower: 0 }, description: what a unit produces }
-  flow: { dims: [unit, port, period], where: connection, bounds: { lower: 0 }, description: what a port takes of it }
+  output: { dims: [unit, period], where: "active[period, unit]", bounds: { lower: 0 }, description: what a unit produces }
+  flow: { dims: [unit, port, period], where: "connection[port, unit]", bounds: { lower: 0 }, description: what a port takes of it }
 
 constraints:
   port_limit:

@@ -188,7 +188,8 @@ def typeset(
 
     blocks = [format_.note(format_.escape(program.description))] if program.description else []
     if legend:
-        explained, noticed = Legend(program, walk.symbols, format_, walk.parameter_masks()), notice(program)
+        explained = Legend(program, walk.symbols, format_, walk.parameter_masks(), walk.variable_ranges())
+        noticed = notice(program)
         blocks += [
             format_.section(title, format_.glossary(items))
             for title, items in explained.glossaries(noticed, walk.defined())

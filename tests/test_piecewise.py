@@ -516,7 +516,7 @@ def test_a_link_reading_a_dual_entry_is_refused():
 @pytest.mark.parametrize(
     ('activity', 'match'),
     [
-        pytest.param('at(u_unit, by=unit_of[unit])', 'is not a declared variable', id='a-lookup-through-a-relation'),
+        pytest.param('at(u_unit, by=generator[unit])', 'is not a declared variable', id='a-lookup-through-a-mapping'),
         pytest.param('shift(u, along=snapshot, offset=1)', 'is neither a variable nor one read', id='a-shifted-gate'),
         pytest.param('u * 2', 'is neither a variable nor one read', id='an-arithmetic-gate'),
     ],
@@ -836,7 +836,7 @@ def test_a_where_the_block_cannot_read_is_refused(patch, match):
 
 def test_a_where_over_a_dim_a_link_walks_into_is_not_sent_to_dims():
     """The refusal said to add `flow` to `dims:`, and the walk into `flow` was then refused for that very edit."""
-    with pytest.raises(LanguageError, match=r"which link 'power' adds through its relation") as refused:
+    with pytest.raises(LanguageError, match=r"which link 'power' adds through the mapping it walks") as refused:
         spec_of(
             WALKED,
             **{'parameters.on_flow': {'dims': ['flow'], 'dtype': 'bool'}, 'piecewise.coupling.where': 'on_flow'},
@@ -882,7 +882,7 @@ def test_a_model_written_out_and_read_back_asks_its_conditions_only_where_a_curv
 
 
 #: fluxopt's converter: one curve per generator, tying however many flows the
-#: relation gives it. The link that carries `flow` walks the relation from the
+#: mapping gives it. The link that carries `flow` walks the mapping from the
 #: curve's `generator` to its own `flow`.
 WALKED = {
     'dimensions': {
@@ -891,7 +891,7 @@ WALKED = {
         'flow': {'dtype': 'str'},
         'bp': {'dtype': 'int', 'ordered': True},
     },
-    'relations': {'generator_of': {'key': 'flow', 'values': 'generator'}},
+    'mappings': {'flow': {'generator': {'dim': 'generator'}}},
     'parameters': {
         'load': {'dims': ['snapshot']},
         'bp_power': {'dims': ['flow', 'bp']},
@@ -906,7 +906,7 @@ WALKED = {
             'along': 'bp',
             'dims': ['generator', 'snapshot'],
             'links': {
-                'power': {'expression': 'power', 'values': 'bp_power', 'by': 'generator_of[generator]'},
+                'power': {'expression': 'power', 'values': 'bp_power', 'by': 'flow[generator]'},
                 'fuel': ['fuel', 'bp_fuel'],
             },
         }
@@ -916,11 +916,9 @@ WALKED = {
 }
 #: The values tables of the walked curve under a ragged ``where:``, which stop where the curve stops.
 WALKED_RAGGED = {'parameters.bp_power.missing': 0, 'parameters.bp_fuel.missing': 0}
-#: The walked link alone, which the relation gives its arity.
+#: The walked link alone, which the mapping gives its arity.
 POWER_ONLY = {
-    'piecewise.coupling.links': {
-        'power': {'expression': 'power', 'values': 'bp_power', 'by': 'generator_of[generator]'}
-    },
+    'piecewise.coupling.links': {'power': {'expression': 'power', 'values': 'bp_power', 'by': 'flow[generator]'}},
     'objective.expression': 'sum(power)',
 }
 
@@ -933,10 +931,10 @@ def test_a_block_builds_one_curve_per_coordinate_of_its_dims():
 
 
 def test_a_walked_link_emits_one_row_per_fine_coordinate():
-    """The link reads the curve's weights through the relation, so a generator's flows share one curve."""
+    """The link reads the curve's weights through the mapping, so a generator's flows share one curve."""
     link = expand_piecewise(spec_of(WALKED)).constraints['coupling_power']
     assert link.dims == ('flow', 'snapshot'), 'dims: with the dim the lookup reads replaced by the one it adds'
-    assert link.expression == '(power) == sum(at(coupling_lam, by=generator_of[generator]) * bp_power, over=bp)'
+    assert link.expression == '(power) == sum(at(coupling_lam, by=flow[generator]) * bp_power, over=bp)'
 
 
 def test_a_link_that_walks_nothing_stays_on_the_blocks_dims():
@@ -966,9 +964,20 @@ def test_a_walked_block_round_trips_through_yaml():
     assert to_spec(raw_of(spec.to_yaml())).piecewise['coupling'] == spec.piecewise['coupling']
 
 
+NO_COLUMNS = 'is not a dimension with its columns in brackets'
+
+#: A flow in a period has one generator, so a walk through `leg` reads a curve at each listed pair.
+LEG = {
+    'dimensions.period': {'dtype': 'int'},
+    'dimensions.leg': {'over': ['flow', 'period'], 'missing': 'refused'},
+    'mappings.leg.generator': {'dim': 'generator'},
+    'parameters.bp_leg': {'dims': ['leg', 'bp']},
+}
+
+
 def _walk(**written: object) -> dict[str, object]:
     """The `power` link with *written* in place of its walk keys, and `None` dropping one."""
-    link = {'expression': 'power', 'values': 'bp_power', 'by': 'generator_of[generator]'}
+    link = {'expression': 'power', 'values': 'bp_power', 'by': 'flow[generator]'}
     link |= written
     return {'piecewise.coupling.links.power': {k: v for k, v in link.items() if v is not None}}
 
@@ -977,22 +986,22 @@ def _walk(**written: object) -> dict[str, object]:
     ('patch', 'match'),
     [
         pytest.param({'piecewise.coupling.dims': None}, 'with one curve per coordinate', id='a-block-without-dims'),
-        pytest.param(_walk(by='generator_of'), 'is not a relation with its columns', id='a-walk-naming-no-column'),
-        pytest.param(_walk(by='generator_of[]'), 'is not a relation with its columns', id='an-empty-column-list'),
+        pytest.param(_walk(by='flow'), NO_COLUMNS, id='a-walk-naming-no-column'),
+        pytest.param(_walk(by='flow[]'), NO_COLUMNS, id='an-empty-column-list'),
         pytest.param(
-            _walk(by='generator_of[generator]) * (2'),
-            'is not a relation with its columns',
+            _walk(by='flow[generator]) * (2'),
+            NO_COLUMNS,
             id='a-walk-closing-the-call-early',
         ),
         pytest.param(
-            _walk(by='generator_of[generator]) + (power'),
-            'is not a relation with its columns',
+            _walk(by='flow[generator]) + (power'),
+            NO_COLUMNS,
             id='a-walk-adding-a-term',
         ),
         pytest.param(
-            _walk(by='generator_of[snapshot]'),
-            r"at\(by=generator_of\[snapshot\]\) names \['snapshot'\], which is no column of 'generator_of'",
-            id='a-walk-naming-a-column-the-relation-lacks',
+            _walk(by='flow[snapshot]'),
+            r"at\(by=flow\[snapshot\]\) names \['snapshot'\], which is no column of 'flow'",
+            id='a-walk-naming-a-column-the-dimension-lacks',
         ),
         pytest.param(
             {'piecewise.coupling.dims': ['generator', 'snapshot', 'bp']},
@@ -1004,20 +1013,20 @@ def _walk(**written: object) -> dict[str, object]:
             r"link 'power' expression is over \['snapshot'\], and its row \['flow'\] is not",
             id='dims-a-link-expression-leaves',
         ),
-        pytest.param(_walk(by='nowhere_of[generator]'), 'nowhere_of', id='a-walk-through-an-undeclared-relation'),
+        pytest.param(_walk(by='nowhere_of[generator]'), 'nowhere_of', id='a-walk-through-an-undeclared-dimension'),
         pytest.param(
             {'piecewise.coupling.dims': ['snapshot']},
-            r"link 'power': by: generator_of looks the curve up at \['generator'\], which is not in dims: \['snapshot'\]",
+            r"link 'power': by: flow looks the curve up at \['generator'\], which is not in dims: \['snapshot'\]",
             id='a-walk-consuming-a-dim-the-block-lacks',
         ),
         pytest.param(
             {'piecewise.coupling.dims': ['generator', 'flow', 'snapshot']},
-            r"link 'power': by: generator_of adds no dimension",
+            r"link 'power': by: flow adds no dimension",
             id='a-walk-into-a-dim-the-block-has',
         ),
         pytest.param(
-            {'relations.slot_of': {'key': 'bp', 'values': 'generator'}} | _walk(by='slot_of[generator]'),
-            r"link 'power': by: slot_of adds no dimension",
+            {'mappings.bp.generator': {'dim': 'generator'}} | _walk(by='bp[generator]'),
+            r"link 'power': by: bp adds no dimension",
             id='a-walk-into-the-breakpoint-dim',
         ),
         pytest.param(
@@ -1030,24 +1039,21 @@ def _walk(**written: object) -> dict[str, object]:
                 'piecewise.coupling.dims': ['flow', 'snapshot'],
                 'piecewise.coupling.links': {
                     'power': ['power', 'bp_power'],
-                    'fuel': {'expression': 'fuel', 'values': 'bp_fuel', 'by': 'generator_of[flow]'},
+                    'fuel': {'expression': 'fuel', 'values': 'bp_fuel', 'by': 'flow[flow]'},
                 },
             },
-            r"link 'fuel': at\(by=generator_of\[flow\]\) names \['flow'\], a key column of 'generator_of'",
+            r"link 'fuel': at\(by=flow\[flow\]\) names \['flow'\], a key column of 'flow'",
             id='a-walk-landing-off-the-key',
         ),
         pytest.param(
-            {
-                'dimensions.period': {'dtype': 'int'},
-                'relations.generator_of': {'key': ['flow', 'period'], 'values': 'generator'},
-            },
-            r"link 'power' expression is not over \['period'\]",
-            id='a-walk-joining-on-a-dim-the-block-lacks',
+            LEG | _walk(by='leg[generator]'),
+            r"link 'power' expression is over \['flow'\], and its row \['leg', 'snapshot'\] is not",
+            id='a-walk-through-a-dimension-with-members-the-expression-is-not-over',
         ),
         pytest.param(
-            {'relations.generator_of': {'key': {'flow': 'flow', 'site': 'generator'}, 'values': 'generator'}},
-            r"link 'power': by: generator_of adds \['generator'\], which the curve is already over",
-            id='a-walk-joining-on-the-dim-it-consumes',
+            {'mappings.generator.parent': {'dim': 'generator'}} | _walk(by='generator[parent]'),
+            r"link 'power': by: generator adds \['generator'\], which the curve is already over",
+            id='a-walk-from-the-dim-it-consumes',
         ),
     ],
 )
@@ -1057,8 +1063,8 @@ def test_a_walked_block_the_language_cannot_read_is_refused(patch, match):
         spec_of(WALKED, **patch)
 
 
-#: A relation with a column over the breakpoint dim that a walk can name.
-SLOT_OF = {'relations.slot_of': {'key': 'flow', 'values': {'generator': 'generator', 'slot': 'bp'}}}
+#: A mapping onto the breakpoint dim that a walk can name.
+SLOT = {'mappings.flow.slot': {'dim': 'bp'}}
 
 
 @pytest.mark.parametrize(
@@ -1066,22 +1072,15 @@ SLOT_OF = {'relations.slot_of': {'key': 'flow', 'values': {'generator': 'generat
     [
         pytest.param(
             WALKED,
-            SLOT_OF | _walk(by='slot_of[slot]'),
-            r"by: slot_of looks the curve up at 'bp', the breakpoint dimension",
-            _walk(by='slot_of[generator]'),
+            SLOT | _walk(by='flow[slot]'),
+            r"by: flow looks the curve up at 'bp', the breakpoint dimension",
+            _walk(by='flow[generator]'),
             id='a-walk-naming-a-column-over-the-breakpoint-dim',
         ),
         pytest.param(
             WALKED,
-            {'relations.generator_of': {'key': ['flow', 'bp'], 'values': 'generator'}},
-            r"by: generator_of is keyed on 'bp', the breakpoint dimension",
-            {'relations.generator_of.key': 'flow'},
-            id='a-walk-keyed-on-the-breakpoint-dim',
-        ),
-        pytest.param(
-            WALKED,
             {'parameters.bp_power.dims': ['generator', 'bp']},
-            r"by: generator_of\[generator\] sets that row, so declare 'bp_power' over dimensions of \['flow', ",
+            r"by: flow\[generator\] sets that row, so declare 'bp_power' over dimensions of \['flow', ",
             {'parameters.bp_power.dims': ['flow', 'bp']},
             id='walked-values-over-the-curves-dims',
         ),
@@ -1101,12 +1100,9 @@ SLOT_OF = {'relations.slot_of': {'key': 'flow', 'values': {'generator': 'generat
         ),
         pytest.param(
             WALKED,
-            {
-                'dimensions.period': {'dtype': 'int'},
-                'relations.generator_of': {'key': ['flow', 'period'], 'values': 'generator'},
-            },
-            r"link 'power' expression is not over \['period'\], which by: generator_of\[generator\] adds",
-            {'relations.generator_of.key': 'flow'},
+            LEG | _walk(by='leg[generator]', expression='sum(power, over=flow)'),
+            r"link 'power' expression is not over \['leg'\], which by: leg\[generator\] adds",
+            _walk(by='leg[generator]', expression='at(power, by=leg[flow])', values='bp_leg'),
             id='a-walk-adding-a-dim-the-expression-lacks',
         ),
     ],
@@ -1125,7 +1121,7 @@ def test_a_refusal_suggests_a_rewrite_that_loads(model, refused, match, rewrite)
 
 
 def test_a_link_that_only_gains_a_dimension_is_refused_and_names_the_walk():
-    """A row finer than the curve is reached through a relation, which says which curve each fine row reads."""
+    """A row finer than the curve is reached through a mapping, which says which curve each fine row reads."""
     model = varied(
         WALKED,
         **{
@@ -1135,7 +1131,7 @@ def test_a_link_that_only_gains_a_dimension_is_refused_and_names_the_walk():
             'piecewise.coupling.links.rate': ['rate', 'bp_rate'],
         },
     )
-    with pytest.raises(LanguageError, match=r'look the curve up through a relation with by: <relation>\[<column>\]'):
+    with pytest.raises(LanguageError, match=r'look the curve up through a mapping with by: <subject>\[<mapping>\]'):
         spec_of(model)
 
 
@@ -1242,7 +1238,7 @@ def test_a_gate_over_fewer_dims_than_the_block_switches_each_curve_it_covers():
 
 
 #: The status binary as the curve of each converter reads it.
-RUNNING = 'at(running, by=pw_status_of[status_entity])'
+RUNNING = 'at(running, by=converter[status_entity])'
 #: fluxopt's unit commitment: the on/off binary is over the entities that carry a status, and the curve over converters.
 COMMITTED = {
     'dimensions': {
@@ -1251,7 +1247,7 @@ COMMITTED = {
         'snapshot': {'dtype': 'int'},
         'bp': {'dtype': 'int', 'ordered': True},
     },
-    'relations': {'pw_status_of': {'key': 'converter', 'values': 'status_entity', 'missing': 'absent'}},
+    'mappings': {'converter': {'status_entity': {'dim': 'status_entity', 'missing': 'absent'}}},
     'parameters': {'bp_p': {'dims': ['converter', 'bp']}, 'bp_fuel': {'dims': ['converter', 'bp']}},
     'variables': {
         'running': {'dims': ['status_entity', 'snapshot'], 'domain': 'binary'},
@@ -1276,11 +1272,11 @@ STATUS_MASKED = {
 }
 #: The status only committable entities have, read as 0 elsewhere.
 COMMITTABLE = STATUS_MASKED | {'variables.running.missing': 0}
-#: A relation with a row for every converter.
-REFUSED = {'relations.pw_status_of.missing': 'refused'}
+#: A mapping that gives every converter a status entity.
+REFUSED = {'mappings.converter.status_entity.missing': 'refused'}
 
 
-def test_a_gate_read_through_a_relation_switches_the_curves_it_maps_to():
+def test_a_gate_read_through_a_mapping_switches_the_curves_it_maps_to():
     """The gate was a variable over `dims:` alone, so fluxopt declared a copy of `running` per converter.
 
     The copy was a binary per gated curve and step, and a constraint whose
@@ -1294,10 +1290,10 @@ def test_a_gate_read_through_a_relation_switches_the_curves_it_maps_to():
     assert (rows['curve_convexity_ungated'].where, rows['curve_convexity_ungated'].expression) == (
         f'NOT ({RUNNING})',
         'sum(curve_lam, over=bp) == 1',
-    ), 'a converter with no row in the relation is ungated'
+    ), 'a converter the mapping gives no status entity is ungated'
 
 
-def test_a_gate_read_through_a_relation_is_written_as_the_at_call_it_reads():
+def test_a_gate_read_through_a_mapping_is_written_as_the_at_call_it_reads():
     """The walked gate was a mapping of `variable` and `by`, a second spelling of the `at()` call it is read as."""
     spec = to_spec(f"""
 dimensions:
@@ -1305,8 +1301,9 @@ dimensions:
   status_entity: {{dtype: str}}
   snapshot: {{dtype: int}}
   bp: {{dtype: int, ordered: true}}
-relations:
-  pw_status_of: {{key: converter, values: status_entity}}
+mappings:
+  converter:
+    status_entity: {{dim: status_entity}}
 parameters:
   bp_p: {{dims: [converter, bp]}}
   bp_fuel: {{dims: [converter, bp]}}
@@ -1352,15 +1349,18 @@ objective:
         ),
         pytest.param(
             COMMITTABLE,
-            {'curve_convexity': 'pw_status_of', 'curve_convexity_ungated': 'NOT pw_status_of'},
+            {
+                'curve_convexity': 'converter[status_entity]',
+                'curve_convexity_ungated': 'NOT (converter[status_entity])',
+            },
             id='a-row-may-be-absent-with-a-where-under-missing-0',
         ),
     ],
 )
-def test_a_gate_read_through_a_relation_is_ungated_only_where_its_read_may_be_absent(patch, convexity):
+def test_a_gate_read_through_a_mapping_is_ungated_only_where_its_read_may_be_absent(patch, convexity):
     """A walked gate always wrote the `_ungated` row, and the typesetter printed its `1 otherwise` branch.
 
-    Under the relation's default `missing: refused` every curve has a row,
+    Under the mapping's default `missing: refused` every curve has a label,
     so a gate with no `where:`, or one read as 0 off it, is read at every
     curve, and the second row stood for no coordinate.
     """
@@ -1371,14 +1371,14 @@ def test_a_gate_read_through_a_relation_is_ungated_only_where_its_read_may_be_ab
     assert (r'\text{otherwise}' in printed) == (len(convexity) == 2), 'the 1 branch prints with the ungated row'
 
 
-def test_a_gate_read_through_a_relation_prints_as_the_read():
+def test_a_gate_read_through_a_mapping_prints_as_the_read():
     printed = typeset_line(spec_of(COMMITTED), 'curve', 'latex')
-    assert r'\mathit{running}_{t,\mathrm{pw\_status\_of}(c)}' in printed, 'the gate is read at each converter'
-    assert r'\text{otherwise}' in printed, 'and a converter the relation does not map is ungated'
+    assert r'\mathit{running}_{t,\mathrm{status\_entity}(c)}' in printed, 'the gate is read at each converter'
+    assert r'\text{otherwise}' in printed, 'and a converter the mapping gives no label is ungated'
 
 
 #: What every malformed gate is refused with: the two shapes it may take.
-SHAPES = r'Write activity: <variable>, or activity: at\(<variable>, by=<relation>\[<column>\]\)\.'
+SHAPES = r'Write activity: <variable>, or activity: at\(<variable>, by=<subject>\[<mapping>\]\)\.'
 
 
 @pytest.mark.parametrize(
@@ -1390,42 +1390,42 @@ SHAPES = r'Write activity: <variable>, or activity: at\(<variable>, by=<relation
             id='a-gate-landing-outside-dims',
         ),
         pytest.param(
-            {'piecewise.curve.activity': 'at(running, by=pw_status_of)'},
-            r"piecewise 'curve' activity: at\(by=pw_status_of\) names the relation and none of its columns",
+            {'piecewise.curve.activity': 'at(running, by=converter)'},
+            r"piecewise 'curve' activity: at\(by=converter\) names the dimension and none of its columns",
             id='a-walk-naming-no-column',
         ),
         pytest.param(
             {'piecewise.curve.activity': 'at(running, by=bp_p[converter])'},
-            r"piecewise 'curve' activity: at\(by=bp_p\[\.\.\.\]\) does not name a relation",
-            id='a-walk-through-something-no-relation',
+            r"piecewise 'curve' activity: at\(by=bp_p\[\.\.\.\]\) does not name a dimension",
+            id='a-walk-through-something-no-dimension',
         ),
         pytest.param(
-            {'piecewise.curve.activity': 'at(running, by=pw_status_of[snapshot])'},
-            r"at\(by=pw_status_of\[snapshot\]\) names \['snapshot'\], which is no column of 'pw_status_of'",
-            id='a-walk-naming-a-column-the-relation-lacks',
+            {'piecewise.curve.activity': 'at(running, by=converter[snapshot])'},
+            r"at\(by=converter\[snapshot\]\) names \['snapshot'\], which is no column of 'converter'",
+            id='a-walk-naming-a-column-the-dimension-lacks',
         ),
         pytest.param(
-            {'piecewise.curve.activity': {'variable': 'running', 'by': 'pw_status_of[status_entity]'}},
+            {'piecewise.curve.activity': {'variable': 'running', 'by': 'converter[status_entity]'}},
             'Input should be a valid string',
             id='a-mapping',
         ),
         pytest.param(
             {'piecewise.curve.activity': f'{RUNNING} * 2'},
-            rf"activity: '{re.escape(RUNNING)} \* 2' is neither a variable nor one read through a relation\. " + SHAPES,
+            rf"activity: '{re.escape(RUNNING)} \* 2' is neither a variable nor one read through a mapping\. " + SHAPES,
             id='a-product',
         ),
         pytest.param({'piecewise.curve.activity': '1 - running'}, SHAPES, id='a-complement'),
         pytest.param(
-            {'piecewise.curve.activity': 'at(running + running, by=pw_status_of[status_entity])'},
+            {'piecewise.curve.activity': 'at(running + running, by=converter[status_entity])'},
             SHAPES,
             id='a-lookup-of-a-sum',
         ),
         pytest.param({'piecewise.curve.activity': 'at(running)'}, SHAPES, id='a-lookup-without-by'),
         pytest.param({'piecewise.curve.activity': 'shift(running, along=snapshot, offset=1)'}, SHAPES, id='a-shift'),
-        pytest.param({'piecewise.curve.activity': 'at(running, by=pw_status_of[status_entity]'}, SHAPES, id='unparsed'),
+        pytest.param({'piecewise.curve.activity': 'at(running, by=converter[status_entity]'}, SHAPES, id='unparsed'),
     ],
 )
-def test_a_gate_read_through_a_relation_is_held_to_the_rules_of_at(patch, match):
+def test_a_gate_read_through_a_mapping_is_held_to_the_rules_of_at(patch, match):
     with pytest.raises(LanguageError, match=match):
         spec_of(COMMITTED, **patch)
 
@@ -1434,8 +1434,8 @@ def test_a_gate_read_through_a_relation_is_held_to_the_rules_of_at(patch, match)
     ('activity', 'match'),
     [
         pytest.param(
-            'at(running, by=pw_status_of)',
-            r"piecewise 'curve' activity: at\(by=pw_status_of\) names the relation and none of its columns",
+            'at(running, by=converter)',
+            r"piecewise 'curve' activity: at\(by=converter\) names the dimension and none of its columns",
             id='a-walk-naming-no-column',
         ),
         pytest.param(f'{RUNNING} * (2)', SHAPES, id='a-walk-closing-the-call-early'),
@@ -1461,7 +1461,7 @@ CURVED = varied(
 )
 
 
-def test_a_block_mask_reaches_a_walked_link_through_its_relation():
+def test_a_block_mask_reaches_a_walked_link_through_its_mapping():
     """The row is over flows and the mask over generators, so the row reads the mask at each flow's generator.
 
     The block refused a mask beside a walk, so a model with one curved
@@ -1472,37 +1472,37 @@ def test_a_block_mask_reaches_a_walked_link_through_its_relation():
     assert expanded.variables['coupling_lam'].where == 'curved', 'no weights where a generator has no curve'
     assert expanded.constraints['coupling_convexity'].where == 'curved'
     assert expanded.constraints['coupling_fuel'].where == 'curved', 'a link on dims: reads the mask as written'
-    assert expanded.constraints['coupling_power'].where == 'at(curved, by=generator_of[generator])', (
+    assert expanded.constraints['coupling_power'].where == 'at(curved, by=flow[generator])', (
         'a walked link reads it at the generator each flow maps to'
     )
 
 
-#: The relation of the walk with a flow that belongs to no generator.
-PARTIAL = {'relations.generator_of': {'key': 'flow', 'values': 'generator', 'missing': 'absent'}}
+#: The mapping of the walk with a flow that belongs to no generator.
+PARTIAL = {'mappings.flow.generator': {'dim': 'generator', 'missing': 'absent'}}
 
 
 @pytest.mark.parametrize(
     ('patch', 'where'),
     [
         pytest.param({}, None, id='every-flow-has-a-generator'),
-        pytest.param(PARTIAL | {'piecewise.coupling.method': 'adjacency'}, 'generator_of', id='adjacency'),
-        pytest.param(PARTIAL | {'piecewise.coupling.method': 'sos2'}, 'generator_of', id='sos2'),
+        pytest.param(PARTIAL | {'piecewise.coupling.method': 'adjacency'}, 'flow[generator]', id='adjacency'),
+        pytest.param(PARTIAL | {'piecewise.coupling.method': 'sos2'}, 'flow[generator]', id='sos2'),
         pytest.param(
             PARTIAL | {'piecewise.coupling.method': 'incremental'},
-            '(generator_of) AND (position(bp) == 0)',
+            '(flow[generator]) AND (position(bp) == 0)',
             id='incremental',
         ),
         pytest.param(
             PARTIAL | {'parameters.curved': CURVED['parameters']['curved'], 'piecewise.coupling.where': 'curved'},
-            'at(curved, by=generator_of[generator])',
-            id='a-mask-read-through-the-relation',
+            'at(curved, by=flow[generator])',
+            id='a-mask-read-through-the-mapping',
         ),
     ],
 )
-def test_a_walked_row_exists_only_where_its_relation_has_a_row(patch, where):
+def test_a_walked_row_exists_only_where_its_mapping_gives_a_label(patch, where):
     """A flow with no generator read no weights, and its row pinned `power` to an empty sum, or to the first breakpoint.
 
-    Under the default `missing: refused` every flow has a row, and the row
+    Under the default `missing: refused` every flow has a generator, and the row
     is written as before.
     """
     expanded = spec_of(WALKED, **patch).expand()
@@ -1512,14 +1512,14 @@ def test_a_walked_row_exists_only_where_its_relation_has_a_row(patch, where):
 #: fluxopt's investment cost curve (fluxopt/fluxopt#26): each effect of a sized flow is read off its curve.
 INVESTED = {
     'dimensions': {name: {'dtype': 'str'} for name in ('cost_curve', 'effect', 'flow')}
-    | {'bp': {'dtype': 'int', 'ordered': True}},
-    'relations': {'cost_of': {'key': ['flow', 'effect'], 'values': 'cost_curve'}},
+    | {'bp': {'dtype': 'int', 'ordered': True}, 'cost_of': {'over': ['flow', 'effect'], 'missing': 'refused'}},
+    'mappings': {'cost_of': {'cost_curve': {'dim': 'cost_curve'}}},
     'parameters': {
         'has_cost_curve': {'dims': ['cost_curve'], 'dtype': 'bool'},
         'size_bp': {'dims': ['cost_curve', 'bp']},
-        'cost_bp': {'dims': ['flow', 'effect', 'bp']},
+        'cost_bp': {'dims': ['cost_of', 'bp']},
     },
-    'variables': {'size': {'dims': ['cost_curve']}, 'invest': {'dims': ['flow', 'effect']}},
+    'variables': {'size': {'dims': ['cost_curve']}, 'invest': {'dims': ['cost_of']}},
     'piecewise': {
         'invest_curve': {
             'along': 'bp',
@@ -1535,8 +1535,8 @@ INVESTED = {
 }
 
 
-def test_a_block_mask_reaches_a_walk_into_several_columns():
-    """The mask is read through the walk into two key columns, which a where string could not parse (#781).
+def test_a_block_mask_reaches_a_walk_into_a_dimension_with_members():
+    """The mask is read through the walk into a dimension over two others, which a where string could not parse (#781).
 
     The block loaded without its `where:`, and with it the load failed on
     the assertion that what a method assumes is stated in the language.
@@ -1563,7 +1563,7 @@ def test_a_ragged_mask_reaches_a_walked_link_as_the_count_of_its_curves_breakpoi
         )
     )
     assert expanded.variables['coupling_lam'].where == 'reach'
-    assert expanded.constraints['coupling_power'].where == ('at(count(reach, over=bp) > 0, by=generator_of[generator])')
+    assert expanded.constraints['coupling_power'].where == ('at(count(reach, over=bp) > 0, by=flow[generator])')
 
 
 def test_a_mask_over_dims_the_walk_keeps_reaches_the_walked_row_as_written():
@@ -1580,59 +1580,55 @@ def test_a_mask_over_dims_the_walk_keeps_reaches_the_walked_row_as_written():
     assert expanded.constraints['coupling_power'].where == 'season'
 
 
-def test_a_mask_over_a_dim_the_walk_joins_on_reaches_the_walked_row_as_written():
-    """The relation is keyed by flow and snapshot, and `season` tests only `snapshot`, which the walked row keeps.
+#: A flow has a generator at each snapshot `run` lists, so the walk reads the curve at a run's generator and snapshot.
+RUNS = {
+    'dimensions.run': {'over': ['flow', 'snapshot'], 'missing': 'refused'},
+    'mappings.run.generator': {'dim': 'generator'},
+    'parameters.bp_run': {'dims': ['run', 'bp']},
+    'piecewise.coupling.links.power': {
+        'expression': 'at(power, by=run[flow, snapshot])',
+        'values': 'bp_run',
+        'by': 'run[snapshot, generator]',
+    },
+}
 
-    The join column was counted with the ones the walk consumes, so this mask
-    was refused as carrying part of what the walk reads through, and no
-    rewrite kept it.
+
+def test_a_mask_over_one_dim_the_walk_reads_at_reaches_the_walked_row_through_that_column():
+    """The walk reads the curve at a run's generator and snapshot, and `season` tests only `snapshot`.
+
+    The mask was read through every column the walk names, which `at`
+    refuses for a condition that carries one of them, and no rewrite kept it.
     """
-    expanded = expand_piecewise(
-        spec_of(
-            WALKED,
-            **{
-                'relations.generator_of': {'key': ['flow', 'snapshot'], 'values': 'generator'},
-                'parameters.season': {'dims': ['snapshot'], 'dtype': 'bool'},
-                'piecewise.coupling.where': 'season',
-            },
-        )
-    )
-    assert expanded.constraints['coupling_power'].where == 'season'
+    patch = {'parameters.season': {'dims': ['snapshot'], 'dtype': 'bool'}, 'piecewise.coupling.where': 'season'}
+    expanded = expand_piecewise(spec_of(WALKED, **RUNS, **patch))
+    assert expanded.constraints['coupling_power'].where == 'at(season, by=run[snapshot])'
 
 
 @pytest.mark.parametrize(
     ('method', 'where'),
     [
-        pytest.param('sos2', 'at(curved, by=generator_of[generator])', id='sos2'),
-        pytest.param(
-            'incremental', 'at((curved) AND (position(bp) == 0), by=generator_of[generator])', id='incremental'
-        ),
+        pytest.param('sos2', 'at(curved, by=run[generator])', id='sos2'),
+        pytest.param('incremental', 'at((curved) AND (position(bp) == 0), by=run[generator])', id='incremental'),
     ],
 )
-def test_a_mask_over_part_of_what_a_walk_joins_on_reaches_the_walked_row_through_its_relation(method, where):
-    """The relation is keyed by flow and snapshot, and `curved` tests only `generator`.
+def test_a_mask_over_part_of_what_a_walk_reads_at_reaches_the_walked_row_through_its_mapping(method, where):
+    """The walk reads the curve at a run's generator and snapshot, and `curved` tests only `generator`.
 
     The mask was refused for not testing `snapshot` too, though reading it
-    through the relation at each flow and snapshot is the row a hand-written
-    constraint with that where loads to.
+    through the mapping at each run is the row a hand-written constraint
+    with that where loads to.
     """
-    expanded = spec_of(
-        CURVED,
-        **{
-            'relations.generator_of': {'key': ['flow', 'snapshot'], 'values': 'generator'},
-            'piecewise.coupling.method': method,
-        },
-    ).expand()
+    expanded = spec_of(CURVED, **RUNS, **{'piecewise.coupling.method': method}).expand()
     assert expanded.constraints['coupling_power'].where == where
-    assert expanded.assumptions['coupling_power_complete'].where == 'at(curved, by=generator_of[generator])'
+    assert expanded.assumptions['coupling_power_complete'].where == 'at(curved, by=run[generator])'
     assert to_spec(expanded.to_yaml()).program == expanded.program, 'the rows it writes load again'
 
 
 @pytest.mark.parametrize(
     ('model', 'read'),
     [
-        pytest.param(WALKED, {'generator_of'}, id='no-mask-asks-only-where-the-relation-reaches'),
-        pytest.param(CURVED, {'curved', 'generator_of'}, id='a-mask-read-through'),
+        pytest.param(WALKED, set(), id='no-mask-asks-only-where-the-mapping-reaches'),
+        pytest.param(CURVED, {'curved', 'flow'}, id='a-mask-read-through'),
     ],
 )
 def test_a_walked_links_breakpoints_are_asked_only_at_the_rows_it_reads_the_curve_at(model, read):
@@ -1640,8 +1636,8 @@ def test_a_walked_links_breakpoints_are_asked_only_at_the_rows_it_reads_the_curv
     assumptions = spec_of(model).expand('piecewise').program.assumptions
     walked = assumptions['coupling_power_complete']
     assert walked.holds.names_read == frozenset({'bp_power'}), 'the walked link asks for its own values alone'
-    assert walked.where is not None and walked.where.dims == ('flow',), 'asked per flow the walk reaches'
-    assert walked.where.names_read == frozenset(read), 'the where reads the mask, if any, and the relation'
+    names_read = walked.where.names_read if walked.where is not None else frozenset()
+    assert names_read == frozenset(read), 'the where reads the mask and the table of the walk, or is left out'
     assert assumptions['coupling_complete'].holds.names_read == frozenset({'bp_fuel'}), (
         'the link on dims: keeps the block condition to itself'
     )
@@ -1668,11 +1664,11 @@ def test_a_mask_on_the_links_own_variable_leaves_the_walked_row_unbuilt():
     assert expanded.variables['power'].where == 'on_a_curve'
 
 
-def test_one_walked_link_is_a_curve_because_the_relation_gives_it_its_arity():
+def test_one_walked_link_is_a_curve_because_the_mapping_gives_it_its_arity():
     """A converter whose coupled quantities are all flows of one variable is one link, and it ties them all.
 
     Two links is what a curve needs when a link is one row. A walked link is
-    one row per fine coordinate, so the relation supplies the arity that the
+    one row per fine coordinate, so the mapping supplies the arity that the
     second link otherwise would.
     """
     expanded = expand_piecewise(spec_of(WALKED, **POWER_ONLY))
@@ -1878,9 +1874,9 @@ FILLED = 'sum({delta} * (shift({v}, along=bp, offset=-1, edge=0) - {v}), over=bp
         ),
         pytest.param(
             'coupling_power',
-            '(position(bp) == 0) AND (at(status, by=generator_of[generator]))',
-            '(power) == bp_power * (at(status, by=generator_of[generator])) + '
-            + FILLED.format(delta='at(coupling_delta, by=generator_of[generator])', v='bp_power'),
+            '(position(bp) == 0) AND (at(status, by=flow[generator]))',
+            '(power) == bp_power * (at(status, by=flow[generator])) + '
+            + FILLED.format(delta='at(coupling_delta, by=flow[generator])', v='bp_power'),
             id='walked',
         ),
     ],
@@ -1891,7 +1887,7 @@ def test_an_incremental_link_is_its_first_breakpoint_plus_each_filled_segment(ro
     A status that only committable generators have leaves the others
     ungated, so each link row is written once where the status exists and
     once where it does not, and a walked link reads the fill and the status
-    through its relation.
+    through its mapping.
     """
     rows = expand_piecewise(spec_of(INCREMENTAL)).constraints
     assert 'bp' in rows[row].dims, 'one row per breakpoint'
@@ -1942,7 +1938,7 @@ def test_an_integer_gate_under_incremental_writes_the_rows_a_binary_one_does(mod
 
 #: PyPSA's committable link: one efficiency curve per output port, switched by the status of the link it belongs to.
 #: The link's status as the curve of each of its output ports reads it.
-STATUS = 'at(Link_status, by=Link_output_link[link])'
+STATUS = 'at(Link_status, by=link_output[link])'
 PORTED = {
     'dimensions': {
         'link': {'dtype': 'str'},
@@ -1950,7 +1946,7 @@ PORTED = {
         'snapshot': {'dtype': 'int'},
         'bp': {'dtype': 'int', 'ordered': True},
     },
-    'relations': {'Link_output_link': {'key': 'link_output', 'values': 'link'}},
+    'mappings': {'link_output': {'link': {'dim': 'link'}}},
     'parameters': {
         'bp_in': {'dims': ['link_output', 'bp']},
         'bp_out': {'dims': ['link_output', 'bp']},
@@ -1966,7 +1962,7 @@ PORTED = {
             'along': 'bp',
             'dims': ['link_output', 'snapshot'],
             'method': 'incremental',
-            'links': {'input': ['at(Link_p, by=Link_output_link[link])', 'bp_in'], 'output': ['Link_p_out', 'bp_out']},
+            'links': {'input': ['at(Link_p, by=link_output[link])', 'bp_in'], 'output': ['Link_p_out', 'bp_out']},
             'activity': STATUS,
         }
     },
@@ -1977,12 +1973,12 @@ FIRST = 'position(bp) == 0'
 #: A status per unit, which each generator reads through the unit it belongs to.
 UNITS = {
     'dimensions.unit': {'dtype': 'str'},
-    'relations.unit_of': {'key': 'generator', 'values': 'unit'},
+    'mappings.generator.unit': {'dim': 'unit'},
     'variables.status': {'dims': ['unit', 'snapshot'], 'domain': 'binary'},
-    'piecewise.coupling.activity': 'at(status, by=unit_of[unit])',
+    'piecewise.coupling.activity': 'at(status, by=generator[unit])',
 }
 #: The unit's status as a flow's row reads it, through its generator.
-UNIT_STATUS = 'at(at(status, by=unit_of[unit]), by=generator_of[generator])'
+UNIT_STATUS = 'at(at(status, by=generator[unit]), by=flow[generator])'
 
 
 @pytest.mark.parametrize(
@@ -1998,23 +1994,23 @@ UNIT_STATUS = 'at(at(status, by=unit_of[unit]), by=generator_of[generator])'
             'coupling_power',
             FIRST,
             f'bp_power * ({UNIT_STATUS})',
-            id='a-walked-link-reads-the-read-through-its-own-relation',
+            id='a-walked-link-reads-the-read-through-its-own-mapping',
         ),
         pytest.param(
             INCREMENTAL,
-            UNITS | {'relations.unit_of': {'key': 'generator', 'values': 'unit', 'missing': 'absent'}},
+            UNITS | {'mappings.generator.unit': {'dim': 'unit', 'missing': 'absent'}},
             'coupling_power',
             f'({FIRST}) AND ({UNIT_STATUS})',
             f'bp_power * ({UNIT_STATUS})',
-            id='a-walked-link-reads-the-read-through-its-own-relation-where-it-may-be-absent',
+            id='a-walked-link-reads-the-read-through-its-own-mapping-where-it-may-be-absent',
         ),
         pytest.param(
             INCREMENTAL,
-            UNITS | {'relations.generator_of.missing': 'absent'},
+            UNITS | {'mappings.flow.generator.missing': 'absent'},
             'coupling_power',
-            f'(generator_of) AND ({FIRST})',
+            f'(flow[generator]) AND ({FIRST})',
             f'bp_power * ({UNIT_STATUS})',
-            id='a-walked-link-with-no-row-of-its-own-is-absent-whole',
+            id='a-walked-link-with-no-label-of-its-own-is-absent-whole',
         ),
         pytest.param(
             INCREMENTAL,
@@ -2030,25 +2026,25 @@ UNIT_STATUS = 'at(at(status, by=unit_of[unit]), by=generator_of[generator])'
                 **COMMITTABLE,
                 'piecewise.curve.method': 'incremental',
                 'dimensions.hour': {'dtype': 'int'},
-                'relations.hour_of': {'key': 'hour', 'values': 'snapshot'},
+                'mappings.hour.of': {'dim': 'snapshot'},
                 'variables.heat': {'dims': ['converter', 'hour']},
                 'parameters.bp_heat': {'dims': ['converter', 'bp']},
-                'piecewise.curve.links.heat': {'expression': 'heat', 'values': 'bp_heat', 'by': 'hour_of[snapshot]'},
+                'piecewise.curve.links.heat': {'expression': 'heat', 'values': 'bp_heat', 'by': 'hour[of]'},
             },
             'curve_heat',
-            f'({FIRST}) AND (pw_status_of)',
-            f'bp_heat * (at({RUNNING}, by=hour_of[snapshot]))',
-            id='a-walked-link-reads-the-relation-where-as-written',
+            f'({FIRST}) AND (converter[status_entity])',
+            f'bp_heat * (at({RUNNING}, by=hour[of]))',
+            id='a-walked-link-reads-the-mapping-where-as-written',
         ),
     ],
 )
-def test_an_incremental_link_reads_a_gate_read_through_a_relation(raw, patch, row, where, start):
-    """A gate read through a relation replaces the bare name in each link row, and a walked link reads it once more.
+def test_an_incremental_link_reads_a_gate_read_through_a_mapping(raw, patch, row, where, start):
+    """A gate read through a mapping replaces the bare name in each link row, and a walked link reads it once more.
 
-    The walked link reads the gate through its own relation only where the gate
+    The walked link reads the gate through its own mapping only where the gate
     carries a dim the walk drops: a status over `snapshot` alone was read at
     `generator`, which it does not carry, and the expansion was refused. A
-    gate whose relation has a row for every generator also wrote an ungated
+    gate whose mapping gives every generator a label also wrote an ungated
     row, which stood for no coordinate.
     """
     spec = spec_of(raw, **patch)
@@ -2059,7 +2055,7 @@ def test_an_incremental_link_reads_a_gate_read_through_a_relation(raw, patch, ro
     assert to_spec(written_out.to_yaml()).program == written_out.program, 'the rows it writes load again'
 
 
-def test_an_incremental_curve_bounds_every_fill_by_a_gate_read_through_a_relation():
+def test_an_incremental_curve_bounds_every_fill_by_a_gate_read_through_a_mapping():
     rows = expand_piecewise(spec_of(PORTED)).constraints
     assert rows['efficiency_active_bound'].expression == f'efficiency_delta <= {STATUS}'
 
@@ -2085,7 +2081,7 @@ def test_an_incremental_curve_written_out_loads_back_to_the_same_program():
 
 
 def test_an_incremental_gate_over_dims_a_walk_keeps_is_read_as_written():
-    """The gate was read through the link's relation whatever it carried, so a status over `snapshot` alone
+    """The gate was read through the link's mapping whatever it carried, so a status over `snapshot` alone
     loaded and then failed to expand: the lookup had no `generator` to join on."""
     spec = spec_of(INCREMENTAL, **{'variables.status': {'dims': ['snapshot'], 'domain': 'binary'}})
     assert spec.expand().constraints['coupling_power'].expression.startswith('(power) == bp_power * (status) + ')

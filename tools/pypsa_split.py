@@ -54,7 +54,7 @@ if TYPE_CHECKING:
 SOURCE = Path('examples/pypsa.yaml')
 SECTIONS = (
     'dimensions',
-    'relations',
+    'mappings',
     'parameters',
     'variables',
     'expressions',
@@ -63,8 +63,9 @@ SECTIONS = (
     'constraints',
     'assumptions',
 )
-FRAME = ('dimensions', 'relations')
+FRAME = ('dimensions', 'mappings')
 IDENT = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
+COLUMNS = re.compile(r'([A-Za-z_][A-Za-z0-9_]*)\[([A-Za-z0-9_, ]+)\]')
 HEADER = '# SPDX-FileCopyrightText: mathspec Contributors\n#\n# SPDX-License-Identifier: MIT\n'
 
 #: The topic an entry goes to, by the first word of its name.
@@ -173,13 +174,16 @@ def _sliced(text: str) -> dict[Key, str]:
     """
     lines = text.splitlines()
     starts: list[tuple[int, str | None, str | None]] = []
-    section = None
+    section = subject = None
     for i, line in enumerate(lines):
         if top := re.match(r'^([a-z_]+):', line):
             section = top.group(1)
             starts.append((i, section, None))
         elif (entry := re.match(r'^  ([A-Za-z_]\w*):', line)) and section in SECTIONS:
-            starts.append((i, section, entry.group(1)))
+            subject = entry.group(1)
+            starts.append((i, section, None if section == 'mappings' else subject))
+        elif section == 'mappings' and (entry := re.match(r'^    ([A-Za-z_]\w*):', line)):
+            starts.append((i, section, f'{subject}[{entry.group(1)}]'))
     starts.append((len(lines), None, None))
     entries = {}
     for (i, section, name), (j, _, _) in itertools.pairwise(starts):
@@ -191,7 +195,12 @@ def _sliced(text: str) -> dict[Key, str]:
 def _names_in(value: object, known: Mapping[str, str]) -> set[str]:
     """Every name in *known* that *value* reads, prose left out."""
     if isinstance(value, str):
-        return {token for token in IDENT.findall(value) if token in known}
+        read = (
+            f'{subject}[{column.strip()}]'
+            for subject, columns in COLUMNS.findall(value)
+            for column in columns.split(',')
+        )
+        return {token for token in (*IDENT.findall(value), *read) if token in known}
     if isinstance(value, dict):
         return set().union(*(_names_in(v, known) for k, v in value.items() if k != 'description'))
     if isinstance(value, list):
@@ -216,9 +225,18 @@ class Model:
         text = path.read_text()
         self.data: dict[str, Any] = yaml.safe_load(text)
         self.entries = _sliced(text)
-        self.kind = {
-            n: s for s in SECTIONS if s not in ('piecewise', 'constraints', 'assumptions') for n in self.data.get(s, {})
+        #: subject[mapping] -> the mapping, with its subject for the names it reads.
+        self.mappings = {
+            f'{subject}[{name}]': {'subject': subject, **entry}
+            for subject, mappings in self.data.get('mappings', {}).items()
+            for name, entry in mappings.items()
         }
+        self.kind = {
+            n: s
+            for s in SECTIONS
+            if s not in ('piecewise', 'constraints', 'assumptions', 'mappings')
+            for n in self.data.get(s, {})
+        } | dict.fromkeys(self.mappings, 'mappings')
         #: hub -> the topic of each term -> the term, in the order the topics sort in.
         self.shares: dict[str, dict[str, str]] = {}
         for hub in HUBS:
@@ -250,6 +268,10 @@ class Model:
 
     def names_in(self, value: object) -> set[str]:
         return _names_in(value, self.kind)
+
+    def frame_entry(self, key: Key) -> object:
+        """A dimension or a mapping as the file declares it, for the names it reads."""
+        return self.mappings[key[1]] if key[0] == 'mappings' else self.data[key[0]][key[1]]
 
     def key(self, name: str) -> Key:
         return self.kind[name], name
@@ -306,7 +328,8 @@ def fragments(model: Model) -> dict[str, str]:
         }
         frame_reads = read | set().union(*(model.names_in(dims) for dims in stated.values()))
         frame = {model.key(n) for n in frame_reads if model.key(n)[0] in FRAME}
-        frame |= {model.key(n) for key in list(frame) for n in model.names_in(model.data[key[0]][key[1]])}
+        while more := {model.key(n) for key in frame for n in model.names_in(model.frame_entry(key))} - frame:
+            frame |= more
         written[name] = _fragment(model, mine | frame, given, stated, adds, homes_here)
     return written
 
@@ -356,6 +379,17 @@ def _fragment(
             for key in model.keys
             if key[0] == section and key in included
         ]
+        if section == 'mappings':
+            subjects = dict.fromkeys(
+                key[1].partition('[')[0] for key in model.keys if key[0] == section and key in included
+            )
+            entries = [
+                f'  {subject}:\n'
+                + '\n'.join(
+                    model.entries[key] for key in model.keys if key in included and key[1].startswith(f'{subject}[')
+                )
+                for subject in subjects
+            ]
         if entries:
             parts.append(f'{section}:\n' + '\n'.join(entries) + '\n')
     objective = model.data['objective']
