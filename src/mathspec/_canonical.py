@@ -109,9 +109,9 @@ def _sum(terms: list[tuple[Sign, ParsedNode]]) -> ParsedNode:
     return built
 
 
-def _default(key: str, value: ParsedNode) -> bool:
-    """Whether ``key=value`` is a keyword argument that says what leaving it out says: ``missing='absent'``."""
-    return key == 'missing' and value == KeywordNode(MISSING_ABSENT)
+def _default(call: str, key: str, value: ParsedNode) -> bool:
+    """Whether ``key=value`` says what leaving it out says: ``missing='absent'`` of ``at``, and of no macro."""
+    return call == 'at' and key == 'missing' and value == KeywordNode(MISSING_ABSENT)
 
 
 def normalised(node: ParsedNode) -> ParsedNode:
@@ -135,7 +135,11 @@ def normalised(node: ParsedNode) -> ParsedNode:
         return FunctionCallNode(
             node.name,
             tuple(normalised(arg) for arg in node.args),
-            {key: normalised(value) for key, value in sorted(node.kwargs.items()) if not _default(key, value)},
+            {
+                key: normalised(value)
+                for key, value in sorted(node.kwargs.items())
+                if not _default(node.name, key, value)
+            },
         )
     if isinstance(node, NameListNode):
         return NameListNode(tuple(sorted(node.names)))
