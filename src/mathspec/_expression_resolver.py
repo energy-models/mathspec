@@ -92,13 +92,16 @@ class ExpressionResolver:
     appended to ``errors``; every sibling is still read, so an entry
     with two faults reports both. ``formals`` are a macro template's formals:
     a formal has no kind until a call site binds it, so a node one stands
-    under is ``None`` with nothing appended.
+    under is ``None`` with nothing appended. ``frame`` is the dims of the
+    entry, or ``None`` where it has none; it decides which rewrite a refusal
+    where two operands meet gives.
     """
 
     ns: Namespace
     context: str
     errors: list[str]
     formals: frozenset[str] = frozenset()
+    frame: frozenset[str] | None = None
 
     def _formal(self, value: ParsedNode) -> bool:
         """Whether *value* is a formal, left for the call site to bind."""
@@ -209,7 +212,7 @@ class ExpressionResolver:
         *text* is the expression where the two meet, as the file writes it.
         """
         try:
-            check_meeting(left, right, self.ns.spec, self.context, text)
+            check_meeting(left, right, self.ns.spec, self.context, text, self.frame)
         except DimensionError as e:
             self.errors.append(self.ns.refused_dims(e))
             return True

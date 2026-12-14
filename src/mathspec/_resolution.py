@@ -433,9 +433,11 @@ def resolve_expression_text(
 
 
 def resolve_constraint_text(
-    text: str, ns: Namespace, context: str, errors: list[str]
+    text: str, ns: Namespace, context: str, errors: list[str], frame: Iterable[str]
 ) -> tuple[Expression, ConstraintSense, Expression] | None:
     """Parse, expand, resolve and degree-check one constraint string: exactly one comparison, a variable on a side (#1171).
+
+    *frame* is the dims of the constraint.
 
     Returns:
         The two sides and the sense between them, or ``None`` once anything
@@ -459,7 +461,7 @@ def resolve_constraint_text(
         errors.append(f'{context}: {_not_a_sense(ast.op)}\nGot: {text!r}')
         return None
     found = len(errors)
-    resolver = ExpressionResolver(ns, context, errors)
+    resolver = ExpressionResolver(ns, context, errors, frame=frozenset(frame))
     left, right = resolver.build(ast.left), resolver.build(ast.right)
     if len(errors) > found or left is None or right is None or resolver.met(left, right, str(ast)):
         return None

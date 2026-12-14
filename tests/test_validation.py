@@ -4432,7 +4432,8 @@ _PLACED: dict[str, Any] = {
         ),
         pytest.param(
             'p + at(limit, by=placement[zone])',
-            "p is over 'generator' and 'period', and at(limit, by=placement[zone]) is over 'placement'",
+            "p is over 'generator' and 'period', the members of 'placement', and at(limit, by=placement[zone]) is "
+            "over 'placement'",
             'at(at(limit, by=placement[zone]), by=placement[generator, period])',
             id='a-lookup-that-lands-on-the-dimension-beside-the-members',
         ),

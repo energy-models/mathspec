@@ -177,7 +177,7 @@ def lower(spec: Spec) -> Program:
     for cname, cdef in spec.constraints.items():
         context = f"Constraint '{cname}'"
         where = resolve_condition_text(cdef.where, ns, context, errors, frame=cdef.dims)
-        if (sides := resolve_constraint_text(cdef.expression, ns, context, errors)) is not None:
+        if (sides := resolve_constraint_text(cdef.expression, ns, context, errors, cdef.dims)) is not None:
             lhs, sense, rhs = sides
             constraints[cname] = Constraint(cdef.dims, lhs, sense, rhs, mask_of(where), description=cdef.description)
 

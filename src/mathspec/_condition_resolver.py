@@ -138,7 +138,7 @@ class ConditionResolver:
 
     @property
     def _expressions(self) -> ExpressionResolver:
-        return ExpressionResolver(self.ns, self.context, self.errors)
+        return ExpressionResolver(self.ns, self.context, self.errors, frame=self.frame)
 
     def _table(self, name: str) -> DimensionTable:
         """The view of dimension table *name* that the frame reads.

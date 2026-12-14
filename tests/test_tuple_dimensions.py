@@ -468,7 +468,7 @@ def _curve(along: str) -> dict[str, Any]:
         ),
         pytest.param(
             {'variables.w': {'dims': ['unit', 'port']}, **_constraint('w <= flow', ['unit', 'port'])},
-            'spread the other onto the members: at(flow, by=connection[port, unit]).',
+            'The entry is over the members, so write at(flow, by=connection[port, unit]).',
             {
                 'variables.w': {'dims': ['unit', 'port']},
                 **_constraint('w <= at(flow, by=connection[port, unit])', ['unit', 'port']),
@@ -784,10 +784,8 @@ def test_a_spread_loads_in_an_entry_that_is_no_constraint(patch, read, dims):
             _constraint('w <= flow', ['unit', 'port', 'snapshot']),
             DimensionError,
             (
-                "w is over 'port' and 'unit', and flow is over 'connection'",
-                "In an entry over 'connection', read the first at each tuple: at(w, by=connection[port, unit])",
-                "In an entry over 'port' and 'unit', spread the other onto the members: "
-                'at(flow, by=connection[port, unit])',
+                "w is over 'port' and 'unit', the members of 'connection', and flow is over 'connection'",
+                'The entry is over the members, so write at(flow, by=connection[port, unit])',
             ),
             id='an-operand-over-every-member-meets-the-dimension',
         ),
@@ -1177,9 +1175,8 @@ def test_a_member_read_inside_a_spread_prints_as_the_index_of_the_member(fmt):
         pytest.param(
             _constraint('flow <= capacity', ['connection', 'snapshot']),
             (
-                "capacity is over 'unit', and flow is over 'connection', which lists it as a member",
-                "In an entry over 'connection', read the first at each tuple: at(capacity, by=connection[unit])",
-                "In an entry over 'unit', sum the other to the member: sum(flow, over=connection, by=connection[unit])",
+                "capacity is over 'unit', a member of 'connection', and flow is over 'connection'",
+                "The entry is over 'connection', so write at(capacity, by=connection[unit])",
             ),
             id='a-member-operand-meets-the-tuple',
         ),
@@ -1191,7 +1188,7 @@ def test_a_member_read_inside_a_spread_prints_as_the_index_of_the_member(fmt):
         pytest.param(
             {'objective': {'sense': 'minimize', 'expression': 'sum(flow * capacity)'}},
             (
-                "The objective: capacity is over 'unit', and flow is over 'connection'",
+                "The objective: capacity is over 'unit', a member of 'connection', and flow is over 'connection'",
                 'at(capacity, by=connection[unit])',
             ),
             id='a-member-operand-meets-the-tuple-in-a-product',
@@ -1204,7 +1201,7 @@ def test_a_member_read_inside_a_spread_prints_as_the_index_of_the_member(fmt):
         pytest.param(
             {'assumptions.a': 'at(rating, by=connection[unit, port]) > capacity'},
             (
-                "Assumption 'a': capacity is over 'unit', and at(rating, by=connection[port, unit]) is over 'connection'",
+                "Assumption 'a': capacity is over 'unit', a member of 'connection', and at(rating, by=connection[port, unit]) is over 'connection'",
             ),
             id='a-member-operand-meets-the-tuple-in-an-assumption',
         ),
@@ -1221,14 +1218,14 @@ def test_a_member_read_inside_a_spread_prints_as_the_index_of_the_member(fmt):
                 },
             },
             (
-                "piecewise 'curve' where: capacity is over 'unit', and at(rating, by=connection[port, unit]) is over 'connection'",
+                "piecewise 'curve' where: capacity is over 'unit', a member of 'connection', and at(rating, by=connection[port, unit]) is over 'connection'",
             ),
             id='a-member-operand-meets-the-tuple-in-a-piecewise-where-its-assumptions-repeat',
         ),
         pytest.param(
             {'variables.flow.where': 'at(rating, by=connection[unit, port]) > capacity'},
             (
-                "Variable 'flow': capacity is over 'unit', and at(rating, by=connection[port, unit]) is over 'connection'",
+                "Variable 'flow': capacity is over 'unit', a member of 'connection', and at(rating, by=connection[port, unit]) is over 'connection'",
             ),
             id='a-member-operand-meets-the-tuple-in-a-condition',
         ),
@@ -1666,9 +1663,9 @@ def test_a_listed_pair_prints_as_membership_of_the_dimension(fmt):
         pytest.param(
             {'constraints.probe': {'dims': _PAIRS, 'expression': 'flow <= at(cap, by=connection[bus])'}},
             (
-                "flow is over 'port' and 'unit', and at(cap, by=connection[bus]) is over 'connection'",
-                "In an entry over 'port' and 'unit', spread the other onto the members: "
-                'at(at(cap, by=connection[bus]), by=connection[port, unit]).',
+                "flow is over 'port' and 'unit', the members of 'connection', and at(cap, by=connection[bus]) is "
+                "over 'connection'",
+                'The entry is over the members, so write at(at(cap, by=connection[bus]), by=connection[port, unit]).',
             ),
             id='at-lands-on-the-dimension',
         ),
@@ -1712,6 +1709,70 @@ def test_what_the_flat_view_does_not_take_is_refused_with_the_rewrite(patch, fra
         to_spec(varied(FLAT, **patch))
     for fragment in fragments:
         assert fragment in str(caught.value)
+
+
+_MEETS = "flow is over 'port' and 'unit', the members of 'connection', and"
+_MEETS_UNIT = "capacity is over 'unit', a member of 'connection', and flow is over 'connection'."
+
+
+@pytest.mark.parametrize(
+    ('model', 'patch', 'message'),
+    [
+        pytest.param(
+            FLAT,
+            _constraint('flow <= at(cap, by=connection[bus])', _PAIRS),
+            f"Constraint 'probe': {_MEETS} at(cap, by=connection[bus]) is over 'connection'. The entry is over the "
+            'members, so write at(at(cap, by=connection[bus]), by=connection[port, unit]).',
+            id='an-entry-over-the-members',
+        ),
+        pytest.param(
+            varied(FLAT, **{'variables.sent': {'dims': ['connection', 'snapshot']}}),
+            _constraint('sent <= flow', ['connection', 'snapshot']),
+            f"Constraint 'probe': {_MEETS} sent is over 'connection'. The entry is over 'connection', so write "
+            'at(flow, by=connection[port, unit]).',
+            id='an-entry-over-the-dimension',
+        ),
+        pytest.param(
+            varied(FLAT, **{'parameters.rating': {'dims': ['unit', 'port']}}),
+            {
+                'constraints.probe': {
+                    'dims': _PAIRS,
+                    'expression': 'flow >= 0',
+                    'where': 'rating <= at(cap, by=connection[bus])',
+                }
+            },
+            "Constraint 'probe': rating is over 'port' and 'unit', the members of 'connection', and "
+            "at(cap, by=connection[bus]) is over 'connection'. The entry is over the members, so write "
+            'at(at(cap, by=connection[bus]), by=connection[port, unit]).',
+            id='a-where-over-the-members',
+        ),
+        pytest.param(
+            MODEL,
+            _constraint('flow <= capacity', ['unit', 'snapshot']),
+            f"Constraint 'probe': {_MEETS_UNIT} The entry is over the member, so write "
+            'sum(flow, over=connection, by=connection[unit]).',
+            id='an-entry-over-one-member',
+        ),
+        pytest.param(
+            MODEL,
+            {'objective': {'sense': 'minimize', 'expression': 'sum(flow * capacity)'}},
+            f"The objective: {_MEETS_UNIT} If the entry is over 'unit', write "
+            "sum(flow, over=connection, by=connection[unit]). If it is over 'connection', write "
+            'at(capacity, by=connection[unit]).',
+            id='the-objective-has-no-entry-dims',
+        ),
+    ],
+)
+def test_where_two_operands_meet_the_refusal_gives_the_rewrite_for_the_entry(model, patch, message):
+    """The refusal gives the one rewrite that fits the dims of the entry, and both only where the entry has none.
+
+    Was: every refusal gave both rewrites, one for an entry over the dimension
+    and one for an entry over the members, so the reader had to work out
+    which applied.
+    """
+    with pytest.raises(DimensionError) as caught:
+        to_spec(varied(model, **patch))
+    assert str(caught.value) == message
 
 
 # --- at through a mapping, on an operand over a member the call does not name ---
