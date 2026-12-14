@@ -469,10 +469,12 @@ class ConditionResolver:
                 f'a count is never negative. Delete the comparison, or write the bound it means.'
             )
             return None
-        if any(n not in mask.dims for n in over):
+        if unread := [n for n in over if n not in mask.dims]:
+            read = tuple(n for n in over if n in mask.dims)
+            rewrite = f'Write over={shown(read)}.' if read else f'Count along one of {listed(mask.dims)}.'
             self.errors.append(
-                f"{context}: count(<condition>, over='{shown(over)}') counts along a dimension the condition does "
-                f'not read. Count along one of {listed(list(mask.dims))}.'
+                f'{context}: count(<condition>, over={shown(over)}) counts along {listed(unread)}, which the '
+                f'condition does not read. {rewrite}'
             )
             return None
         dims = tuple(d for d in mask.dims if d not in over)

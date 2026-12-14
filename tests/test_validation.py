@@ -1281,7 +1281,10 @@ class TestAConditionIsAnOperand:
             ),
             pytest.param(
                 'count(flag, over=h) >= 2',
-                ('counts along a dimension the condition does not read', "Count along one of 'g'"),
+                (
+                    "count(<condition>, over=h) counts along 'h', which the condition does not read",
+                    "Count along one of 'g'",
+                ),
                 id='a-count-over-a-dim-the-condition-lacks',
             ),
             pytest.param(
@@ -1296,7 +1299,10 @@ class TestAConditionIsAnOperand:
             ),
             pytest.param(
                 'count(flag, over=[g, h]) >= 1',
-                ("count(<condition>, over='[g, h]') counts along a dimension the condition does not read",),
+                (
+                    "count(<condition>, over=[g, h]) counts along 'h', which the condition does not read",
+                    'Write over=g.',
+                ),
                 id='a-count-over-a-list-with-a-dim-the-condition-lacks',
             ),
             pytest.param(
