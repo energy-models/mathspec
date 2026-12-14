@@ -603,7 +603,9 @@ class TestTheEdgeRulesAreDecidedAtLoad:
             {'generator', 'snapshot'},
             id='a-mapping-of-a-dimension-with-members-through-both-keys',
         ),
-        pytest.param('gen_zone', {'generator', 'snapshot'}, id='a-dimension-with-members-the-same'),
+        pytest.param(
+            'gen_zone[generator, snapshot]', {'generator', 'snapshot'}, id='a-dimension-with-members-the-same'
+        ),
         pytest.param('snapshot[rep] == 3', {'snapshot'}, id='a-map-into-its-own-dimension-through-its-key'),
         pytest.param(
             'position(snapshot, within=snapshot[rep]) == 0', {'snapshot'}, id='a-position-within-a-representative'
@@ -659,7 +661,7 @@ def test_the_frame_check_and_the_reading_walk_the_same_leaves(namespace):
         pytest.param('cost', {'cost'}, id='a-parameter-bare-names-the-parameter'),
         pytest.param('p', {'p'}, id='a-variable-bare-names-the-variable'),
         pytest.param('snapshot[bus] == "b1"', {'snapshot'}, id='a-mapping-comparison-names-the-mapping'),
-        pytest.param('gen_zone', {'gen_zone'}, id='a-mapping-bare-names-the-mapping'),
+        pytest.param('gen_zone[generator, snapshot]', {'gen_zone'}, id='a-dimension-named-by-its-members-names-it'),
         pytest.param('snapshot == 0', set(), id='a-dimension-names-nothing-it-is-a-coordinate'),
         pytest.param('position(snapshot) == 0', set(), id='a-position-names-nothing'),
         pytest.param('p_max > 0 AND snapshot == 0', {'p_max'}, id='a-conjunction-drops-the-dimension-side'),
@@ -956,7 +958,7 @@ def test_every_dims_of_the_program_is_sorted_by_name(path):
 @pytest.mark.parametrize(
     'condition',
     [
-        pytest.param('zone_of', id='the-bare-dimension'),
+        pytest.param('zone_of[generator, snapshot]', id='the-members-of-the-dimension'),
         pytest.param("zone_of[zone] == 'north'", id='a-mapping-against-a-label'),
         pytest.param('zone_of[zone] == home_of[zone]', id='a-mapping-against-another'),
     ],

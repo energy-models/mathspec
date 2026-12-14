@@ -41,7 +41,7 @@ variables:
   act:
     description: activity of a vintage of a process in a timeslice (VAR_ACT)
     dims: [region, vintage, period, process, timeslice]
-    where: rtp_vintyr AND prc_ts
+    where: rtp_vintyr[period, process, region, vintage] AND prc_ts[process, region, timeslice]
     bounds: { lower: 0 }
 
 constraints:

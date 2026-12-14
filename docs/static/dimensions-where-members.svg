@@ -36,7 +36,8 @@ SPDX-License-Identifier: CC-BY-4.0
     <path d="M186,176 L312,176"/>
   </g>
   <g fill="currentColor" font-size="12">
-    <text x="198" y="164">where: connection</text>
+    <text x="194" y="149">where:</text>
+    <text x="194" y="164">connection[port, unit]</text>
     <text x="198" y="194" fill-opacity="0.7">keeps the tuples</text>
     <text x="198" y="209" fill-opacity="0.7">the dimension lists</text>
   </g>

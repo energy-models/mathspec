@@ -243,7 +243,7 @@ def _opaque_tuples(spec: Spec) -> Iterator[str]:
             join = (
                 f'and spread each operand onto them: {spreads(group, spec)}'
                 if kind in ('Constraint', 'Named expression')
-                else f'with where: {keyed(group)}'
+                else f'with where: {keyed(group, spec)}'
             )
             rewrite = f'Write the entry over the members, dims: [{", ".join(flat)}], {join}'
             yield shared_refusal(

@@ -48,7 +48,7 @@ parameters:
   zone_cap: { dims: [zone] }
   corridor_cap: { dims: [corridor] } # over a dimension whose two members hold the same labels
   tech_cap: { dims: [bus, technology], missing: absent }
-  link_eff: { dims: [generator, bus], where: wiring, missing: 1 }
+  link_eff: { dims: [generator, bus], where: "wiring[bus, generator]", missing: 1 }
   susceptance: { dims: [from_bus, bus], missing: 0 } # over one set twice, through its alias
   min_up: { dims: [generator], dtype: int }
   eta: { dims: [generator] } # a Greek name that is *given*, so the rule wins and it prints as the word
@@ -81,7 +81,7 @@ variables:
     bounds: { lower: 0, upper: "at(p_max, by=site[generator])" }
   routed: # narrowed by a dimension with members, so it ranges over the pairs the dimension lists
     dims: [snapshot, generator, bus]
-    where: wiring
+    where: wiring[bus, generator]
     bounds: { lower: 0 }
   on: # a binary domain, which is a set rather than a pair of bounds
     dims: [snapshot, generator]
@@ -292,7 +292,7 @@ constraints:
     expression: sum(p, over=generator, by=wiring[bus]) <= load
   connected: # a dimension with members as a where: the row of the frame has to be a member of the mapping
     dims: [snapshot, generator, bus]
-    where: "wiring"
+    where: "wiring[bus, generator]"
     expression: p <= load
   routed_total: # a sum of that variable ranges over the same pairs, not over the product of the members
     dims: [snapshot]
@@ -315,7 +315,7 @@ constraints:
     expression: p <= at(spill * zone_cap, by=zoning[zone])
   zonal_spread: # an operand over no member lands on the dimension, and a second at spreads it onto the members
     dims: [snapshot, generator]
-    where: zoning
+    where: zoning[generator, snapshot]
     expression: p <= at(at(zone_cap, by=zoning[zone]), by=zoning[generator, snapshot])
   arithmetic: # division, both unary signs, a sign beside a sign, floats with and without an exponent, bracketing
     dims: [snapshot]

@@ -54,6 +54,11 @@ def listed(items: Iterable[str], *, quoted: bool = True) -> str:
     return f'{", ".join(words[:-1])} and {words[-1]}'
 
 
+def tuples_of(dimension: str, members: Iterable[str]) -> str:
+    """``connection[port, unit]``: the condition true at the tuples *dimension* lists, which names every member."""
+    return f'{dimension}[{", ".join(sorted(members))}]'
+
+
 def unordered(
     context: str, construct: str, dimension: str, alias: str | None = None, members: Iterable[str] = ()
 ) -> str:
@@ -67,8 +72,8 @@ def unordered(
     if over := sorted(members):
         return (
             f"{context}: {construct} reads the order of '{dimension}', which lists its members, and mathspec "
-            f'orders no dimension with members. Declare the entry over {over}, with `where: {dimension}`, and step '
-            f'along a member that is declared ordered.'
+            f'orders no dimension with members. Declare the entry over {over}, with '
+            f'`where: "{tuples_of(dimension, over)}"`, and step along a member that is declared ordered.'
         )
     owner = alias or dimension
     named = f"'{dimension}', an alias of '{alias}'" if alias else f"'{dimension}'"

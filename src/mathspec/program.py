@@ -1575,9 +1575,9 @@ class TableDefined:
     """True where the table has a row at the frame's coordinates, and with ``column`` set, a label in that mapping.
 
     ``dims`` is what the frame supplies: the dimensions of the key of the view
-    read ([`Program.table`][]). A bare name of a dimension with members, such
-    as ``connection`` in an entry over its members, sets no ``column`` and is
-    true at the tuples the dimension lists. ``subject[mapping]`` alone sets
+    read ([`Program.table`][]). A dimension with members named with every
+    member, such as ``connection[port, unit]`` in an entry over its members,
+    sets no ``column`` and is true at the tuples the dimension lists. ``subject[mapping]`` alone sets
     ``column``, as ``outage[line]`` does.
     """
 

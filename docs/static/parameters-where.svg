@@ -60,7 +60,7 @@ SPDX-License-Identifier: CC-BY-4.0
     <path d="M290,131 H488"/>
   </g>
   <g fill="currentColor" font-size="12">
-    <text x="306" y="104">where: connection</text>
+    <text x="306" y="104">where: connection[bus, entity]</text>
     <text x="306" y="119" fill-opacity="0.7">drops a data row where it is false</text>
     <text x="306" y="153">missing: 1</text>
     <text x="306" y="168" fill-opacity="0.7">fills a pair the data lacks</text>
