@@ -535,15 +535,14 @@ class Table:
     its non-key columns are the dimension it aliases or its members, each named
     after its dimension, and its mappings.
 
-    The data has one table per dimension with members or mappings, named after
-    the dimension. The table of a dimension without members has the column
-    of its labels and one column per mapping, with one row per label. The
-    table of a dimension with members has one column per member and one per
-    mapping, with one row per tuple, and no column of its own name: a tuple is
-    the label. A tool refuses a null in any column but a mapping in
-    [`partial`][], and a value that is no label of its column's dimension,
-    which keeps a mistyped label from silently dropping its terms in the join
-    that places them.
+    The data has one source per dimension, named after it, with its labels, or
+    one column per member and one row per tuple. Each mapping has its own
+    source, named ``subject[mapping]``: the key of the subject and a column
+    named after the mapping, with one row per label at most. A label with no
+    row has no label, which a mapping in [`partial`][] allows. A tool refuses
+    a null, and a value that is no label of its column's dimension, which
+    keeps a mistyped label from silently dropping its terms in the join that
+    places them.
     """
 
     columns: tuple[tuple[str, str], ...]

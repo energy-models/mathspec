@@ -50,7 +50,7 @@ $`\mathit{dispatch}_{g,t}`$, and the legend lists `generator` first.
 | `description` | free text, which the typeset legend lists                                   | `null`   |
 
 The file does not list the labels themselves. They arrive with the data, in
-the order that the data table lists them. With data attached, a piece of
+the order that the data lists them. With data attached, a piece of
 software that reads a spec ([a tool](../glossary.md#tool)) matches every entry
 indexed over the dimension to the labels.
 
@@ -715,11 +715,11 @@ $`\subseteq`$. mathspec refuses `missing:` on a dimension without `over:`.
 
 ### The data contract
 
-With data attached, the labels of `connection` are the rows of its
-[data table](mappings.md#the-data-contract), which has one column per member,
-named after the member, and one column per mapping. The table has no column of
-its own name, because the tuple of its members is the label. A tool requires
-three things of the tuples:
+With data attached, the labels of `connection` are the rows of the source
+named after it, which has one column per member, named after the member, and
+no column of its own name, because the tuple of its members is the label. Each
+mapping of `connection` has [its own source](mappings.md#the-data-contract).
+A tool requires three things of the tuples:
 
 - Each tuple appears once.
 - Every member is a label of its dimension.

@@ -73,11 +73,12 @@ coordinate of `(snapshot, bus)`.
 
 A [mapping](../reference/language/mappings.md) is a column of the
 [table of its dimension](../reference/language/mappings.md#the-table-of-a-dimension),
-whose primary key is that dimension. `generator: { bus: { dim: bus } }` gives
-the table of `generator` the columns `generator` and `bus`, with one row per
-generator. Under the default `missing: refused`, every generator needs a bus.
-Under [`missing: absent`](../reference/language/mappings.md#missing), the
-`bus` of a generator may be null.
+whose primary key is that dimension. With data attached,
+`generator: { bus: { dim: bus } }` is a table `generator[bus]` with the columns
+`generator` and `bus`, and one row per generator at most. Under the default
+`missing: refused`, every generator needs a row. Under
+[`missing: absent`](../reference/language/mappings.md#missing), a generator
+with no row has no bus.
 
 A dimension with [members](../reference/language/dimensions.md#over) is a
 table of the tuples that exist, with one column per member. Its primary key is

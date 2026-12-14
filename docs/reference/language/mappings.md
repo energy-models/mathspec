@@ -117,28 +117,28 @@ table keyed by `port` and `unit`
 
 ### The data contract
 
-With data attached, the table has one data table, named after the dimension.
-The data table of a dimension without members has the column of its labels
-and one column per mapping. The data table of a dimension with members has one
-column per member and one per mapping, and no column of its own name, because
-the tuple of its members is the label. An alias has no data table, because
-each of its labels maps to the same label of its dimension.
+With data attached, a piece of software that reads a spec
+([a tool](../glossary.md#tool)) assembles the table of a dimension from
+sources of data. The source named after the dimension contains only its labels
+([or its tuples](dimensions.md#the-data-contract)), and an alias has no source.
+Each mapping has its own source, named `subject[mapping]` as an expression
+reads it. Its columns are the key of the subject, which is the column of the
+dimension or one column per member, and one column named after the mapping.
+So `line[bus1]` has the columns `line` and `bus1`, and `connection[bus]` has
+the columns `port`, `unit` and `bus`. A tool requires four things of the
+source of a mapping:
 
-So the data for the mappings of `line` above is a table `line` with the
-columns `line`, `bus0` and `bus1`. A piece of software that reads a spec
-([a tool](../glossary.md#tool)) requires four things of the data table:
-
-- The table has one row per label of the dimension, so a generator with two
+- Each label of the subject has one row at most, so a generator with two
   rows, on two buses, is refused.
-- Every value in a column is a label of the dimension of the column, and a
-  value that matches no label is refused.
-- A null is refused, except in the column of a mapping that declares
-  [`missing: absent`](#missing).
+- Every key is a label of the subject, and every value is a label of the
+  dimension of the mapping. A value that matches no label is refused.
+- A null is refused.
 - The order of the rows has no meaning, because the order comes from the
   [dimension](dimensions.md#ordered).
 
-A dimension with members adds its own rules for the tuples
-([the data contract of a dimension with members](dimensions.md#the-data-contract)).
+A label of the subject with no row has no label, and [`missing:`](#missing)
+sets what that means, so a gap is a row left out, as for a
+[parameter](absence.md#missing-on-a-parameter).
 
 A mapping has no `where:`, so its labels come from the data alone. A tool
 therefore knows them before it evaluates any condition, such as the

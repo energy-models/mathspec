@@ -283,7 +283,7 @@ class MappingSpec(_StrictSpec):
     ``sum(by=)`` totals along it, ``at(by=)`` reads through it, ``within=``
     works in each group of labels it sends to one label, and a condition
     compares it or tests that a label has one. The labels are data, and
-    arrive in the table of the subject, one column per mapping.
+    arrive in a source of their own, named ``subject[mapping]``.
     """
 
     _label: ClassVar[str] = 'a mapping entry'
