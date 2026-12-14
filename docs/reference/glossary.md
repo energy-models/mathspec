@@ -153,6 +153,13 @@ A group is the set of labels of a dimension that a column of its
 `shift`, `sum_back` or `position()` work separately in each group, such as
 each season of a year ([partitions](language/mappings.md#partitions)).
 
+## Join
+
+A join is an entry whose rows come from the tuples of two dimensions, such as
+`connection` and `assignment`, which share the member `unit`. The language has
+no join operator. Every kind of join, from inner and left to anti and self, is
+written with `at`, `sum` and `where:` ([joins](language/dimensions.md#joins)).
+
 ## Label
 
 A label is one element of a dimension, such as `wind` in `generator`. The
