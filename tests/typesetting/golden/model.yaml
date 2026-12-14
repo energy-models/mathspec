@@ -277,10 +277,10 @@ constraints:
   lookup: # at(), which re-indexes through a mapping instead of an offset
     dims: [snapshot, bus]
     expression: spill <= at(zone_cap, by=bus[zone])
-  grouped_once: # one table read to two mappings: the domain carries a condition per column
+  grouped_once: # one dimension table read to two mappings: the domain carries a condition per column
     dims: [snapshot, bus, technology]
     expression: sum(p, over=generator, by=generator[bus, technology]) <= tech_cap
-  looked_up_once: # the same table joined the other way, reading one slot through two columns
+  looked_up_once: # the same dimension table joined the other way, reading one slot through two columns
     dims: [generator]
     expression: units <= at(tech_cap, by=generator[bus, technology])
   within_bus: # a partition grouped by one of two mappings, and a position within both
@@ -303,13 +303,13 @@ constraints:
   zonal: # a grouping through a two-key map, summing one key away: the condition reads the other, and the row keeps it
     dims: [snapshot, zone]
     expression: sum(p, over=generator, by=zoning[zone]) <= zone_cap
-  zonal_history: # the same table summing its other key away
+  zonal_history: # the same dimension table summing its other key away
     dims: [generator, zone]
     expression: sum(p, over=snapshot, by=zoning[zone]) <= zone_cap
-  zonal_membership: # the same table read between its two key columns: no mapping is read, so the domain asks only that the row is there
+  zonal_membership: # the same dimension table read between its two key columns: no mapping is read, so the domain asks only that the row is there
     dims: [snapshot]
     expression: sum(units, over=generator, by=zoning[snapshot]) <= budget
-  zonal_lookup: # the same table joined the other way, reading the slot the row's own snapshot puts the generator in
+  zonal_lookup: # the same dimension table joined the other way, reading the slot the row's own snapshot puts the generator in
     dims: [snapshot, generator]
     where: "zoning[zone] == 'north' AND position(generator, within=zoning[zone]) == 0"
     expression: p <= at(spill * zone_cap, by=zoning[zone])

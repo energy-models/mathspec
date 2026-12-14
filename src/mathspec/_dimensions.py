@@ -24,6 +24,9 @@ from mathspec.program import (
     CountComparison,
     DimensionComparison,
     DimensionPosition,
+    DimensionTableComparison,
+    DimensionTableDefined,
+    DimensionTablePairComparison,
     Expression,
     ExpressionComparison,
     ExpressionReference,
@@ -36,9 +39,6 @@ from mathspec.program import (
     ParameterReference,
     Partition,
     Sum,
-    TableComparison,
-    TableDefined,
-    TablePairComparison,
     Translate,
     TranslatedCondition,
     VariableDefined,
@@ -383,7 +383,7 @@ def _bound_outside(
     """The refusal of a bound over dims the variable lacks, with the rewrite for where each dim comes from.
 
     A looked-up bound gains a dim from the parameter it reads, from the key
-    of the table it reads through, or from both. Each source has its own
+    of the dimension table it reads through, or from both. Each source has its own
     rewrite, and the bound loads only once every rewrite it needs is made.
     """
     if isinstance(bound, ParameterReference):
@@ -663,8 +663,8 @@ def _check_condition_dims(mask: Mask | None, frame: frozenset[str], context: str
                 leaf = f"where-variable '{atom.name}'"
             case DimensionComparison() | DimensionPosition():
                 leaf = f"where-dimension '{atom.name}'"
-            case TableComparison() | TablePairComparison() | TableDefined():
-                leaf = f"the table of '{atom.name}'"
+            case DimensionTableComparison() | DimensionTablePairComparison() | DimensionTableDefined():
+                leaf = f"the dimension table of '{atom.name}'"
             case ExpressionComparison():
                 leaf = 'a comparison of expressions'
             case CountComparison():

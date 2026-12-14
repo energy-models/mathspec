@@ -487,7 +487,7 @@ constraints:
 
 #### Sum through two mappings
 
-one table read to two mappings: the domain carries a condition per column
+one dimension table read to two mappings: the domain carries a condition per column
 
 ```yaml
 constraints:
@@ -502,7 +502,7 @@ constraints:
 
 #### `at` through two mappings
 
-the same table joined the other way, reading one slot through two columns
+the same dimension table joined the other way, reading one slot through two columns
 
 ```yaml
 constraints:
@@ -639,7 +639,7 @@ constraints:
 
 #### Sum over the other member
 
-the same table summing its other key away
+the same dimension table summing its other key away
 
 ```yaml
 constraints:
@@ -654,7 +654,7 @@ constraints:
 
 #### Sum between the two members
 
-the same table read between its two key columns: no mapping is read, so the domain asks only that the row is there
+the same dimension table read between its two key columns: no mapping is read, so the domain asks only that the row is there
 
 ```yaml
 constraints:
@@ -669,7 +669,7 @@ constraints:
 
 #### `at` through a mapping of a dimension with members
 
-the same table joined the other way, reading the slot the row's own snapshot puts the generator in
+the same dimension table joined the other way, reading the slot the row's own snapshot puts the generator in
 
 ```yaml
 constraints:

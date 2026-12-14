@@ -6,7 +6,7 @@
 
 One tree holds an expression and a condition alike, and says only what was
 written. What a node may be where it stands — a number, a truth value, a
-dimension, the columns of a table — only the spec knows, so
+dimension, the columns of a dimension table — only the spec knows, so
 [`mathspec._resolution`][] reads the tree into the [`mathspec.program`][]
 vocabulary and refuses there what does not fit.
 """
@@ -91,10 +91,10 @@ class NameListNode:
 
 @dataclass(frozen=True)
 class ColumnsNode:
-    """Columns of one table — ``sum(x, over=g, by=gen_bus[bus])``, ``ends[bus0] != ends[bus1]``.
+    """Columns of one dimension table — ``sum(x, over=g, by=gen_bus[bus])``, ``ends[bus0] != ends[bus1]``.
 
-    The table is written once and its columns after it, so one selection
-    cannot name columns of two tables. Unresolved: which columns a place
+    The dimension table is written once and its columns after it, so one selection
+    cannot name columns of two dimension tables. Unresolved: which columns a place
     admits, and how many, is resolution's business.
     """
 

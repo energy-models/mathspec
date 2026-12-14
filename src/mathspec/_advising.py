@@ -114,7 +114,9 @@ def _never_an_axis(program: Program) -> list[Advice]:
         where = getattr(entry, 'where', None)
         reached.update(where.names_read & program.dimensions.keys() if where is not None else ())
     reached |= _grouped_axes(program)
-    reached |= {d for name, lk in program.tables.items() for c in program.mappings_of(name) for d in (name, lk.dim(c))}
+    reached |= {
+        d for name, lk in program.dimension_tables.items() for c in program.mappings_of(name) for d in (name, lk.dim(c))
+    }
     frontier = reached
     while frontier := {d for name in frontier for d in _behind(program.dimensions[name])} - reached:
         reached |= frontier
@@ -146,7 +148,7 @@ def _grouped_axes(program: Program) -> set[str]:
 
     ``sum(by=)`` groups onto its target and ``at()`` spreads onto its fine
     dimension: either way, the dims the join groups by and did not join on,
-    and the dimension whose table it reads.
+    and the dimension whose dimension table it reads.
     """
     axes: set[str] = set()
     for node in walk(*program.roots):

@@ -488,7 +488,7 @@ def test_a_mapping_column_is_named_in_brackets():
     ],
 )
 def test_a_column_selection_names_one_mapping_and_its_columns(text, columns):
-    """The mapping is written once, before its columns, so a kwarg cannot name columns of two tables."""
+    """The mapping is written once, before its columns, so a kwarg cannot name columns of two dimension tables."""
     assert parse(text).kwargs['by'] == columns, 'one mapping, its columns in the order written'
 
 

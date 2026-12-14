@@ -26,14 +26,14 @@ from mathspec.program import (
     And,
     ConditionReference,
     DimensionComparison,
+    DimensionTableComparison,
+    DimensionTableDefined,
     JoinedCondition,
     Mask,
     Not,
     Or,
     ParameterComparison,
     ParameterDefined,
-    TableComparison,
-    TableDefined,
 )
 from tests.fixtures import varied
 
@@ -157,12 +157,12 @@ def _holds(node: Condition, at: dict[str, str], data: dict[str, _Table]) -> bool
             return _holds(body, at, data)
         case ParameterDefined(name=name, dims=dims):
             return _key(at, dims) in data[name]
-        case TableDefined(name=name, column=column, dims=dims):
+        case DimensionTableDefined(name=name, column=column, dims=dims):
             return data[name][_key(at, dims)][column] is not None
         case ParameterComparison(name=name, op=op, value=value, dims=dims):
             read = data[name].get(_key(at, dims))
             return read is not None and _OPERATORS[op](read, value)
-        case TableComparison(name=name, column=column, op=op, value=value, dims=dims):
+        case DimensionTableComparison(name=name, column=column, op=op, value=value, dims=dims):
             label = data[name][_key(at, dims)][column]
             return label is not None and _OPERATORS[op](label, value)
         case DimensionComparison(name=name, op=op, value=value):
@@ -659,7 +659,7 @@ class TestTwoPairsOfColumns:
     def test_two_pairs_that_share_a_column_both_claim_a_line(self):
         """Both cases claim a line whose `bus0` is its `bus1` but not its `bus2`.
 
-        The prover keyed a comparison of two columns by the two table names
+        The prover keyed a comparison of two columns by the two dimension table names
         and dropped the columns, so `line[bus0] == line[bus1]` and
         `line[bus0] != line[bus2]` read one fact and were proved apart.
         """

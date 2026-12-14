@@ -32,15 +32,15 @@ from mathspec.program import (
     Condition,
     ConditionReference,
     ConstraintSense,
+    DimensionTable,
     Expression,
     ExpressionReference,
     Mask,
     Region,
-    Table,
     VariableDefined,
     carries_variable,
 )
-from mathspec.spec import MissingBySpec, labels_of, tables_of
+from mathspec.spec import MissingBySpec, dimension_tables_of, labels_of
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -105,7 +105,7 @@ class Namespace:
             for p, pd in spec.parameters.items()
             if not isinstance(pd.missing, str) and pd.where is None
         }
-        self.tables: dict[str, Table] = tables_of(spec)
+        self.tables: dict[str, DimensionTable] = dimension_tables_of(spec)
         self.leaf_dims: dict[str, tuple[str, ...]] = {
             **{p: pd.dims for p, pd in parameters.items()},
             **{m: md.dims for m, md in spec.given.conditions.items()},
@@ -164,7 +164,7 @@ class Namespace:
 
         Resolved under the entry's own context the first time it is asked
         for, and read from then on, so a fault in it is reported once. A
-        named condition has no frame of its own, so it reads each table in
+        named condition has no frame of its own, so it reads each dimension table in
         the view the entry that names it does.
 
         Raises:
@@ -551,7 +551,7 @@ def _named(name: str, entry: ExpressionSpec, ns: Namespace, errors: list[str]) -
 def _valued_frame(entry: ExpressionSpec, ns: Namespace) -> frozenset[str] | None:
     """The dims the case values of *entry* carry, which is the frame of a cased entry that declares no ``dims:``; ``None`` where one does not load.
 
-    The frame decides the view each ``when:`` reads a table in, so the values
+    The frame decides the view each ``when:`` reads a dimension table in, so the values
     are read once to find it.
     """
     assert entry.cases is not None and entry.otherwise is not None
