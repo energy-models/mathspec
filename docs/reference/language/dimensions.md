@@ -58,8 +58,8 @@ mathspec loads a dimension that no entry uses, and for that dimension
 `python -m mathspec check` prints a message that does not refuse the file
 ([advice](../glossary.md#advice)).
 
-The label that each label has in another dimension, such as the bus of each
-generator, is a [mapping](mappings.md), not a dimension.
+A [mapping](mappings.md), not a dimension, gives each label of one dimension a
+label of another, such as the bus of each generator.
 
 ## `one_of`
 
@@ -238,7 +238,9 @@ aligns no operand over `region` with an entry over `from_region`. With
 Constraint 'cap': the expression carries dims ['region'] that are not in its dims: ['from_region']. Add them to dims:, or sum them out.
 ```
 
-An alias takes no mappings of its own. With a mapping under
+An alias takes no mappings of its own, but a mapping of another dimension can
+point to it: `mappings: { generator: { home: { dim: from_region } } }` gives
+each generator one label of `from_region`. With a mapping under
 `mappings: { from_region: … }`, mathspec prints:
 
 ```text

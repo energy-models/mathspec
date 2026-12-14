@@ -50,7 +50,7 @@ At load, mathspec refuses a mapping in five cases:
 
 - The subject is no declared dimension.
 - The subject is an [alias](dimensions.md#alias), which takes no mappings of
-  its own.
+  its own. An alias can still be the `dim:` of a mapping.
 - `dim:` names no declared dimension.
 - The mapping is named after a dimension that `dim:` does not name.
 - The mapping has the name of its subject or of one of its
