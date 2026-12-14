@@ -115,10 +115,36 @@ def _witness(
     grid = _Grid.of(masks, dtypes, defaults)
     if grid.size > CELL_BUDGET:
         raise Undecidable(_over_budget(grid))
-    for cell in grid.cells():
-        if all(_evaluate(mask.root, cell, grid) for mask in masks):
-            return grid.witness(cell)
-    return None
+    cell = _first_shared_cell(masks, grid)
+    return None if cell is None else grid.witness(cell)
+
+
+def _first_shared_cell(masks: tuple[Mask, Mask], grid: _Grid) -> dict[Subject, Cell] | None:
+    """The first cell in product order where both masks hold, or ``None``.
+
+    The grid holds up to ``CELL_BUDGET`` cells, and a pair is usually told
+    apart by its first few subjects. So the search fixes one subject at a time
+    and drops a branch once either mask is false on the subjects fixed so far.
+    A mask false there is false in every cell below, so no witness is lost and
+    the first one found is the first in product order.
+    """
+    subjects = list(grid.domains)
+    cell: dict[Subject, Cell] = {}
+
+    def below(depth: int) -> dict[Subject, Cell] | None:
+        if depth == len(subjects):
+            return dict(cell)
+        subject = subjects[depth]
+        for value in grid.domains[subject]:
+            cell[subject] = value
+            if all(_evaluate(mask.root, cell, grid) is not False for mask in masks):
+                found = below(depth + 1)
+                if found is not None:
+                    return found
+        del cell[subject]
+        return None
+
+    return below(0)
 
 
 def _over_budget(grid: _Grid) -> str:
@@ -262,10 +288,6 @@ class _Grid:
     @property
     def size(self) -> int:
         return math.prod(len(cells) for cells in self.domains.values())
-
-    def cells(self) -> Iterator[dict[Subject, Cell]]:
-        for combination in itertools.product(*self.domains.values()):
-            yield dict(zip(self.domains, combination, strict=True))
 
     def witness(self, cell: dict[Subject, Cell]) -> str:
         """*cell* in words. A column names a value only where its row and its labels exist, and a value says the row exists.
@@ -675,31 +697,42 @@ def _shown(subject: Subject, value: Cell) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _evaluate(node: Condition, cell: dict[Subject, Cell], grid: _Grid, through: tuple[Lookup, ...] = ()) -> bool:
-    """Is *node* true in this cell, read at the label *through* reaches?"""
+def _evaluate(node: Condition, cell: dict[Subject, Cell], grid: _Grid, through: tuple[Lookup, ...] = ()) -> bool | None:
+    """Is *node* true in this cell, read at the label *through* reaches? ``None`` where the subjects *cell* leaves out decide it."""
     if isinstance(node, TypedCondition):
         return _atom(node, cell, grid, through)
     match node:
         case BooleanLiteral(value=value):
             return value
         case Not(operand=operand):
-            return not _evaluate(operand, cell, grid, through)
+            value = _evaluate(operand, cell, grid, through)
+            return None if value is None else not value
         case And(left=left, right=right):
-            return _evaluate(left, cell, grid, through) and _evaluate(right, cell, grid, through)
+            if (first := _evaluate(left, cell, grid, through)) is False:
+                return False
+            if (second := _evaluate(right, cell, grid, through)) is False:
+                return False
+            return True if first and second else None
         case Or(left=left, right=right):
-            return _evaluate(left, cell, grid, through) or _evaluate(right, cell, grid, through)
+            if (first := _evaluate(left, cell, grid, through)) is True:
+                return True
+            if (second := _evaluate(right, cell, grid, through)) is True:
+                return True
+            return False if first is False and second is False else None
         case ConditionReference(body=body):
             return _evaluate(body, cell, grid, through)
         case _:
             assert_never(node)
 
 
-def _atom(node: TypedCondition, cell: dict[Subject, Cell], grid: _Grid, through: tuple[Lookup, ...]) -> bool:
-    if not all(_has_row(Subject('table', table, through=through), cell) for table in _rows_read(node)):
-        return False
-    if any(cell[replace(label, through=through)] is Special.NULL for label in _labels_read(node)):
+def _atom(node: TypedCondition, cell: dict[Subject, Cell], grid: _Grid, through: tuple[Lookup, ...]) -> bool | None:
+    rows = [cell.get(Subject('table', table, through=through)) for table in _rows_read(node)]
+    labels = [cell.get(replace(label, through=through)) for label in _labels_read(node)]
+    if Special.NULL in rows or Special.NULL in labels:
         return False
     subject = grid.subjects[through, id(node)]
+    if None in rows or None in labels or subject not in cell:
+        return None
     value = _read(node, cell[subject], grid)
     match node:
         case JoinedCondition(operand=operand, columns=columns):
