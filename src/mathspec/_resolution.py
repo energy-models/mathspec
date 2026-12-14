@@ -25,7 +25,7 @@ from mathspec._exclusivity import overlapping
 from mathspec._expression_resolver import ExpressionResolver, resolved_depth
 from mathspec._grammar import parse
 from mathspec._syntax import AndNode, ComparisonNode, NameNode, NotNode, OrNode, nodes
-from mathspec.errors import DimensionError, LanguageError, SchemaError, case_context, prefixed
+from mathspec.errors import DimensionError, LanguageError, SchemaError, case_context, prefixed, unordered
 from mathspec.program import (
     BooleanLiteral,
     Cases,
@@ -40,11 +40,12 @@ from mathspec.program import (
     VariableDefined,
     carries_variable,
 )
-from mathspec.spec import implied_relations, labels_of
+from mathspec.spec import MissingBySpec, implied_relations, labels_of
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
+    from mathspec._exclusivity import Default
     from mathspec._syntax import ParsedNode
     from mathspec.program import DeclaredDtype
     from mathspec.spec import ConditionSpec, ExpressionSpec, Spec
@@ -101,8 +102,10 @@ class Namespace:
         self.one_of: dict[str, tuple[str, ...]] = {
             d: one_of for d in spec.dimensions if (one_of := labels_of(spec, d).one_of) is not None
         }
-        self.defaults: dict[str, bool | float] = {
-            p: pd.missing for p, pd in spec.parameters.items() if not isinstance(pd.missing, str) and pd.where is None
+        self.defaults: dict[str, Default] = {
+            p: pd.readings if isinstance(pd.missing, MissingBySpec) else pd.missing
+            for p, pd in spec.parameters.items()
+            if not isinstance(pd.missing, str) and pd.where is None
         }
         self.relations: dict[str, Relation] = {
             **{n: Relation(lk.pairs, lk.key_roles, lk.missing, lk.description) for n, lk in spec.relations.items()},
@@ -243,6 +246,10 @@ class Namespace:
     def unordered(self, name: str) -> bool:
         """Whether the declared dimension *name* is one whose order the file does not declare part of the model."""
         return not labels_of(self.spec, name).ordered
+
+    def unordered_refusal(self, context: str, construct: str, name: str) -> str:
+        """The refusal for *construct* reading the order of the dimension *name*, with the rewrite its entry allows."""
+        return unordered(context, construct, name, self.alias_of(name), self.spec.dimensions[name].members)
 
     def alias_of(self, name: str) -> str | None:
         """The dimension that the declared dimension *name* is an alias of, or ``None``."""
@@ -448,7 +455,7 @@ def resolve_constraint_text(
     found = len(errors)
     resolver = ExpressionResolver(ns, context, errors)
     left, right = resolver.build(ast.left), resolver.build(ast.right)
-    if len(errors) > found or left is None or right is None:
+    if len(errors) > found or left is None or right is None or resolver.met(left, right, str(ast)):
         return None
     if any(_over_the_ceiling(side, ns, context, errors, ceiling=2) for side in (left, right)):
         return None

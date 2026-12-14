@@ -48,7 +48,7 @@
     },
     "BoundsSpec": {
       "additionalProperties": false,
-      "description": "Variable bounds \u2014 each side is a finite number, a parameter name, or ``None`` where it is open.\n\nAn omitted bound leaves the variable unbounded on that side, not\nimplicitly non-negative. An infinity is refused: an open side is ``null``,\nand the other infinity leaves no value at all.",
+      "description": "Variable bounds \u2014 each side is a finite number, a parameter name, ``at(parameter, by=relation[column])``, or ``None`` where it is open.\n\nAn omitted bound leaves the variable unbounded on that side, not\nimplicitly non-negative. An infinity is refused: an open side is ``null``,\nand the other infinity leaves no value at all.",
       "properties": {
         "lower": {
           "anyOf": [
@@ -204,6 +204,15 @@
           "title": "Dtype",
           "type": "string"
         },
+        "missing": {
+          "default": "absent",
+          "enum": [
+            "refused",
+            "absent"
+          ],
+          "title": "Missing",
+          "type": "string"
+        },
         "one_of": {
           "anyOf": [
             {
@@ -225,6 +234,21 @@
           "default": false,
           "title": "Ordered",
           "type": "boolean"
+        },
+        "over": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Over"
         }
       },
       "title": "DimensionSpec",
@@ -612,6 +636,72 @@
       "title": "MacroSpec",
       "type": "object"
     },
+    "MissingBySpec": {
+      "additionalProperties": false,
+      "description": "A ``missing:`` that reads a missing row by the label a relation gives its coordinate.\n\n``by:`` names one value column of a relation keyed by dimensions of the\nparameter, as ``relation[column]``. ``fill:`` maps labels of that column to\na reading each, and ``otherwise:`` reads every other coordinate,\n``refused`` where it is left out. Each reading is one that a plain\n``missing:`` takes::\n\n    relations:\n      component_of: {key: entity, values: component}\n    parameters:\n      sign:\n        dims: [entity]\n        missing:\n          by: component_of[component]\n          fill: {Load: -1, ShuntImpedance: -1}\n          otherwise: 1",
+      "properties": {
+        "by": {
+          "title": "By",
+          "type": "string"
+        },
+        "fill": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "enum": [
+                  "refused",
+                  "absent"
+                ]
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "enum": [
+                  "inf",
+                  "-inf"
+                ]
+              }
+            ]
+          },
+          "title": "Fill",
+          "type": "object"
+        },
+        "otherwise": {
+          "anyOf": [
+            {
+              "enum": [
+                "refused",
+                "absent"
+              ]
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "enum": [
+                "inf",
+                "-inf"
+              ]
+            }
+          ],
+          "default": "refused",
+          "title": "Otherwise"
+        }
+      },
+      "required": [
+        "by",
+        "fill"
+      ],
+      "title": "MissingBySpec",
+      "type": "object"
+    },
     "ObjectiveSpec": {
       "additionalProperties": false,
       "description": "A declared objective function.",
@@ -701,6 +791,9 @@
                 "inf",
                 "-inf"
               ]
+            },
+            {
+              "$ref": "#/$defs/MissingBySpec"
             }
           ],
           "default": "refused",

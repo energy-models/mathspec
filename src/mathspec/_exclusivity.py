@@ -17,10 +17,11 @@ from __future__ import annotations
 import datetime
 import itertools
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from typing import TYPE_CHECKING, Literal, assert_never
 
+from mathspec.errors import listed
 from mathspec.program import (
     And,
     BooleanLiteral,
@@ -49,9 +50,20 @@ from mathspec.program import (
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping
 
-    from mathspec.program import ComparisonOperator, Condition, DeclaredDtype, Expression
+    from mathspec.program import (
+        ComparisonOperator,
+        Condition,
+        DeclaredDtype,
+        Expression,
+        JoinColumns,
+        ParameterReading,
+    )
 
 CELL_BUDGET = 8192
+
+type Default = bool | float | tuple[ParameterReading, ...]
+"""What a missing row of a parameter reads as: the value a plain ``missing:`` names, or each reading of a reading per
+label."""
 
 
 class Undecidable(Exception):  # noqa: N818
@@ -61,7 +73,7 @@ class Undecidable(Exception):  # noqa: N818
 def overlapping(
     cases: Mapping[str, Condition],
     dtypes: Mapping[str, DeclaredDtype],
-    defaults: Mapping[str, bool | float],
+    defaults: Mapping[str, Default],
 ) -> Iterator[str]:
     """One refusal per pair of cases that could both claim a coordinate.
 
@@ -71,7 +83,7 @@ def overlapping(
             leave, so it overlaps nothing by construction.
         dtypes: The declared dtype of every name a mask compares against.
         defaults: The value a missing row reads as, for every parameter whose
-            ``missing:`` names one.
+            ``missing:`` names one, and every reading of a reading per label.
 
     Yields:
         A sentence per pair, naming both cases and either a coordinate they
@@ -96,17 +108,13 @@ def _witness(
     first: Condition,
     second: Condition,
     dtypes: Mapping[str, DeclaredDtype],
-    defaults: Mapping[str, bool | float],
+    defaults: Mapping[str, Default],
 ) -> str | None:
     """A coordinate both masks claim, rendered — ``None`` where no cell holds both."""
     masks = (Mask(first), Mask(second))
     grid = _Grid.of(masks, dtypes, defaults)
     if grid.size > CELL_BUDGET:
-        msg = (
-            f'{grid.size} regions to check exceeds the budget of {CELL_BUDGET}. '
-            f'Split this into fewer, wider cases, or into named expressions of its own'
-        )
-        raise Undecidable(msg)
+        raise Undecidable(_over_budget(grid))
     cell = _first_shared_cell(masks, grid)
     return None if cell is None else grid.witness(cell)
 
@@ -139,6 +147,20 @@ def _first_shared_cell(masks: tuple[Mask, Mask], grid: _Grid) -> dict[Subject, C
     return below(0)
 
 
+def _over_budget(grid: _Grid) -> str:
+    """Why *grid* is not checked, and the rewrite: the readings of a missing row where only they put it over."""
+    head = f'{grid.size} regions to check exceeds the budget of {CELL_BUDGET}'
+    readings = {s: n for s, cells in grid.domains.items() if (n := sum(map(_no_row, cells))) > 1}
+    plain = math.prod(len(cells) - readings.get(s, 1) + 1 for s, cells in grid.domains.items())
+    if plain > CELL_BUDGET:
+        return f'{head}. Split this into fewer, wider cases, or into named expressions of its own'
+    names = listed(sorted({s.name for s in readings}))
+    return (
+        f'{head}, because a missing row of {names} reads as one of several values. Give fewer distinct values under '
+        f'fill: and otherwise:, or split the cases by the label that sets the value'
+    )
+
+
 # ---------------------------------------------------------------------------
 # cells
 # ---------------------------------------------------------------------------
@@ -153,7 +175,14 @@ class Special(Enum):
     OTHER = 'other'
 
 
-Cell = float | str | bool | int | datetime.date | Special
+@dataclass(frozen=True)
+class NoRow:
+    """A cell where a parameter with a reading per label has no row, and the row reads as *reading*."""
+
+    reading: float
+
+
+Cell = float | str | bool | int | datetime.date | Special | NoRow
 
 _Literal = float | str | datetime.date
 
@@ -169,15 +198,20 @@ class Subject:
     columns of one row hold two values. The relation's own subject, with no
     column, is whether it has a row, and every comparison on it reads that too.
     A comparison of two columns is split by both columns, in one order
-    whichever side each was written on.
+    whichever side each was written on. ``through`` is the rows an ``at`` read
+    through to reach the label the subject is read at, outermost first.
     """
 
     kind: Literal['param', 'expression', 'dim', 'rank', 'relation', 'relation_pair', 'variable']
     name: str
     qualifier: str | None = None
     group: tuple[str, ...] = ()
+    through: tuple[Lookup, ...] = ()
 
     def __str__(self) -> str:
+        return self._bare() + ''.join(f' through {lookup}' for lookup in reversed(self.through))
+
+    def _bare(self) -> str:
         if self.kind == 'rank':
             within = f' within {self.qualifier}' if self.qualifier else ''
             return f'the position of {self.name}{within}'
@@ -190,31 +224,57 @@ class Subject:
 
 
 @dataclass(frozen=True)
+class Lookup:
+    """One ``at(<condition>, by=relation[columns])``, kept to what decides the label it reaches.
+
+    ``at`` names value columns and groups by the whole key, so a coordinate
+    reads one row. A spread groups by every member instead, and a tuple of
+    member labels is at most one row too, which is absent where the
+    dimension does not list the tuple. Two reads that name the same relation
+    and columns read that row, and so reach the same label.
+    """
+
+    relation: str
+    roles: tuple[str, ...]
+
+    @classmethod
+    def of(cls, join: JoinColumns) -> Lookup:
+        return cls(join.name, join.grouped if join.spreads else join.dropped)
+
+    def __str__(self) -> str:
+        return f'{self.relation}[{", ".join(self.roles)}]'
+
+
+@dataclass(frozen=True)
 class _Grid:
     """The cells to check, and what reading an atom on one of them needs.
 
     ``subjects`` is keyed by ``id(node)``: the condition nodes are ``@dataclass``
-    with ``eq=True`` and so unhashable. The memo is valid while the masks are alive.
+    with ``eq=True`` and so unhashable. One node can sit under a read through a
+    relation and outside it, so the key carries the rows read to reach it. The
+    memo is valid while the masks are alive.
     """
 
     domains: dict[Subject, list[Cell]]
-    subjects: dict[int, Subject]
-    defaults: Mapping[str, bool | float]
+    subjects: dict[tuple[tuple[Lookup, ...], int], Subject]
+    defaults: Mapping[str, Default]
 
     @classmethod
-    def of(
-        cls, masks: Iterable[Mask], dtypes: Mapping[str, DeclaredDtype], defaults: Mapping[str, bool | float]
-    ) -> _Grid:
+    def of(cls, masks: Iterable[Mask], dtypes: Mapping[str, DeclaredDtype], defaults: Mapping[str, Default]) -> _Grid:
         values: dict[Subject, set[_Literal]] = {}
-        subjects: dict[int, Subject] = {}
+        subjects: dict[tuple[tuple[Lookup, ...], int], Subject] = {}
         for mask in masks:
-            for node in mask.atoms:
+            for node, through in _every_atom(mask.atoms, ()):
                 for relation in _rows_read(node):
-                    values.setdefault(Subject('relation', relation), set())
-                subject = _subject_of(node)
-                subjects[id(node)] = subject
+                    values.setdefault(Subject('relation', relation, through=through), set())
+                subject = replace(_subject_of(node), through=through)
+                subjects[through, id(node)] = subject
                 _observe(node, subject, values.setdefault(subject, set()))
-        return cls({s: _cells_for(s, seen, dtypes) for s, seen in values.items()}, subjects, defaults)
+        domains = {
+            s: _cells_for(s, seen, dtypes, defaults.get(s.name) if s.kind == 'param' else None)
+            for s, seen in values.items()
+        }
+        return cls(domains, subjects, defaults)
 
     @property
     def size(self) -> int:
@@ -222,13 +282,9 @@ class _Grid:
 
     def witness(self, cell: dict[Subject, Cell]) -> str:
         """*cell* in words. A column names a value only where its row exists, and a value says the row exists."""
-        shown = [subject for subject in cell if all(_has_row(relation, cell) for relation in _columns_of(subject))]
-        read = {relation for subject in shown for relation in _columns_of(subject)}
-        return ', '.join(
-            _clause(subject, cell[subject])
-            for subject in shown
-            if not (subject.kind == 'relation' and subject.qualifier is None and subject.name in read)
-        )
+        shown = [subject for subject in cell if all(_has_row(row, cell) for row in _rows_holding(subject))]
+        read = {row for subject in shown for row in _rows_holding(subject)}
+        return ', '.join(_clause(subject, cell[subject]) for subject in shown if subject not in read)
 
 
 _FLIPPED: Mapping[ComparisonOperator, ComparisonOperator] = {
@@ -293,12 +349,6 @@ def _observe(node: TypedCondition, subject: Subject, values: set[_Literal]) -> N
             'Test this row, or precompute the neighbour as a boolean parameter and test that'
         )
         raise Undecidable(msg)
-    if isinstance(node, JoinedCondition):
-        msg = (
-            f"it reads a condition through '{node.columns.name}', which only the data decides. "
-            'Test this row, or precompute the read as a boolean parameter and test that'
-        )
-        raise Undecidable(msg)
     if isinstance(node, DimensionPosition):
         values.add(node.position)
     elif isinstance(node, RelationPairComparison):
@@ -313,6 +363,16 @@ def _observe(node: TypedCondition, subject: Subject, values: set[_Literal]) -> N
         values.add(node.value)
 
 
+def _every_atom(
+    atoms: Iterable[TypedCondition], through: tuple[Lookup, ...]
+) -> Iterator[tuple[TypedCondition, tuple[Lookup, ...]]]:
+    """Every atom, and every atom a read through a relation holds, with the rows read to reach it."""
+    for node in atoms:
+        yield node, through
+        if isinstance(node, JoinedCondition):
+            yield from _every_atom(node.operand.atoms, (*through, Lookup.of(node.columns)))
+
+
 def _rows_read(node: TypedCondition) -> tuple[str, ...]:
     """The relations whose row *node* reads a column of, and so is false without."""
     match node:
@@ -324,17 +384,27 @@ def _rows_read(node: TypedCondition) -> tuple[str, ...]:
             return ()
 
 
-def _columns_of(subject: Subject) -> tuple[str, ...]:
-    """The relations whose row holds *subject*'s value, so a cell without that row gives it none."""
+def _rows_holding(subject: Subject) -> tuple[Subject, ...]:
+    """The rows that hold *subject*'s value, so a cell without one of them gives it none.
+
+    That is each row an ``at`` read through to reach it, and the row of each
+    relation column it is.
+    """
+    through = subject.through
+    rows = tuple(Subject('relation', lookup.relation, through=through[:depth]) for depth, lookup in enumerate(through))
     if subject.kind == 'relation_pair' and subject.qualifier is not None:
-        return (subject.name, subject.qualifier)
+        return (
+            *rows,
+            Subject('relation', subject.name, through=through),
+            Subject('relation', subject.qualifier, through=through),
+        )
     if subject.kind == 'relation' and subject.qualifier is not None:
-        return (subject.name,)
-    return ()
+        return (*rows, Subject('relation', subject.name, through=through))
+    return rows
 
 
-def _has_row(relation: str, cell: dict[Subject, Cell]) -> bool:
-    return cell[Subject('relation', relation)] is not Special.NULL
+def _has_row(row: Subject, cell: dict[Subject, Cell]) -> bool:
+    return cell[row] is not Special.NULL
 
 
 def _subject_of(node: TypedCondition) -> Subject:
@@ -362,13 +432,15 @@ def _subject_of(node: TypedCondition) -> Subject:
             return Subject('expression', 'a count of the coordinates a condition admits')
         case TranslatedCondition():
             return Subject('expression', 'a condition read at a neighbouring coordinate')
-        case JoinedCondition():
-            return Subject('expression', 'a condition read through a relation')
+        case JoinedCondition(columns=columns):
+            return Subject('relation', columns.name)
         case _:
             assert_never(node)
 
 
-def _cells_for(subject: Subject, values: set[_Literal], dtypes: Mapping[str, DeclaredDtype]) -> list[Cell]:
+def _cells_for(
+    subject: Subject, values: set[_Literal], dtypes: Mapping[str, DeclaredDtype], default: Default | None
+) -> list[Cell]:
     """Every region *subject*'s value can sit in — ordinary values first.
 
     The order is the order [`_witness`][] searches, so a refusal names an
@@ -385,7 +457,7 @@ def _cells_for(subject: Subject, values: set[_Literal], dtypes: Mapping[str, Dec
         if values:
             msg = f'{subject} has dtype bool and is compared to a literal. Write the bare name, or `not {subject}`'
             raise Undecidable(msg)
-        return [True, False, Special.NULL]
+        return [True, False, *_no_row_cells(default, set())]
     numeric = _numeric(dtype, values)
     cells: list[Cell]
     if numeric:
@@ -394,11 +466,11 @@ def _cells_for(subject: Subject, values: set[_Literal], dtypes: Mapping[str, Dec
         cells = list(_dated_cells({v for v in values if isinstance(v, datetime.date)}))
     else:
         cells = _label_cells(values)
-    cells.extend(_absence_cells(subject, numeric=numeric))
+    cells.extend(_absence_cells(subject, default, _numbers(values) if numeric else set(), numeric=numeric))
     return cells
 
 
-def _absence_cells(subject: Subject, *, numeric: bool) -> list[Cell]:
+def _absence_cells(subject: Subject, default: Default | None, literals: set[float], *, numeric: bool) -> list[Cell]:
     """The regions where *subject* has no ordinary value.
 
     A dimension's coordinates have no null, and nor has a relation's column:
@@ -408,7 +480,32 @@ def _absence_cells(subject: Subject, *, numeric: bool) -> list[Cell]:
     """
     if subject.kind in ('dim', 'relation'):
         return []
-    return [Special.NULL, Special.NEG_INF, Special.POS_INF] if numeric else [Special.NULL]
+    infinities = [Special.NEG_INF, Special.POS_INF] if numeric else []
+    return [*_no_row_cells(default, literals), *infinities]
+
+
+def _no_row_cells(default: Default | None, literals: set[float]) -> list[Cell]:
+    """The regions where a parameter has no row: one null, or one per reading of a reading per label a mask tells apart.
+
+    A plain ``missing:`` keeps the one null, which a comparison reads as its
+    value. Of a reading per label, ``refused`` adds no cell, since the data
+    has that row, and ``absent`` is the null. A value is a [`NoRow`][] cell,
+    one per region of *literals*, since two values in one region compare
+    alike. A ``bool`` value reads as the cell of that value, and with no
+    literal a value reads only as no row, which the null is.
+    """
+    if not isinstance(default, tuple):
+        return [Special.NULL]
+    regions: dict[tuple[int, ...], float] = {}
+    for reading in default:
+        if not isinstance(reading, str | bool):
+            regions.setdefault(tuple((reading > x) - (reading < x) for x in sorted(literals)), reading)
+    null: list[Cell] = [Special.NULL] if 'absent' in default or (regions and not literals) else []
+    return [*null, *(NoRow(reading) for reading in regions.values())] if literals else null
+
+
+def _no_row(cell: Cell) -> bool:
+    return cell is Special.NULL or isinstance(cell, NoRow)
 
 
 def _numeric(dtype: DeclaredDtype | None, literals: set[_Literal]) -> bool:
@@ -513,6 +610,8 @@ def _clause(subject: Subject, value: Cell) -> str:
     """*subject* in one cell, in words. A null cell says the data has no row, never a ``missing:`` reading's name."""
     if value is Special.NULL:
         return f'{subject} has no value' if subject.kind == 'expression' else f'{subject} has no row'
+    if isinstance(value, NoRow):
+        return f'{subject} has no row and reads {value.reading!r}'
     if subject.kind == 'relation' and subject.qualifier is None:
         return f'{subject} has a row'
     return f'{subject} is {_shown(subject, value)}'
@@ -535,43 +634,45 @@ def _shown(subject: Subject, value: Cell) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _evaluate(node: Condition, cell: dict[Subject, Cell], grid: _Grid) -> bool | None:
-    """Is *node* true in this cell? ``None`` where the subjects *cell* leaves out decide it."""
+def _evaluate(node: Condition, cell: dict[Subject, Cell], grid: _Grid, through: tuple[Lookup, ...] = ()) -> bool | None:
+    """Is *node* true in this cell, read at the label *through* reaches? ``None`` where the subjects *cell* leaves out decide it."""
     if isinstance(node, TypedCondition):
-        return _atom(node, cell, grid)
+        return _atom(node, cell, grid, through)
     match node:
         case BooleanLiteral(value=value):
             return value
         case Not(operand=operand):
-            value = _evaluate(operand, cell, grid)
+            value = _evaluate(operand, cell, grid, through)
             return None if value is None else not value
         case And(left=left, right=right):
-            if (first := _evaluate(left, cell, grid)) is False:
+            if (first := _evaluate(left, cell, grid, through)) is False:
                 return False
-            if (second := _evaluate(right, cell, grid)) is False:
+            if (second := _evaluate(right, cell, grid, through)) is False:
                 return False
             return True if first and second else None
         case Or(left=left, right=right):
-            if (first := _evaluate(left, cell, grid)) is True:
+            if (first := _evaluate(left, cell, grid, through)) is True:
                 return True
-            if (second := _evaluate(right, cell, grid)) is True:
+            if (second := _evaluate(right, cell, grid, through)) is True:
                 return True
             return False if first is False and second is False else None
         case ConditionReference(body=body):
-            return _evaluate(body, cell, grid)
+            return _evaluate(body, cell, grid, through)
         case _:
             assert_never(node)
 
 
-def _atom(node: TypedCondition, cell: dict[Subject, Cell], grid: _Grid) -> bool | None:
-    rows = [cell.get(Subject('relation', relation)) for relation in _rows_read(node)]
+def _atom(node: TypedCondition, cell: dict[Subject, Cell], grid: _Grid, through: tuple[Lookup, ...]) -> bool | None:
+    rows = [cell.get(Subject('relation', relation, through=through)) for relation in _rows_read(node)]
     if Special.NULL in rows:
         return False
-    subject = grid.subjects[id(node)]
+    subject = grid.subjects[through, id(node)]
     if None in rows or subject not in cell:
         return None
     value = _read(node, cell[subject], grid)
     match node:
+        case JoinedCondition(operand=operand, columns=columns):
+            return value is not Special.NULL and _evaluate(operand.root, cell, grid, (*through, Lookup.of(columns)))
         case ParameterDefined() | RelationDefined():
             if isinstance(value, bool):
                 return value
@@ -583,11 +684,8 @@ def _atom(node: TypedCondition, cell: dict[Subject, Cell], grid: _Grid) -> bool 
         case ExpressionComparison():
             msg = 'a comparison of expressions is refused as undecidable before any cell is read'
             raise AssertionError(msg)
-        case CountComparison() | TranslatedCondition() | JoinedCondition():
-            msg = (
-                'a condition read as a count, at a neighbour or through a relation is refused as undecidable '
-                'before any cell is read'
-            )
+        case CountComparison() | TranslatedCondition():
+            msg = 'a condition read as a count or at a neighbour is refused as undecidable before any cell is read'
             raise AssertionError(msg)
         case DimensionPosition(op=op, position=position):
             return _compare(value, op, position)
@@ -606,11 +704,15 @@ def _read(node: TypedCondition, value: Cell, grid: _Grid) -> Cell:
 
     A bare name keeps the null. A numeric one asks whether the data has a row.
     A ``bool`` one reads that value there, and the cell holding that value is
-    already in the grid, so the null cell adds no witness either way.
+    already in the grid, so the null cell adds no witness either way. A
+    [`NoRow`][] cell holds its own reading, and the null of a reading per
+    label is ``absent``.
     """
+    if isinstance(value, NoRow):
+        return value.reading if isinstance(node, ParameterComparison) else Special.NULL
     if value is Special.NULL and isinstance(node, ParameterComparison):
         default = grid.defaults.get(node.name)
-        if default is not None:
+        if default is not None and not isinstance(default, tuple):
             return default
     return value
 

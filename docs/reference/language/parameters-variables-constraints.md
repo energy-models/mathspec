@@ -313,9 +313,10 @@ A `str` parameter takes any label. A dimension with
 ### `missing`
 
 `missing:` sets the meaning of a coordinate of the `dims` at which the data has
-no row. It takes `refused` (the default), `absent`, or a value of the `dtype`
-of the parameter. On a parameter with a [`where:`](#where), `missing:` applies
-only where the condition is true.
+no row. It takes `refused` (the default), `absent`, a value of the `dtype`
+of the parameter, or [a reading per label](#a-reading-per-label). On a
+parameter with a [`where:`](#where), `missing:` applies only where the
+condition is true.
 
 ```yaml
 dimensions:
@@ -372,6 +373,63 @@ A value has the `dtype` of the parameter:
 | `bool`  | `true` or `false`                                       |
 | `str`   | none. A label has no value to fill                      |
 
+#### A reading per label
+
+`missing:` also takes a mapping that reads a missing row by the label that a
+value column of a [relation](relations.md) gives its coordinate:
+
+```yaml
+dimensions:
+  component:
+    dtype: str
+    one_of: [Generator, Link, Load, ShuntImpedance, StorageUnit]
+  entity:
+    dtype: str
+relations:
+  component_of:
+    key: entity
+    values: component
+parameters:
+  sign:
+    dims: [entity]
+    missing:
+      by: component_of[component]
+      fill:
+        Load: -1
+        ShuntImpedance: -1
+      otherwise: 1
+```
+
+A missing row of `sign` reads `-1` at a load or a shunt impedance, and `1` at
+every other entity.
+
+| Key         | Value                                                                                   | Default   |
+| ----------- | --------------------------------------------------------------------------------------- | --------- |
+| `by`        | `relation[column]`: one value column of a relation keyed by dimensions of the parameter | required  |
+| `fill`      | a reading for each of one or more labels of that column                                 | required  |
+| `otherwise` | the reading at every other label, and at a key with no row in the relation              | `refused` |
+
+Each reading is one that a plain `missing:` takes. `by:` reads the relations
+that [`at(x, by=)`](relations.md#lookups) reads: one under `relations:`, or the
+relation that an [alias](dimensions.md#the-relation-of-the-alias) or a
+[dimension with members](dimensions.md#the-relation-of-the-dimension) implies.
+As in `at`, `by:` names the column, so the relation may hold other value
+columns. The column's dimension declares
+[`one_of`](dimensions.md#one_of), so mathspec checks each `fill:` label at load.
+In a flow mapping, quote it:
+`missing: { by: "component_of[component]", fill: { Load: -1 } }`.
+
+mathspec refuses at load a `by:` that names a relation and no column, a key
+column, more than one column, a column the relation does not have, or a column
+over a dimension with no `one_of`. A dimension with members, or of a dtype
+other than `str`, takes no `one_of`, so `by:` names a column over a `str`
+dimension. mathspec also refuses a `fill:` label that the `one_of` does not
+list. For `by: component_of`, it prints:
+
+```text
+Parameter 'sign': missing: by: component_of names the relation and none of its columns. Write by: component_of[<column>], with a value column of 'component_of': ['component'].
+```
+
 mathspec refuses a NaN, a quoted number and `missing: null` at load, and in
 each message mathspec suggests what to write. For `missing: null` it prints:
 
@@ -388,7 +446,8 @@ A values parameter of a curve with a `where:` over its breakpoints must declare 
 [`missing:` other than `refused`](piecewise.md#missing-breakpoints).
 
 The typeset legend lists what a missing row means beside the parameter, such
-as `` `0` where the data has no row ``. It lists nothing for `refused`.
+as `` `0` where the data has no row ``. It lists nothing for `refused`. For a
+reading per label, it lists each reading with its labels, then `otherwise`.
 
 ### `where`
 
@@ -490,13 +549,13 @@ A [`where:`](absence.md#where) leaves `dispatch` only at the generators whose
 capacity is above zero. The solver keeps each value between `0` and the
 capacity of its generator.
 
-| Key                             | What it sets                                                                                                            | Default      |
-| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------ |
-| `dims`                          | required. The dimensions it is indexed over                                                                             |              |
-| `where`                         | which coordinates exist ([absence](absence.md))                                                                         | `null`       |
-| `bounds.lower` / `bounds.upper` | a finite number, or the name of a `float` or `int` parameter. `null` leaves that side open                              | `null`       |
-| `domain`                        | `continuous`, `integer` or `binary`. `binary` has fixed bounds of 0 and 1                                               | `continuous` |
-| `missing`                       | `absent` or a finite number: what a coordinate outside the `where:` means ([absence](absence.md#missing-on-a-variable)) | `absent`     |
+| Key                             | What it sets                                                                                                                                         | Default      |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| `dims`                          | required. The dimensions it is indexed over                                                                                                          |              |
+| `where`                         | which coordinates exist ([absence](absence.md))                                                                                                      | `null`       |
+| `bounds.lower` / `bounds.upper` | a finite number, the name of a `float` or `int` parameter, or a [lookup](#a-bound-looked-up-through-a-relation) of one. `null` leaves that side open | `null`       |
+| `domain`                        | `continuous`, `integer` or `binary`. `binary` has fixed bounds of 0 and 1                                                                            | `continuous` |
+| `missing`                       | `absent` or a finite number: what a coordinate outside the `where:` means ([absence](absence.md#missing-on-a-variable))                              | `absent`     |
 
 A bound is never infinite, so an open side is `null`. mathspec refuses `.inf`
 and `-.inf` at load, and gives `null` as the rewrite:
@@ -505,11 +564,12 @@ and `-.inf` at load, and gives `null` as the rewrite:
 variables.p.bounds.upper: bounds.upper is inf. For an open side, write upper: null or leave it out.
 ```
 
-A bound is a name or a number, and not an expression. So `upper: capacity` is
-accepted, and `lower: -rating` is refused:
+A bound is a number, a parameter, or a parameter looked up through a
+relation, and not an expression. So `upper: capacity` is accepted, and
+`lower: -rating` is refused:
 
 ```text
-Variable 'p' bounds.lower: bounds take a parameter name or a number, not an expression (got '-rating'). Precompute it as a parameter.
+Variable 'p' bounds.lower: bounds take a number, a parameter name or at(parameter, by=relation[column]), not an expression (got '-rating'). Precompute it as a parameter.
 ```
 
 mathspec suggests the rewrite: a parameter whose value is `-rating`.
@@ -518,6 +578,54 @@ Equal
 bounds pin a variable to one value
 ([fix a quantity](../../howto/pin-a-variable.md)), and a pinned variable is
 still a variable.
+
+### A bound looked up through a relation
+
+A bound may read a parameter through a relation with
+[`at`](operators.md#at), as `at(parameter, by=relation[column])`. Here each
+unit takes the capacity of its technology:
+
+```yaml
+dimensions:
+  snapshot: { dtype: int }
+  unit: { dtype: str }
+  technology: { dtype: str }
+relations:
+  technology_of: { key: unit, values: technology }
+parameters:
+  capacity: { dims: [technology] }
+variables:
+  dispatch:
+    dims: [snapshot, unit]
+    bounds: { lower: 0, upper: "at(capacity, by=technology_of[technology])" }
+```
+
+$$0 \le \mathit{dispatch}_{t,u} \le \mathrm{capacity}_{\mathrm{technology\_of}(u)} \qquad \forall\, t \in \mathcal{T},\ u \in \mathcal{U}$$
+
+The data has one capacity per technology, and the solver keeps the dispatch
+of each unit at or below the capacity of its technology. The operand of `at`
+is the name of a parameter, and mathspec refuses any other expression there.
+
+Under [`missing: absent`](relations.md#missing) on `technology_of`, a unit
+with no row has no technology. That unit has no upper bound, as under
+[`missing: absent`](absence.md#missing-on-a-parameter) on `capacity`.
+
+A bound may also be a parameter over a dimension that lists its members,
+[spread onto the members](operators.md#at-by-the-members-of-a-dimension), as
+`at(rating, by=connection[unit, port])` on a variable over `unit` and `port`.
+The variable has no bound on that side at a unit and a port that the dimension
+does not list together.
+
+A looked-up bound, like a parameter bound, is over the dimensions of the
+variable or fewer. With `dims: [snapshot]` on `dispatch`, the lookup adds
+`unit`, and mathspec prints:
+
+```text
+Variable 'dispatch': bounds.upper 'at(capacity, by=technology_of[technology])' has dims ['unit'] outside the variable's dims ['snapshot']. Look 'capacity' up through a relation keyed by the variable's dims.
+```
+
+mathspec suggests the rewrite: a relation keyed by a dimension of the
+variable.
 
 ## `objective`
 

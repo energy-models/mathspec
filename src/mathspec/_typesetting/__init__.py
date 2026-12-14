@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Literal, TypedDict, Unpack
 from mathspec._typesetting.latex import LatexFormat
 from mathspec._typesetting.legend import Legend, notice
 from mathspec._typesetting.markdown import MarkdownFormat
-from mathspec._typesetting.symbols import SymbolTable, symbols_for
+from mathspec._typesetting.symbols import Symbols, SymbolTable, resolve
 from mathspec._typesetting.typst import TypstFormat
 from mathspec._typesetting.walk import Walk
 from mathspec._validation import to_spec
@@ -49,11 +49,13 @@ __all__ = [
     'FORMATS',
     'FormatName',
     'SymbolTable',
+    'Symbols',
     'to_latex',
     'to_markdown',
     'to_typst',
     'typeset',
     'typeset_line',
+    'typeset_symbols',
 ]
 
 FormatName = Literal['latex', 'markdown', 'typst']
@@ -76,14 +78,12 @@ class _Options(TypedDict, total=False):
     inline_expressions: bool
 
 
-def _walk(
+def _resolved(
     spec: str | Path | Mapping[str, object] | Spec | Program,
     fmt: FormatName,
     symbols: str | Path | Mapping[str, object] | SymbolTable | None,
-    *,
-    inline_expressions: bool,
-) -> Walk:
-    """The loaded, symbol-resolved walk every renderer builds from spec, format and table."""
+) -> tuple[Program, Symbols, Format]:
+    """The program, symbols and format that [`typeset`][] and [`typeset_symbols`][] both start from."""
     if fmt not in FORMATS:
         msg = f"'{fmt}' is not a format this package prints. Formats: {', '.join(FORMATS)}."
         raise ValueError(msg)
@@ -92,12 +92,47 @@ def _walk(
     if symbols is None:
         symbols = SymbolTable(format_.notation)
     table = symbols if isinstance(symbols, SymbolTable) else SymbolTable.load(symbols)
-    return Walk(
-        program,
-        symbols_for(program, format_, table.checked_against(program)),
-        format_,
-        inline_expressions=inline_expressions,
-    )
+    return program, resolve(program, format_, table.checked_against(program)), format_
+
+
+def _walk(
+    spec: str | Path | Mapping[str, object] | Spec | Program,
+    fmt: FormatName,
+    symbols: str | Path | Mapping[str, object] | SymbolTable | None,
+    *,
+    inline_expressions: bool,
+) -> Walk:
+    """The loaded, symbol-resolved walk every renderer builds from spec, format and table."""
+    return Walk(*_resolved(spec, fmt, symbols), inline_expressions=inline_expressions)
+
+
+def typeset_symbols(
+    spec: str | Path | Mapping[str, object] | Spec | Program,
+    fmt: FormatName,
+    *,
+    symbols: str | Path | Mapping[str, object] | SymbolTable | None = None,
+) -> Symbols:
+    """Return the symbols [`typeset`][] prints for *spec* in *fmt*.
+
+    A tool that lays out its own legend or table reads the symbols here. A name
+    that *symbols* lists keeps that spelling, and every other name has its
+    derived symbol.
+
+    Args:
+        spec: Anything [`mathspec.to_spec`][] accepts, or a [`Program`][].
+        fmt: What spells the math — a [`FormatName`][].
+        symbols: How names print; see [`typeset`][].
+
+    Returns:
+        The [`Symbols`][], each map keyed by the name the spec declares.
+
+    Raises:
+        ValueError: *fmt* names no format.
+        LanguageError: A spec that does not compile.
+        SchemaError: A symbol table entry naming nothing in the spec, or a
+            table written in a notation *fmt* does not read.
+    """
+    return _resolved(spec, fmt, symbols)[1]
 
 
 def typeset(

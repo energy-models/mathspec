@@ -8,13 +8,13 @@ SPDX-License-Identifier: CC-BY-4.0
 The `mathspec` package provides the functions that load, compose, print and
 check the specification of an optimisation model ([a spec](glossary.md#spec)).
 This page lists each of them with its signature, its arguments and the errors
-it raises, grouped by task. The functions you call are at the top level, and
-the classes, constants and errors are in three modules:
+it raises, grouped by task. The functions you call are at the top level. The
+classes, constants, errors and two helpers are in three modules:
 
 | What it is                                                                                                                                     | It lives in        | Such as                                        | Documented on             |
 | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | ---------------------------------------------- | ------------------------- |
 | a function you call                                                                                                                            | `mathspec`         | `to_spec`, `merge`, `typeset`, `advice`        | this page                 |
-| the `Spec` that `to_spec` returns, the entries of a `Spec`, and the operators an expression may call                                           | `mathspec.spec`    | `Spec`, `VariableSpec`, `BUILTIN_NAMES`        | [Spec API](spec.md)       |
+| the `Spec` that `to_spec` returns, the entries of a `Spec`, the operators an expression may call, and the function that checks an entry's name | `mathspec.spec`    | `Spec`, `VariableSpec`, `BUILTIN_NAMES`        | [Spec API](spec.md)       |
 | the `Program` that `spec.program` returns, the nodes of a `Program`, and what mathspec reports without refusing ([advice](glossary.md#advice)) | `mathspec.program` | `Program`, `Sum`, `Mask`, `Advice`             | [Program API](program.md) |
 | an error you catch, and the helper that suggests a name                                                                                        | `mathspec.errors`  | `LanguageError`, `SchemaError`, `did_you_mean` | [Errors](#errors) below   |
 
@@ -22,6 +22,8 @@ the classes, constants and errors are in three modules:
 `SymbolTable` as the `symbols` argument of a function that prints math
 ([a typesetting function](typeset.md)). You pass a `FormatName`, such as
 `'latex'`, as the `fmt` argument of `typeset` or `typeset_line`.
+`typeset_symbols` returns the `Symbols` those functions print with, for a legend
+you lay out yourself.
 
 A module whose name starts with an underscore is private
 ([what counts as public API](../about/what-counts-as-public-api.md)).
@@ -108,6 +110,12 @@ lists the steps.
       show_root_toc_entry: true
       heading_level: 3
 
+::: mathspec.typeset_symbols
+    options:
+      show_root_heading: true
+      show_root_toc_entry: true
+      heading_level: 3
+
 ::: mathspec.FormatName
     options:
       show_root_heading: true
@@ -115,6 +123,12 @@ lists the steps.
       heading_level: 3
 
 ::: mathspec.SymbolTable
+    options:
+      show_root_heading: true
+      show_root_toc_entry: true
+      heading_level: 3
+
+::: mathspec.Symbols
     options:
       show_root_heading: true
       show_root_toc_entry: true

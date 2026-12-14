@@ -972,10 +972,11 @@ def test_a_construct_the_file_does_not_use_is_an_empty_set_rather_than_none():
 
     assert footprint.sos_types == frozenset(), 'a file declaring no sos'
     assert footprint.quadratic == frozenset(), 'a file with no quadratic anywhere'
+    assert footprint.spreads == frozenset(), 'a file with no dimension that lists members'
     assert footprint.domains == {'continuous'}, 'never empty — a program has variables'
-    assert {type(f) for f in (footprint.sos_types, footprint.quadratic, footprint.kinds)} == {frozenset}, (
-        'every field is a set, so one rule reads all of them'
-    )
+    assert {type(f) for f in (footprint.sos_types, footprint.quadratic, footprint.kinds, footprint.spreads)} == {
+        frozenset
+    }, 'every field is a set, so one rule reads all of them'
     assert footprint.quadratic <= set(get_args(QuadraticPosition)), (
         'and the vocabulary a consumer pins its table against'
     )
@@ -997,6 +998,20 @@ def test_a_named_expression_is_not_in_the_footprint():
     assert ParameterReference in {type(n) for n in walk(program.expressions['spend'].expression)}, (
         'though it is in the expression'
     )
+
+
+def test_a_lookup_in_a_bound_alone_is_in_the_footprint():
+    """An engine decides from `kinds` whether it takes a program, and a `Join` only in a bound was not in it."""
+    model = varied(
+        SMALL_MODEL,
+        **{
+            'parameters.ch': {'dims': ['h']},
+            'variables.p.bounds.upper': 'at(ch, by=lk[h])',
+            'constraints': {'k': {'dims': ['g'], 'expression': 'p <= c'}},
+        },
+    )
+
+    assert Join in to_spec(model).program.footprint.kinds, 'the lookup reaches the solver as a bound'
 
 
 def test_a_dimension_carries_the_dtype_its_labels_are_checked_against():

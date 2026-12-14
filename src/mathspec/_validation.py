@@ -18,24 +18,30 @@ a macro formal against a dimension, a curve's links, and every dim rule.
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
+from mathspec._dimensions import aliased, keyed, overlaps, shared_refusal, spreads
+from mathspec._grammar import NAME, columns_of, parse
 from mathspec._operators import OPERATOR_NAMES
 from mathspec._piecewise import Emitted as EmittedCurve
 from mathspec._piecewise import gate_of
 from mathspec._sos import Emitted as EmittedSet
 from mathspec._sos import coefficients
+from mathspec._syntax import FunctionCallNode, NameNode
 from mathspec._yaml import read_spec
-from mathspec.errors import SchemaError, did_you_mean, unordered
-from mathspec.spec import NUMERIC_DTYPES, Spec, implied_relations, labels_of, side_columns
+from mathspec.errors import SchemaError, did_you_mean, listed, unordered
+from mathspec.program import Relation
+from mathspec.spec import NUMERIC_DTYPES, MissingBySpec, Spec, implied_relations, labels_of, side_columns
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Iterable, Iterator, Sequence
     from pathlib import Path
 
-    from mathspec.program import Program, Relation
+    from mathspec._syntax import ColumnsNode
+    from mathspec.program import Program
     from mathspec.spec import PiecewiseLinkSpec, PiecewiseSpec, RelationSpec
 
 
@@ -107,8 +113,11 @@ def reference_errors(spec: Spec) -> list[str]:
     return [
         *_name_collisions(spec),
         *_frame_dimensions(spec),
+        *_members(spec),
+        *_opaque_tuples(spec),
         *_relation_targets(spec),
         *_aliases(spec),
+        *_missing_by(spec),
         *_bound_names(spec),
         *_sos_shapes(spec),
         *_sos_bounds(spec),
@@ -183,9 +192,9 @@ def _given_constraint_collisions(spec: Spec) -> Iterator[str]:
             yield f"Given constraint '{name}' is also declared under 'constraints:'. Delete one of the two."
 
 
-def _frame_dimensions(spec: Spec) -> Iterator[str]:
-    """Every frame is a product of distinct, declared dimensions."""
-    frames = [
+def _frames(spec: Spec) -> list[tuple[str, str, Iterable[str]]]:
+    """Each entry that declares ``dims:``, as its kind, its name and the dims."""
+    return [
         *(('Parameter', name, p.dims) for name, p in spec.parameters.items()),
         *(('Variable', name, v.dims) for name, v in spec.variables.items()),
         *(('Given parameter', name, g.dims) for name, g in spec.given.parameters.items()),
@@ -196,13 +205,83 @@ def _frame_dimensions(spec: Spec) -> Iterator[str]:
         *(('Constraint', name, c.dims) for name, c in spec.constraints.items()),
         *(('Named expression', name, e.dims or ()) for name, e in spec.expressions.items()),
     ]
-    for kind, name, dims in frames:
+
+
+def _frame_dimensions(spec: Spec) -> Iterator[str]:
+    """Every frame is a product of distinct, declared dimensions."""
+    for kind, name, dims in _frames(spec):
         yield from (undeclared_dimension(kind, name, d) for d in dims if d not in spec.dimensions)
         yield from (
             f"{kind} '{name}' names dimension '{d}' twice. Delete one."
             for d, count in Counter(dims).items()
             if count > 1
         )
+
+
+def _members(spec: Spec) -> Iterator[str]:
+    """A dimension lists plain, declared dimensions as its members, each once.
+
+    The relation the entry implies names a column after each member, so one
+    dimension twice is two columns of one name; a second name for it is an
+    alias.
+    """
+    for name, entry in spec.dimensions.items():
+        dims = entry.members
+        yield from (undeclared_dimension('Dimension', name, d) for d in dict.fromkeys(dims) if d not in spec.dimensions)
+        for d in dict.fromkeys(dims):
+            if d in spec.dimensions and (inner := spec.dimensions[d].members):
+                flat = sorted({*dims, *inner} - {d, name})
+                yield (
+                    f"Dimension '{name}' lists '{d}' under 'over:', and '{d}' has members of its own. A member is "
+                    f'a dimension without `over:`. List the members themselves: over: {flat}.'
+                )
+        yield from (
+            f"Dimension '{name}' lists '{d}' twice under 'over:'. Declare an alias of it under dimensions:, "
+            f'from_{d}: {{alias: {aliased(d, spec)}}}, and list both: over: [from_{d}, {d}].'
+            for d, count in Counter(dims).items()
+            if count > 1
+        )
+
+
+def _opaque_tuples(spec: Spec) -> Iterator[str]:
+    """No frame is over dimensions whose cross product pairs tuples that disagree on a member ([`overlaps`][]).
+
+    A dimension with members is opaque, so a frame over two that share a
+    member pairs tuples whose shared member differs, and a frame over one and
+    its member pairs each tuple with every label of the member. The ``where:``
+    of the entry does not change this. A curve is over its ``along:`` too.
+    The join over the members spreads the operands of an entry with an
+    expression, and is a ``where:`` on any other entry, which has none.
+    """
+    frames = [*_frames(spec), *(('piecewise', name, pw.dims) for name, pw in spec.piecewise.items())]
+    for kind, name, dims in frames:
+        shared, beside = overlaps(dims, spec)
+        for group, members in shared:
+            flat = sorted({*dims, *(m for d in group for m in spec.dimensions[d].members)} - set(group))
+            join = (
+                f'and spread each operand onto them: {spreads(group, spec)}'
+                if kind in ('Constraint', 'Named expression')
+                else f'with where: {keyed(group, spec)}'
+            )
+            rewrite = f'Write the entry over the members, dims: [{", ".join(flat)}], {join}'
+            yield shared_refusal(
+                f"{kind} '{name}' lists", ' in dims:', dims, group, members, 'the entry', rewrite, spec
+            )
+        for one, stray in beside:
+            columns = ', '.join(stray)
+            yield (
+                f"{kind} '{name}' lists '{one}' and its member {listed(stray)} in dims:, so the entry would pair "
+                f'every {one} with every {listed(stray, quoted=False)}. Drop {listed(stray)} from dims:, and read '
+                f'it at each {one} as {one}[{columns}], as in at(<operand>, by={one}[{columns}]).'
+            )
+    for name, pw in spec.piecewise.items():
+        for one in sorted(d for d in pw.dims if d in spec.dimensions and pw.along in spec.dimensions[d].members):
+            alias = f'{name}_{pw.along}'
+            yield (
+                f"piecewise '{name}': along: '{pw.along}' is a member of '{one}' in dims:, so the curve would pair "
+                f'every {one} with every {pw.along}. Step along an alias of it, {alias}: '
+                f"{{alias: {aliased(pw.along, spec)}}}, and declare the breakpoints over '{alias}'."
+            )
 
 
 def _relation_targets(spec: Spec) -> Iterator[str]:
@@ -259,31 +338,143 @@ def _aliases(spec: Spec) -> Iterator[str]:
             yield f'{head} is no declared dimension. {did_you_mean(d.alias, spec.dimensions, label="Dimensions")}'
         elif (target := spec.dimensions[d.alias].alias) is not None:
             yield f"{head} is an alias of '{target}' itself. Write alias: {target}."
+        elif members := spec.dimensions[d.alias].members:
+            yield (
+                f"{head} is a dimension with members. Declare '{name}' with the same members instead: "
+                f'{name}: {{over: [{", ".join(members)}]}}.'
+            )
+
+
+def _missing_by(spec: Spec) -> Iterator[str]:
+    """A ``missing: {by: ...}`` names a value column of a relation over a dimension with ``one_of``, so each ``fill:`` label is checked at load."""
+    relations = {
+        **{n: Relation(lk.pairs, lk.key_roles) for n, lk in spec.relations.items()},
+        **implied_relations(spec),
+    }
+    for name, p in spec.parameters.items():
+        if not isinstance(by := p.missing, MissingBySpec):
+            continue
+        selected = _by_column(name, p.dims, by.by, relations)
+        if isinstance(selected, str):
+            yield selected
+            continue
+        target = relations[selected.relation].dim(selected.columns[0])
+        if target not in spec.dimensions:
+            continue
+        if (labels := labels_of(spec, target).one_of) is None:
+            yield f"Parameter '{name}': missing: by: {by.by} reads dimension {_no_labels(spec, target)}"
+            continue
+        yield from (
+            f"Parameter '{name}': missing: by: {by.by}, and fill: names '{label}', which is not a label of "
+            f'{selected}. {did_you_mean(label, labels, label="Labels")}'
+            for label in by.fill
+            if label not in labels
+        )
+
+
+def _no_labels(spec: Spec, target: str) -> str:
+    """Why *target* lists no labels, and the rewrite: ``one_of`` where the dimension that sets its labels takes one.
+
+    An alias takes its labels from the dimension it aliases. A dimension with
+    members, or of a dtype other than ``str``, takes no ``one_of``.
+    """
+    declared = labels_of(spec, target)
+    alias = spec.dimensions[target].alias
+    source = alias if alias in spec.dimensions else target
+    shown = f"'{target}'," if source == target else f"'{target}', an alias of '{source}',"
+    if declared.members:
+        why = 'whose label is a tuple of its members, and a tuple takes no one_of'
+    elif declared.dtype != 'str':
+        why = f'of dtype {declared.dtype}, and one_of takes only str labels'
+    else:
+        return f"{shown} which lists no labels, so fill: cannot be checked. Declare one_of on '{source}'."
+    return f'{shown} {why}, so fill: cannot be checked. Name a column over a str dimension that declares one_of.'
+
+
+def _by_column(name: str, dims: Sequence[str], by: str, relations: Mapping[str, Relation]) -> ColumnsNode | str:
+    """The column *by* names, or why it is not one value column of a relation keyed by dimensions in *dims*.
+
+    *relations* are those ``at(..., by=)`` reads: the declared ones and those
+    a dimension implies. A bare relation name is refused as ``at(..., by=)``
+    refuses it, so a relation may gain a value column without changing what
+    the file means.
+    """
+    context = f"Parameter '{name}': missing: by: {by}"
+    selected = columns_of(by)
+    if selected is None and re.fullmatch(NAME, by) is None:
+        return (
+            f"Parameter '{name}': missing: by: {by!r} is not a relation with its column in brackets. "
+            f'Write by: <relation>[<column>].'
+        )
+    rname = by if selected is None else selected.relation
+    if (lk := relations.get(rname)) is None:
+        return (
+            f"{context} names '{rname}', which is not a relation. {did_you_mean(rname, relations, label='Relations')}"
+        )
+    if not lk.values:
+        return (
+            f"{context} names '{rname}', which has no value column, so it gives a coordinate no label. "
+            f'Name a relation with a value column.'
+        )
+    pick = f"Write by: {rname}[<column>], with a value column of '{rname}': {list(lk.values)}."
+    if selected is None:
+        return f'{context} names the relation and none of its columns. {pick}'
+    if len(selected.columns) > 1:
+        return f'{context} names {len(selected.columns)} columns, and a missing row reads one label. {pick}'
+    column = selected.columns[0]
+    if column in lk.key:
+        return (
+            f"{context} names '{column}', a key column of '{rname}': it holds the coordinate, not a label of it. {pick}"
+        )
+    if column not in lk.values:
+        return (
+            f"{context} names '{column}', which is no column of '{rname}'. "
+            f'{did_you_mean(column, lk.values, label="Value columns")}'
+        )
+    if stray := [d for d in map(lk.dim, lk.key) if d not in dims]:
+        return (
+            f"{context} names '{rname}', which is keyed by {stray}, and the parameter is not over them "
+            f'(dims {list(dims)}). Key the relation by dimensions of the parameter.'
+        )
+    return selected
 
 
 def _bound_names(spec: Spec) -> Iterator[str]:
-    """A named bound is a numeric parameter, declared here or given."""
+    """A named bound is a numeric parameter, declared here or given, bare or looked up through a relation."""
     parameters = {**spec.parameters, **spec.given.parameters}
     for vname, vdef in spec.variables.items():
         for side in ('lower', 'upper'):
             val = getattr(vdef.bounds, side)
             if not isinstance(val, str):
                 continue
-            if val in parameters:
-                dtype = parameters[val].dtype
+            try:
+                name = _bound_parameter(val)
+            except SchemaError as error:
+                yield f"Variable '{vname}' bounds.{side}: {error}"
+                continue
+            if name in parameters:
+                dtype = parameters[name].dtype
                 if dtype not in NUMERIC_DTYPES:
                     yield (
-                        f"Variable '{vname}' bounds.{side}: '{val}' is a {dtype} parameter. Declare it "
+                        f"Variable '{vname}' bounds.{side}: '{name}' is a {dtype} parameter. Declare it "
                         f'dtype: float or int, or bound the variable by a numeric parameter.'
                     )
                 continue
             detail = (
-                f"'{val}' is not a declared parameter. Declare it under 'parameters:', or write a number"
-                if val.isidentifier()
-                else f'bounds take a parameter name or a number, not an expression (got {val!r}). '
-                f'Precompute it as a parameter'
+                f"'{name}' is not a declared parameter. Declare it under 'parameters:', or write a number"
+                if name is not None
+                else f'bounds take a number, a parameter name or at(parameter, by=relation[column]), not an '
+                f'expression (got {val!r}). Precompute it as a parameter'
             )
             yield f"Variable '{vname}' bounds.{side}: {detail}."
+
+
+def _bound_parameter(text: str) -> str | None:
+    """The name a bound reads, bare or as the operand of ``at``; ``None`` for any other expression it parses to."""
+    node = parse(text)
+    if isinstance(node, FunctionCallNode) and node.name == 'at' and node.args:
+        node = node.args[0]
+    return node.name if isinstance(node, NameNode) else None
 
 
 def _sos_shapes(spec: Spec) -> Iterator[str]:
@@ -306,7 +497,13 @@ def _sos_shapes(spec: Spec) -> Iterator[str]:
                 f'to one of these dims.'
             )
         elif entry.type == 2 and not labels_of(spec, entry.along).ordered:
-            yield unordered(context, f'type: 2 along {entry.along}', entry.along, spec.dimensions[entry.along].alias)
+            yield unordered(
+                context,
+                f'type: 2 along {entry.along}',
+                entry.along,
+                spec.dimensions[entry.along].alias,
+                spec.dimensions[entry.along].members,
+            )
         elif entry.variable in claimed:
             yield (
                 f"{context}: variable '{entry.variable}' already carries the set declared by "
@@ -318,10 +515,10 @@ def _sos_shapes(spec: Spec) -> Iterator[str]:
 
 
 def _sos_bounds(spec: Spec) -> Iterator[str]:
-    """A set states what the binaries it expands to state: each side of a member carries a coefficient.
+    """A set states what the binaries it expands to state: each side of an element carries a coefficient.
 
-    The rewrite holds an unpicked member at zero from both sides, so a side
-    the spec leaves open leaves the member free of it. Either coefficient
+    The rewrite holds an unpicked element at zero from both sides, so a side
+    the spec leaves open leaves the element free of it. Either coefficient
     may be a parameter, because a row multiplies by it rather than reading
     it. Decided here rather than where the rewrite runs, so a set the
     language cannot state twice is refused before any data exists.
@@ -334,13 +531,13 @@ def _sos_bounds(spec: Spec) -> Iterator[str]:
         if below is None:
             yield (
                 f"{context}: variable '{entry.variable}' has no lower bound, and the set expands to rows "
-                f'that hold an unpicked member at zero from below as well as above. Declare bounds.lower, '
+                f'that hold an unpicked element at zero from below as well as above. Declare bounds.lower, '
                 f'as a number or a parameter.'
             )
         if above is None:
             yield (
                 f"{context}: variable '{entry.variable}' has no upper bound, and the set expands to rows "
-                f'that hold an unpicked member at zero from above as well as below. Declare bounds.upper, '
+                f'that hold an unpicked element at zero from above as well as below. Declare bounds.upper, '
                 f'as a number or a parameter.'
             )
 
@@ -360,7 +557,13 @@ def _piecewise_references(spec: Spec) -> Iterator[str]:
             yield undeclared_dimension('piecewise', name, pw.along)
             continue
         if not labels_of(spec, pw.along).ordered:
-            yield unordered(context, f'along: {pw.along}', pw.along, spec.dimensions[pw.along].alias)
+            yield unordered(
+                context,
+                f'along: {pw.along}',
+                pw.along,
+                spec.dimensions[pw.along].alias,
+                spec.dimensions[pw.along].members,
+            )
         for d in pw.dims:
             if d not in spec.dimensions:
                 yield undeclared_dimension('piecewise', name, d)

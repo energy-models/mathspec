@@ -6,7 +6,8 @@
 
 The first public state. A [`Spec`][] holds one file's sections as the entries
 below, and [`BUILTIN_NAMES`][] is the closed set of operators an expression in
-one may call. Nothing here has seen data; what the file means is its
+one may call. [`is_name`][] returns whether `to_spec` accepts a string as an
+entry's name in every section. Nothing here has seen data; what the file means is its
 [`program`][mathspec.spec.Spec.program].
 """
 
@@ -35,14 +36,15 @@ from pydantic import (
 )
 
 from mathspec._frozen import Frozen
-from mathspec._grammar import NAME, NAME_RULE, is_name
-from mathspec._operators import BUILTIN_NAMES
+from mathspec._grammar import NAME, NAME_RULE, is_lexical_name
+from mathspec._operators import BUILTIN_NAMES, OPERATOR_NAMES
 from mathspec.errors import did_you_mean, schema_error
 from mathspec.program import (
     ConstraintSense,
     DimensionDtype,
     ObjectiveSense,
     ParameterDtype,
+    ParameterReading,
     PiecewiseMethod,
     Program,
     Relation,
@@ -75,6 +77,7 @@ __all__ = [
     'GivenSpec',
     'GivenVariableSpec',
     'MacroSpec',
+    'MissingBySpec',
     'ObjectiveSpec',
     'ParameterSpec',
     'PiecewiseLinkSpec',
@@ -83,6 +86,7 @@ __all__ = [
     'SosSpec',
     'Spec',
     'VariableSpec',
+    'is_name',
 ]
 
 
@@ -112,6 +116,27 @@ def _by_name[V](entries: Mapping[str, V]) -> Frozen[str, V]:
 
 ByName = Annotated[Frozen[str, _T], AfterValidator(_by_name)]
 """A mapping keyed by name, such as a section's entries, sorted by name as it loads."""
+
+
+def is_name(text: str) -> bool:
+    """Whether `to_spec` accepts *text* as an entry's name in every section.
+
+    A name starts with a letter or an underscore, and contains only letters,
+    digits and underscores after it. It is not a reserved word (``AND``,
+    ``OR``, ``NOT``, ``True`` or ``False``) in any case, and it is not
+    ``inf``, which is the number infinity. It is also not the name of an
+    operator, such as ``sum``, ``count`` or ``position``. Operators are
+    spelled in lower case, so ``Sum`` is a name.
+
+    For an entry of the [flat namespace][name-resolution], such as a dimension
+    or a variable, the function agrees with the name checks of
+    [`to_spec`][mathspec.to_spec]. An entry of ``constraints:``,
+    ``given: constraints:``, ``assumptions:``, ``sos:`` or ``piecewise:`` may
+    also take an operator's name. True does not promise that the entry loads:
+    [`to_spec`][mathspec.to_spec] also refuses two entries with one name,
+    which only the whole file shows.
+    """
+    return is_lexical_name(text) and text not in OPERATOR_NAMES
 
 
 class _StrictSpec(BaseModel):
@@ -195,6 +220,13 @@ def _as_set(model: BaseModel, written: dict[str, object]) -> dict[str, object]:
         for key, value in written.items()
         if key in model.model_fields_set and value is not None and value != {}
     }
+
+
+def _aliased(dimensions: Mapping[object, object], name: object) -> object:
+    """The dimension *name* is an alias of in the raw *dimensions*, or *name* where it is no alias."""
+    entry = dimensions.get(name)
+    alias = entry.get('alias') if isinstance(entry, Mapping) else None
+    return alias or name
 
 
 def _as_yaml(v: object) -> str:
@@ -300,7 +332,7 @@ class RelationSpec(_StrictSpec):
     def _columns_are_names(self) -> RelationSpec:
         """A column named apart from its dimension is a name; one named after its dimension is held to it with the dimension."""
         named = [role for side in (self.key, self.values) if isinstance(side, Mapping) for role in side]
-        if unnamed := [role for role in named if not is_name(role)]:
+        if unnamed := [role for role in named if not is_lexical_name(role)]:
             msg = f'column {unnamed[0]!r} is not a name. {NAME_RULE}'
             raise ValueError(msg)
         return self
@@ -358,16 +390,73 @@ class DimensionSpec(_StrictSpec):
     """Whether the order in which the data gives the labels is part of the spec. An operator may step or count only along
     an ordered dimension. On any other dimension, the order of the rows has no meaning.
     """
+    over: Dims | None = None
+    """The members of the dimension, a list of dimensions; an alias lists one dimension twice. A label of the dimension is
+    then one tuple of member labels, and the entry implies a relation of the same name with one value column per member.
+    The order of the members has no meaning.
+    """
+    missing: RelationMissing = 'absent'
+    """Whether every combination of member labels needs a tuple. Under ``absent``, the data lists the tuples that exist.
+    Under ``refused``, a tool refuses data that leaves a combination out.
+    """
     alias: str | None = None
     """The dimension whose labels this one has, under a second name, so an entry can be over the same labels twice. It
     takes that dimension's dtype, labels and order, and has the map ``<this>[<that>]`` from each label to itself.
     """
     description: str | None = None
 
+    @property
+    def members(self) -> tuple[str, ...]:
+        """The members, sorted by name; empty for a dimension without ``over:``."""
+        return self.over or ()
+
+    @field_validator('over', mode='after')
+    @classmethod
+    def _lists_a_member(cls, v: object) -> object:
+        if v is not None and not v:
+            raise ValueError('lists no member. List at least one dimension, or leave `over:` out.')
+        return v
+
+    @field_validator('missing', mode='before')
+    @classmethod
+    def _absent_or_refused(cls, v: object) -> object:
+        """A tuple is a label, so no value fills a combination the data leaves out."""
+        if v not in get_args(RelationMissing):
+            msg = (
+                f'missing: {_as_yaml(v)} on a dimension, which takes absent or refused. A combination of member '
+                f'labels with no tuple is not in the dimension, or is refused.'
+            )
+            raise ValueError(msg)
+        return v
+
+    @model_validator(mode='after')
+    def _members_or_labels(self) -> Self:
+        """A label of a dimension with members is a tuple, so the keys that describe one plain label do not apply."""
+        if self.over is None:
+            if 'missing' in self.model_fields_set:
+                raise ValueError(
+                    '`missing:` is on a dimension without `over:`, and it states whether every combination of the '
+                    'members needs a tuple. Delete `missing:`, or list the members under `over:`.'
+                )
+            return self
+        if self.ordered:
+            raise ValueError(
+                f'`ordered: true` is on a dimension with `over:`, and mathspec orders no dimension with members. '
+                f'Declare the entry that steps over {list(self.members)}, with `where:` a relation that lists the tuples, and '
+                f'declare the member it steps along `ordered: true`.'
+            )
+        for key in ('dtype', 'one_of'):
+            if key in self.model_fields_set and getattr(self, key) is not None:
+                raise ValueError(
+                    f'`{key}:` is on a dimension with `over:`, where the label is the tuple of its members. Delete '
+                    f'`{key}:` here, and write the {key}: of a member on that member.'
+                )
+        return self
+
     @model_validator(mode='after')
     def _alias_takes_the_rest(self) -> DimensionSpec:
         """An alias has the labels of its dimension, so a key that would set its own is refused."""
-        if self.alias is not None and (own := sorted(self.model_fields_set & {'dtype', 'one_of', 'ordered'})):
+        if self.alias is not None and (own := sorted(self.model_fields_set & {'dtype', 'one_of', 'ordered', 'over'})):
             listed = ', '.join(f'{key}:' for key in own)
             msg = (
                 f"is an alias of '{self.alias}', and takes its dtype, labels and order from it. Delete {listed}, or "
@@ -401,6 +490,114 @@ class DimensionSpec(_StrictSpec):
         return v
 
 
+def _a_reading(v: object) -> object:
+    """``inf`` is a string to YAML and a number to the expression grammar, so it is taken as the number."""
+    if v is None:
+        raise _missing_null(
+            'a parameter', 'Write absent for a row that is not there, or leave the key out for refused.'
+        )
+    if v in ('inf', '-inf'):
+        return float(cast('str', v))
+    if isinstance(v, str) and v not in get_args(RelationMissing):
+        msg = f'missing is the string {v!r}. It takes {_WORDS}, or a value: a number, true or false.'
+        raise ValueError(msg)
+    if isinstance(v, float) and math.isnan(v):
+        msg = 'missing is nan, and a parameter has no nan value. Write a number, or one of ' + _WORDS + '.'
+        raise ValueError(msg)
+    return v
+
+
+def _on_dtype(v: object, dtype: object) -> object:
+    """*v* as a float where *dtype* is ``float`` and *v* an integer, so a spec holds one number for ``1`` and ``1.0``."""
+    return float(v) if dtype == 'float' and isinstance(v, int) and not isinstance(v, bool) else v
+
+
+def _misfit(v: ParameterReading, dtype: ParameterDtype, key: str | None) -> str | None:
+    """Why *v* cannot fill a row of a *dtype* column, or ``None`` where it can: a label has no value to fill.
+
+    *key* is the ``fill:`` label or the ``otherwise:`` that sets *v* in a reading
+    per label, and ``None`` for a plain ``missing:``.
+    """
+    shown = f'missing: {_as_yaml(v)}' if key is None else f'missing: {_as_yaml(v)} under {key}'
+    if dtype == 'str' and not isinstance(v, str):
+        return f'{shown} on a str parameter, which takes refused or absent. A label has no value to fill.'
+    if isinstance(v, str):
+        return None
+    if dtype == 'bool' and not isinstance(v, bool):
+        return f'{shown} on a bool parameter, which takes true or false.'
+    if dtype != 'bool' and isinstance(v, bool):
+        return f'{shown} on a {dtype} parameter, which takes a number. Write 1 or 0.'
+    if dtype == 'int' and isinstance(v, float):
+        return f'{shown} on an int parameter, which takes an integer. Write one, or declare dtype: float.'
+    return None
+
+
+def _a_label_reading(v: object) -> object:
+    """``null`` at a label reads as ``refused`` or as ``otherwise:``, which a label left out takes, so it is refused."""
+    if v is None:
+        msg = (
+            'fill: null at a label says nothing. Write absent for a row that is not there, refused for a row the '
+            'data must have, or delete the label to take the reading of otherwise:.'
+        )
+        raise ValueError(msg)
+    return _a_reading(v)
+
+
+_Reading = Annotated[RelationMissing | bool | int | float, BeforeValidator(_a_reading), WithJsonSchema(_MISSING_SCHEMA)]
+_LabelReading = Annotated[
+    RelationMissing | bool | int | float, BeforeValidator(_a_label_reading), WithJsonSchema(_MISSING_SCHEMA)
+]
+
+
+class MissingBySpec(_StrictSpec):
+    """A ``missing:`` that reads a missing row by the label a relation gives its coordinate.
+
+    ``by:`` names one value column of a relation keyed by dimensions of the
+    parameter, as ``relation[column]``. ``fill:`` maps labels of that column to
+    a reading each, and ``otherwise:`` reads every other coordinate,
+    ``refused`` where it is left out. Each reading is one that a plain
+    ``missing:`` takes::
+
+        relations:
+          component_of: {key: entity, values: component}
+        parameters:
+          sign:
+            dims: [entity]
+            missing:
+              by: component_of[component]
+              fill: {Load: -1, ShuntImpedance: -1}
+              otherwise: 1
+    """
+
+    _label: ClassVar[str] = "a parameter's 'missing:'"
+
+    by: str
+    fill: ByName[_LabelReading]
+    otherwise: _Reading = 'refused'
+
+    @field_validator('fill', mode='before')
+    @classmethod
+    def _names_a_label(cls, v: object) -> object:
+        """A ``fill:`` with no label reads every missing row as ``otherwise:``, which a plain ``missing:`` says."""
+        if v == {}:
+            raise ValueError('lists no label. Name at least one, or write the reading itself as missing:.')
+        return v
+
+    @property
+    def readings(self) -> tuple[ParameterReading, ...]:
+        """Every reading a missing row may take, by label, ``otherwise`` last."""
+        return (*self.fill.values(), self.otherwise)
+
+    @property
+    def keyed(self) -> list[tuple[str, ParameterReading]]:
+        """Each reading with the key that sets it, as the file spells it: ``fill: <label>`` by label, ``otherwise:`` last."""
+        return [*((f'fill: {label}', r) for label, r in self.fill.items()), ('otherwise:', self.otherwise)]
+
+    def keys_reading(self, reading: ParameterReading) -> list[str]:
+        """The keys that set *reading*. A flag and a number are two readings, though ``True == 1``."""
+        return [key for key, r in self.keyed if r == reading and isinstance(r, bool) == isinstance(reading, bool)]
+
+
 class ParameterSpec(_StrictSpec):
     """A declared parameter with dims and dtype, the coordinates it has, and what a missing row of its data means."""
 
@@ -412,55 +609,43 @@ class ParameterSpec(_StrictSpec):
     """The condition that limits the coordinates of the parameter, in the condition grammar. Where it is false, the
     parameter is absent and a tool drops its rows of data there. ``missing:`` applies where it is true.
     """
-    missing: Annotated[RelationMissing | bool | int | float, WithJsonSchema(_MISSING_SCHEMA)] = 'refused'
+    missing: _Reading | MissingBySpec = 'refused'
     description: str | None = None
 
     @field_validator('missing', mode='before')
     @classmethod
-    def _a_reading_or_a_value(cls, v: object, info: ValidationInfo[object]) -> object:
-        """``inf`` is a string to YAML and a number to the expression grammar, so it is taken as the number.
+    def _a_mapping_is_by(cls, v: object, info: ValidationInfo[object]) -> object:
+        """A mapping is a [`MissingBySpec`][], so a refusal names the form written and not each form ``missing:`` takes.
 
-        A number on a float parameter loads as a float, so ``1`` and ``1.0`` are one spec and write one text.
+        A number on a float parameter loads as a float, in a mapping too, so ``1`` and ``1.0`` are one spec and write one
+        text.
         """
-        if v is None:
-            raise _missing_null(
-                'a parameter', 'Write absent for a row that is not there, or leave the key out for refused.'
-            )
-        if v in ('inf', '-inf'):
-            return float(cast('str', v))
-        if isinstance(v, str) and v not in get_args(RelationMissing):
-            msg = f'missing is the string {v!r}. It takes {_WORDS}, or a value: a number, true or false.'
-            raise ValueError(msg)
-        if isinstance(v, float) and math.isnan(v):
-            msg = 'missing is nan, and a parameter has no nan value. Write a number, or one of ' + _WORDS + '.'
-            raise ValueError(msg)
-        if info.data.get('dtype') == 'float' and isinstance(v, int) and not isinstance(v, bool):
-            return float(v)
-        return v
+        dtype = info.data.get('dtype')
+        if not isinstance(v, dict):
+            return _on_dtype(_a_reading(v), dtype)
+        by = cast('dict[str, object]', v)
+        if isinstance(fill := by.get('fill'), dict):
+            by = {**by, 'fill': {label: _on_dtype(x, dtype) for label, x in cast('dict[str, object]', fill).items()}}
+        if 'otherwise' in by:
+            by = {**by, 'otherwise': _on_dtype(by['otherwise'], dtype)}
+        return MissingBySpec.model_validate(by)
 
     @model_validator(mode='after')
     def _a_value_fits_the_dtype(self) -> ParameterSpec:
         """A value fills rows of the column, so it has the column's dtype, and a label has none."""
-        v = self.missing
-        if self.dtype == 'str' and not isinstance(v, str):
-            msg = f'missing: {_as_yaml(v)} on a str parameter, which takes refused or absent. A label has no value to fill.'
-            raise ValueError(msg)
-        if isinstance(v, str):
-            return self
-        if self.dtype == 'bool' and not isinstance(v, bool):
-            msg = f'missing: {_as_yaml(v)} on a bool parameter, which takes true or false.'
-            raise ValueError(msg)
-        if self.dtype != 'bool' and isinstance(v, bool):
-            msg = f'missing: {_as_yaml(v)} on a {self.dtype} parameter, which takes a number. Write 1 or 0.'
-            raise ValueError(msg)
-        if self.dtype == 'int' and isinstance(v, float):
-            msg = f'missing: {_as_yaml(v)} on an int parameter, which takes an integer. Write one, or declare dtype: float.'
+        keyed = self.missing.keyed if isinstance(self.missing, MissingBySpec) else [(None, self.missing)]
+        if msg := next(filter(None, (_misfit(v, self.dtype, key) for key, v in keyed)), None):
             raise ValueError(msg)
         return self
 
+    @property
+    def readings(self) -> tuple[ParameterReading, ...]:
+        """Every reading a missing row may take: the one ``missing:`` names, or each of a [`MissingBySpec`][]."""
+        return self.missing.readings if isinstance(self.missing, MissingBySpec) else (self.missing,)
+
 
 class BoundsSpec(_StrictSpec):
-    """Variable bounds — each side is a finite number, a parameter name, or ``None`` where it is open.
+    """Variable bounds — each side is a finite number, a parameter name, ``at(parameter, by=relation[column])``, or ``None`` where it is open.
 
     An omitted bound leaves the variable unbounded on that side, not
     implicitly non-negative. An infinity is refused: an open side is ``null``,
@@ -697,7 +882,7 @@ class MacroSpec(_StrictSpec):
         if twice := sorted({formal for formal in formals if formals.count(formal) > 1}):
             msg = f'formal {twice[0]!r} is named twice. Give each formal its own name.'
             raise ValueError(msg)
-        if unnamed := [formal for formal in formals if not is_name(formal)]:
+        if unnamed := [formal for formal in formals if not is_lexical_name(formal)]:
             msg = f'formal {unnamed[0]!r} is not a name. {NAME_RULE}'
             raise ValueError(msg)
         return self
@@ -1283,6 +1468,38 @@ class Spec(_StrictSpec):
         )
         raise ValueError(msg)
 
+    @model_validator(mode='before')
+    @classmethod
+    def _members_listed(cls, data: object) -> object:
+        """A member is named after its dimension, so one dimension twice is an alias and the dimension, not two roles.
+
+        The rewrite of a mapping under ``over:`` declares an alias of what each
+        value is, since an alias of an alias is refused, so the check reads
+        every dimension the file declares.
+        """
+        dimensions = data.get('dimensions') if isinstance(data, Mapping) else None
+        if not isinstance(dimensions, Mapping):
+            return data
+        declared = cast('Mapping[object, object]', dimensions)
+        for name, entry in declared.items():
+            over = entry.get('over') if isinstance(entry, Mapping) else None
+            if not isinstance(over, Mapping):
+                continue
+            mapping = cast('Mapping[object, object]', over)
+            aliases = ', '.join(
+                f'{role}: {{alias: {_aliased(declared, dim)}}}' for role, dim in mapping.items() if role != dim
+            )
+            names = f'over: [{", ".join(map(str, mapping))}]'
+            rewrite = (
+                f'Name each member that repeats a dimension as an alias of it under dimensions:, {aliases}, and list '
+                f'the names: {names}.'
+                if aliases
+                else f'List the dimensions: {names}.'
+            )
+            msg = f'dimensions.{name}.over: takes a list of dimensions, not a mapping. {rewrite}'
+            raise ValueError(msg)
+        return data
+
     @model_serializer(mode='wrap')
     def _drop_absence(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
         """Absence is not serialised: a null, an empty mapping, a section declaring nothing, each part dropping its own.
@@ -1375,7 +1592,7 @@ class Spec(_StrictSpec):
             for section, value in sections
             if isinstance(value, Mapping)
             for name in value
-            if not is_name(name)
+            if not is_lexical_name(name)
         ]
         if errors:
             raise ValueError('\n'.join(errors))
@@ -1404,14 +1621,15 @@ def implied_relations(spec: Spec) -> dict[str, Relation]:
     """Each relation a dimension implies, under the name of that dimension; the data has no table for one.
 
     An alias implies the relation from each of its labels to the same label of
-    the dimension it aliases, read as ``<alias>[<dimension>]``. The file
-    declares none of them under ``relations:``, so none collides with the
-    dimension it is named after.
+    the dimension it aliases, read as ``<alias>[<dimension>]``. A dimension
+    with members implies the relation from each tuple to its member labels,
+    read as ``<dimension>[<member>]``. The file declares none of them under
+    ``relations:``, so none collides with the dimension it is named after.
     """
     return {
-        name: Relation(((name, name), (d.alias, d.alias)), (name,))
+        name: Relation(((name, name), *columns), (name,))
         for name, d in spec.dimensions.items()
-        if d.alias is not None and d.alias in spec.dimensions
+        if (columns := ((d.alias, d.alias),) if d.alias in spec.dimensions else tuple((m, m) for m in d.members))
     }
 
 

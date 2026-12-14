@@ -12,6 +12,13 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 
 ## Upcoming version
 
+- feat(api): a tool imports is_name from mathspec.spec ([#1086](https://github.com/energy-models/mathspec/pull/1086))
+- feat(api): a tool reads the symbols typeset prints ([#1087](https://github.com/energy-models/mathspec/pull/1087))
+- feat(language): a missing row reads per relation label ([#1008](https://github.com/energy-models/mathspec/pull/1008))
+- feat(language): at spreads a tuple over its members ([#1025](https://github.com/energy-models/mathspec/pull/1025))
+- feat(language): a dimension lists its members ([#1014](https://github.com/energy-models/mathspec/pull/1014))
+- feat(language): a bound reads a member's parameter ([#1013](https://github.com/energy-models/mathspec/pull/1013))
+- feat(language): a case may branch on at(…, by=…) ([#1012](https://github.com/energy-models/mathspec/pull/1012))
 - feat(language): a dimension may alias another's labels ([#1029](https://github.com/energy-models/mathspec/pull/1029))
 - perf(language): a large spec loads 2.5 times as fast ([#1045](https://github.com/energy-models/mathspec/pull/1045))
 - docs(language): the grammars come from the parser ([#1050](https://github.com/energy-models/mathspec/pull/1050))

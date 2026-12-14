@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 from mathspec._dimensions import check_spec
 from mathspec._divisors import spared_by, zero_divisor_refusals
 from mathspec._expansion import parse_template
+from mathspec._grammar import columns_of
 from mathspec._piecewise import (
     assumptions_of,
     declaration_of,
@@ -51,11 +52,11 @@ from mathspec.program import (
     GivenParameter,
     GivenTargets,
     Mask,
+    MissingBy,
     NamedCondition,
     NamedExpression,
     Objective,
     Parameter,
-    ParameterReference,
     Program,
     Sos,
     Variable,
@@ -63,12 +64,12 @@ from mathspec.program import (
     children,
     variables_of,
 )
-from mathspec.spec import labels_of
+from mathspec.spec import MissingBySpec, labels_of
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-    from mathspec.program import Expression, Gate, JoinColumns
+    from mathspec.program import Expression, Gate, JoinColumns, ParameterMissing, ParameterReading
     from mathspec.spec import AssumptionSpec, Spec
 
 
@@ -149,14 +150,19 @@ def lower(spec: Spec) -> Program:
     parameter_masks = _parameter_masks(spec, ns, errors)
 
     variables = {}
+    declared: dict[str, tuple[Expression | None, Expression | None]] = {}
     for vname, vdef in spec.variables.items():
         where = resolve_condition_text(vdef.where, ns, f"Variable '{vname}'", errors, self_variable=vname)
         if where is not None and (refusal := self_existence(where, vname, f"Variable '{vname}'")) is not None:
             errors.append(refusal)
-        if vdef.domain == 'binary':
-            lower_bound, upper_bound = Constant(0.0, dims=()), Constant(1.0, dims=())
-        else:
-            lower_bound, upper_bound = _bound(vdef.bounds.lower, ns), _bound(vdef.bounds.upper, ns)
+        context = f"Variable '{vname}' bounds"
+        declared[vname] = (
+            _bound(vdef.bounds.lower, ns, f'{context}.lower', errors),
+            _bound(vdef.bounds.upper, ns, f'{context}.upper', errors),
+        )
+        lower_bound, upper_bound = (
+            (Constant(0.0, dims=()), Constant(1.0, dims=())) if vdef.domain == 'binary' else declared[vname]
+        )
         variables[vname] = Variable(
             vdef.dims,
             where=mask_of(where),
@@ -224,7 +230,7 @@ def lower(spec: Spec) -> Program:
 
     program = Program(
         parameters={
-            name: Parameter(pdef.dims, pdef.dtype, pdef.missing, pdef.description, parameter_masks.get(name))
+            name: Parameter(pdef.dims, pdef.dtype, _missing(pdef.missing), pdef.description, parameter_masks.get(name))
             for name, pdef in spec.parameters.items()
         },
         variables=variables,
@@ -236,6 +242,8 @@ def lower(spec: Spec) -> Program:
                 one_of=labels.one_of,
                 ordered=labels.ordered,
                 alias=ddef.alias,
+                over=ddef.members,
+                missing=ddef.missing,
                 description=ddef.description,
             )
             for name, ddef in spec.dimensions.items()
@@ -271,7 +279,7 @@ def lower(spec: Spec) -> Program:
     )
     if errors := [*emitted_name_errors(spec, program), *refused_under_where(program, spec)]:
         raise SchemaError('\n'.join(errors))
-    check_spec(spec, program)
+    check_spec(spec, program, declared)
     return program
 
 
@@ -400,11 +408,12 @@ def _zero_divisor_refusals(
     return list(dict.fromkeys(found))
 
 
-def _bound(value: float | str | None, ns: Namespace) -> Constant | ParameterReference | None:
+def _bound(value: float | str | None, ns: Namespace, context: str, errors: list[str]) -> Expression | None:
+    """A bound as the program holds it: a number, or the parameter or the lookup of one that the text names."""
     if value is None:
         return None
     if isinstance(value, str):
-        return ParameterReference(value, dims=ns.leaf_dims[value])
+        return resolve_expression_text(value, ns, context, errors, ceiling=None)
     return Constant(value, dims=())
 
 
@@ -492,3 +501,12 @@ def _decided_where(context: str, text: str, *, value: bool) -> str:
         f'{context}: the `where:` condition {text!r} folds to false, so the assumption is checked on no row. '
         f'Delete the entry, or write a `where:` condition the data can satisfy.'
     )
+
+
+def _missing(missing: ParameterReading | MissingBySpec) -> ParameterMissing:
+    """The program's ``missing``: a [`MissingBySpec`][mathspec.spec.MissingBySpec] sealed into a [`MissingBy`][mathspec.program.MissingBy]."""
+    if isinstance(missing, MissingBySpec):
+        by = columns_of(missing.by)
+        assert by is not None and len(by.columns) == 1, 'reference_errors refuses any other by:'
+        return MissingBy(by.relation, by.columns[0], missing.fill, missing.otherwise)
+    return missing
