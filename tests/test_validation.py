@@ -4479,10 +4479,44 @@ def test_a_lookup_that_states_what_stands_there_wrongly_is_refused(expression, f
         assert fragment in message, message
 
 
-def test_a_lookup_in_a_condition_takes_no_fill():
-    """A condition is false where its lookup reads nothing, so `missing=` has nothing to say there."""
-    message = _refusal(**_cap('p <= 1', **{'constraints.cap.where': 'at(r, by=g[h], missing=0)'}))
-    assert "at(<condition>) does not take 'missing='. It takes only 'by='." in message
+_FILL_IN_A_CONDITION = (
+    "at(missing=5) is in a condition, and a lookup in a condition does not take 'missing='. The comparison is "
+    'false where the lookup reads nothing. Leave missing= out.'
+)
+
+
+@pytest.mark.parametrize(
+    ('patch', 'fragment'),
+    [
+        pytest.param(
+            {'constraints.cap.where': 'at(r, by=g[h], missing=0)'},
+            "at(<condition>) does not take 'missing='. It takes only 'by='.",
+            id='a-lookup-of-a-condition',
+        ),
+        pytest.param(
+            {'constraints.cap.where': 'at(d, by=g[h], missing=5) > 0'},
+            _FILL_IN_A_CONDITION,
+            id='a-lookup-compared-in-a-constraint-where',
+        ),
+        pytest.param(
+            {'variables.p.where': 'at(d, by=g[h], missing=5) > 0'},
+            _FILL_IN_A_CONDITION,
+            id='a-lookup-compared-in-a-variable-where',
+        ),
+        pytest.param(
+            {'expressions': {'e': 'at(d, by=g[h], missing=5)'}, 'constraints.cap.where': 'e > 0'},
+            _FILL_IN_A_CONDITION,
+            id='a-lookup-compared-through-a-named-expression',
+        ),
+    ],
+)
+def test_a_lookup_in_a_condition_takes_no_fill(patch, fragment):
+    """A condition is false where its lookup reads nothing, so `missing=` has nothing to say there.
+
+    A lookup compared in a `where:` loaded with its fill, and `footprint.fills` did not name it.
+    """
+    message = _refusal(**_cap('p <= 1', **patch))
+    assert fragment in message, message
 
 
 def test_a_bound_looked_up_through_a_mapping_takes_a_fill():
