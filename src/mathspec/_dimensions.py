@@ -617,7 +617,7 @@ def _check_condition_dims(mask: Mask | None, frame: frozenset[str], context: str
     The refusal names the leaf that left the frame, reading its dims as
     [`dims`][mathspec.program.Mask.dims] does.
     """
-    if mask is None:
+    if mask is None or frame.issuperset(mask.dims):
         return
 
     for atom in mask.atoms:
