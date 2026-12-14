@@ -121,10 +121,10 @@ With data attached, a piece of software that reads a spec
 ([a tool](../glossary.md#tool)) assembles the table of a dimension from
 sources of data. The source named after the dimension contains only its labels
 ([or its tuples](dimensions.md#the-data-contract)), and an alias has no source.
-Each mapping has its own source, named `subject[mapping]` as an expression
-reads it. Its columns are the key of the subject, which is the column of the
+Each mapping has its own source, named `subject.mapping`: its subject and its
+name, joined by a dot. Its columns are the key of the subject, which is the column of the
 dimension or one column per member, and one column named after the mapping.
-So `line[bus1]` has the columns `line` and `bus1`, and `connection[bus]` has
+So `line.bus1` has the columns `line` and `bus1`, and `connection.bus` has
 the columns `port`, `unit` and `bus`. A tool requires four things of the
 source of a mapping:
 

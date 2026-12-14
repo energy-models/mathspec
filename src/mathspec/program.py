@@ -537,7 +537,7 @@ class Table:
 
     The data has one source per dimension, named after it, with its labels, or
     one column per member and one row per tuple. Each mapping has its own
-    source, named ``subject[mapping]``: the key of the subject and a column
+    source, named ``subject.mapping``: the key of the subject and a column
     named after the mapping, with one row per label at most. A label with no
     row has no label, which a mapping in [`partial`][] allows. A tool refuses
     a null, and a value that is no label of its column's dimension, which
