@@ -107,28 +107,13 @@ def lower(spec: Spec) -> Program:
         raise SchemaError('\n'.join(errors))
     ns = Namespace(spec)
     _check_macros(spec, ns, errors)
-    entries: dict[str, ExpressionReference] = {}
-    for name in spec.expressions:
-        node, refusals = ns.named_entry(name)
-        errors.extend(refusals)
-        if node is not None:
-            entries[name] = node
+    entries = _named_expressions(spec, ns, errors)
     terms = _terms(entries, spec, ns, errors)
-    conditions: dict[str, NamedCondition] = {}
-    for name, entry in spec.conditions.items():
-        named, refusals = ns.condition_entry(name)
-        errors.extend(refusals)
-        if named is not None:
-            body = Mask(named.body)
-            conditions[name] = NamedCondition(body, body.dims, entry.description)
+    conditions = _named_conditions(spec, ns, errors)
     parameter_masks = _parameter_masks(spec, ns, errors)
     variables, declared = _variables(spec, ns, errors)
     constraints = _constraints(spec, ns, errors)
-    objective = None
-    if spec.objective is not None:
-        expression = resolve_expression_text(spec.objective.expression, ns, 'The objective', errors, ceiling=2)
-        if expression is not None:
-            objective = Objective(spec.objective.sense, expression, spec.objective.description)
+    objective = _objective(spec, ns, errors)
     assumptions = {
         name: assumption
         for name, entry in spec.assumptions.items()
@@ -150,18 +135,7 @@ def lower(spec: Spec) -> Program:
         variables=variables,
         constraints=constraints,
         objective=objective,
-        dimensions={
-            name: Dimension(
-                dtype=labels_of(spec, name).dtype,
-                one_of=labels_of(spec, name).one_of,
-                ordered=labels_of(spec, name).ordered,
-                alias=declared.alias,
-                over=declared.members,
-                missing=declared.missing,
-                description=declared.description,
-            )
-            for name, declared in spec.dimensions.items()
-        },
+        dimensions=_dimensions(spec),
         dimension_tables=ns.tables,
         sos={
             name: Sos(sdef.variable, sdef.along, sos_type=sdef.type, description=sdef.description)
@@ -180,24 +154,71 @@ def lower(spec: Spec) -> Program:
             for name, entry in entries.items()
         },
         conditions=conditions,
-        given=GivenTargets(
-            {n: GivenParameter(g.dims, g.dtype, g.description) for n, g in spec.given.parameters.items()},
-            *(
-                {n: Given(g.dims, g.description) for n, g in group.items()}
-                for group in (
-                    spec.given.variables,
-                    spec.given.constraints,
-                    spec.given.expressions,
-                    spec.given.conditions,
-                )
-            ),
-        ),
+        given=_given(spec),
         description=spec.description,
     )
     if errors := [*emitted_name_errors(spec, program), *refused_under_where(program, spec)]:
         raise SchemaError('\n'.join(errors))
     check_spec(spec, program, declared)
     return program
+
+
+def _named_expressions(spec: Spec, ns: Namespace, errors: list[str]) -> dict[str, ExpressionReference]:
+    """Each ``expressions:`` entry that resolves, in file order."""
+    entries: dict[str, ExpressionReference] = {}
+    for name in spec.expressions:
+        node, refusals = ns.named_entry(name)
+        errors.extend(refusals)
+        if node is not None:
+            entries[name] = node
+    return entries
+
+
+def _named_conditions(spec: Spec, ns: Namespace, errors: list[str]) -> dict[str, NamedCondition]:
+    """Each ``conditions:`` entry that resolves, in file order."""
+    conditions: dict[str, NamedCondition] = {}
+    for name, entry in spec.conditions.items():
+        named, refusals = ns.condition_entry(name)
+        errors.extend(refusals)
+        if named is not None:
+            body = Mask(named.body)
+            conditions[name] = NamedCondition(body, body.dims, entry.description)
+    return conditions
+
+
+def _objective(spec: Spec, ns: Namespace, errors: list[str]) -> Objective | None:
+    """The objective, where the file sets one and its expression resolves."""
+    if spec.objective is None:
+        return None
+    expression = resolve_expression_text(spec.objective.expression, ns, 'The objective', errors, ceiling=2)
+    return None if expression is None else Objective(spec.objective.sense, expression, spec.objective.description)
+
+
+def _dimensions(spec: Spec) -> dict[str, Dimension]:
+    """Each declared dimension, its labels read off the dimension it aliases."""
+    return {
+        name: Dimension(
+            dtype=labels_of(spec, name).dtype,
+            one_of=labels_of(spec, name).one_of,
+            ordered=labels_of(spec, name).ordered,
+            alias=declared.alias,
+            over=declared.members,
+            missing=declared.missing,
+            description=declared.description,
+        )
+        for name, declared in spec.dimensions.items()
+    }
+
+
+def _given(spec: Spec) -> GivenTargets:
+    """What the file reads under ``given:`` and another file declares."""
+    return GivenTargets(
+        {n: GivenParameter(g.dims, g.dtype, g.description) for n, g in spec.given.parameters.items()},
+        *(
+            {n: Given(g.dims, g.description) for n, g in group.items()}
+            for group in (spec.given.variables, spec.given.constraints, spec.given.expressions, spec.given.conditions)
+        ),
+    )
 
 
 def _declared_curves(

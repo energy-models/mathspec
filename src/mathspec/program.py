@@ -1774,19 +1774,7 @@ def _atom_names(atom: TypedCondition) -> frozenset[str]:
         case DimensionTablePairComparison():
             return frozenset({atom.name, atom.other})
         case ExpressionComparison():
-            names: set[str] = set(parameters_of(atom.left, atom.right))
-            for node in walk(atom.left, atom.right):
-                if isinstance(node, Cases):
-                    names.update(*(region.when.names_read for region in node.regions))
-                elif isinstance(node, Join):
-                    names.add(node.columns.name)
-                elif isinstance(node, (Translate, WindowSum)):
-                    if node.partition is not None:
-                        names.add(node.partition.name)
-                    amount = node.offset if isinstance(node, Translate) else node.width
-                    if isinstance(amount, str):
-                        names.add(amount)
-            return frozenset(names)
+            return _expression_names(atom.left, atom.right)
         case CountComparison():
             return atom.condition.names_read
         case TranslatedCondition():
@@ -1797,6 +1785,23 @@ def _atom_names(atom: TypedCondition) -> frozenset[str]:
             return frozenset()
         case _:
             assert_never(atom)
+
+
+def _expression_names(*roots: Expression) -> frozenset[str]:
+    """The entries expressions read: their parameters, the tables they read through, offsets, widths and regions."""
+    names: set[str] = set(parameters_of(*roots))
+    for node in walk(*roots):
+        if isinstance(node, Cases):
+            names.update(*(region.when.names_read for region in node.regions))
+        elif isinstance(node, Join):
+            names.add(node.columns.name)
+        elif isinstance(node, (Translate, WindowSum)):
+            if node.partition is not None:
+                names.add(node.partition.name)
+            amount = node.offset if isinstance(node, Translate) else node.width
+            if isinstance(amount, str):
+                names.add(amount)
+    return frozenset(names)
 
 
 def _conjuncts(where: Condition) -> tuple[Condition, ...]:
@@ -1819,21 +1824,20 @@ def _fold(node: Condition) -> Condition:
         if isinstance(operand, Not):
             return operand.operand
         return Not(operand)
-    if isinstance(node, And):
-        left, right = _fold(node.left), _fold(node.right)
-        if isinstance(left, BooleanLiteral):
-            return right if left.value else left
-        if isinstance(right, BooleanLiteral):
-            return left if right.value else right
-        return And(left, right)
-    if isinstance(node, Or):
-        left, right = _fold(node.left), _fold(node.right)
-        if isinstance(left, BooleanLiteral):
-            return left if left.value else right
-        if isinstance(right, BooleanLiteral):
-            return right if right.value else left
-        return Or(left, right)
+    if isinstance(node, And | Or):
+        return _fold_connective(node)
     return node
+
+
+def _fold_connective(node: And | Or) -> Condition:
+    """An ``AND`` or an ``OR`` with a literal side decided: the literal where it decides, else the other side."""
+    left, right = _fold(node.left), _fold(node.right)
+    decides = isinstance(node, Or)
+    if isinstance(left, BooleanLiteral):
+        return left if left.value is decides else right
+    if isinstance(right, BooleanLiteral):
+        return right if right.value is decides else left
+    return And(left, right) if isinstance(node, And) else Or(left, right)
 
 
 @dataclass(frozen=True)
@@ -1988,8 +1992,6 @@ class _Ties:
 
         *row* is the constraint whose rows the block builds, or ``None``: a
         coupling reported against a block without a row is never a linking row.
-        A coordinate read through a dimension table waits on the table and the
-        non-key columns whose labels decide the reach, as a file writes them.
         """
         if row is not None:
             self.rows[label] = row
@@ -2000,17 +2002,20 @@ class _Ties:
             elif isinstance(node, Sum):
                 self.sum(node, label, reductions_couple=reductions_couple)
             elif isinstance(node, Join) and not node.columns.axes:
-                columns = node.columns
-                read = [role for role in (*columns.joined, *columns.grouped) if role in columns.table.values]
-                through = f'{columns.name}[{", ".join(read)}]' if read else columns.name
-                for dimension in columns.dropped_dims:
-                    self.waits_on(dimension, label, through, 'coordinate')
+                self.lookup(node.columns, label)
             elif isinstance(node, (Translate, WindowSum)):
                 self.step(node, label)
         for candidate in masks:
             for atom in candidate.atoms if candidate is not None else ():
                 if isinstance(atom, DimensionPosition):
                     self.report('restarts', atom.name, label, f'counts a position along {atom.name}')
+
+    def lookup(self, columns: JoinColumns, label: str) -> None:
+        """A coordinate read through a dimension table waits on the table and the columns whose labels decide it."""
+        read = [role for role in (*columns.joined, *columns.grouped) if role in columns.table.values]
+        through = f'{columns.name}[{", ".join(read)}]' if read else columns.name
+        for dimension in columns.dropped_dims:
+            self.waits_on(dimension, label, through, 'coordinate')
 
     def sum(self, node: Sum, label: str, *, reductions_couple: bool) -> None:
         for axis in node.over:
