@@ -178,9 +178,6 @@ _MISSING_SCHEMA: dict[str, object] = {
 }
 
 
-_WORDS = ', '.join(get_args(LabelMissing))
-
-
 def _as_set(model: BaseModel, written: dict[str, object]) -> dict[str, object]:
     """*written* cut to the fields *model*'s input set, less a null and an empty mapping, which say nothing."""
     return {
@@ -188,13 +185,6 @@ def _as_set(model: BaseModel, written: dict[str, object]) -> dict[str, object]:
         for key, value in written.items()
         if key in model.model_fields_set and value is not None and value != {}
     }
-
-
-def _aliased(dimensions: Mapping[object, object], name: object) -> object:
-    """The dimension *name* is an alias of in the raw *dimensions*, or *name* where it is no alias."""
-    entry = dimensions.get(name)
-    alias = entry.get('alias') if isinstance(entry, Mapping) else None
-    return alias or name
 
 
 def _as_yaml(v: object) -> str:
@@ -205,9 +195,6 @@ def _as_yaml(v: object) -> str:
 def _missing_null(kind: str, rewrite: str) -> ValueError:
     """``missing: null`` reads as either the default or an absent row, so it is refused for the word that says which."""
     return ValueError(f'missing: null on {kind} says nothing. {rewrite}')
-
-
-_FORMULATIONS: tuple[Formulation, ...] = ('piecewise', 'sos')
 
 
 def _also_written_as(
@@ -259,7 +246,7 @@ class MappingSpec(_StrictSpec):
 
     @field_validator('missing', mode='before')
     @classmethod
-    def _refused_or_absent(cls, v: object) -> object:
+    def _missing(cls, v: object) -> object:
         """A label is data, so no value fills a gap in a mapping."""
         if v is None:
             raise _missing_null(
@@ -322,14 +309,14 @@ class DimensionSpec(_StrictSpec):
 
     @field_validator('over', mode='after')
     @classmethod
-    def _lists_a_member(cls, v: object) -> object:
+    def _over(cls, v: object) -> object:
         if v is not None and not v:
             raise ValueError('lists no member. List at least one dimension, or leave `over:` out.')
         return v
 
     @field_validator('missing', mode='before')
     @classmethod
-    def _absent_or_refused(cls, v: object) -> object:
+    def _missing(cls, v: object) -> object:
         """A tuple is a label, so no value fills a combination the data leaves out."""
         if v not in get_args(LabelMissing):
             msg = (
@@ -340,32 +327,29 @@ class DimensionSpec(_StrictSpec):
         return v
 
     @model_validator(mode='after')
-    def _members_or_labels(self) -> Self:
-        """A label of a dimension with members is a tuple, so the keys that describe one plain label do not apply."""
+    def _check(self) -> Self:
+        """A label of a dimension with members is a tuple, so the keys that describe one plain label do not apply.
+
+        An alias has the labels of its dimension, so a key that would set its own is refused.
+        """
         if self.over is None:
             if 'missing' in self.model_fields_set:
                 raise ValueError(
                     '`missing:` is on a dimension without `over:`, and it states whether every combination of the '
                     'members needs a tuple. Delete `missing:`, or list the members under `over:`.'
                 )
-            return self
-        if self.ordered:
+        elif self.ordered:
             raise ValueError(
                 f'`ordered: true` is on a dimension with `over:`, and mathspec orders no dimension with members. '
                 f'Declare the entry that steps over {list(self.members)}, with `where:` this dimension, and '
                 f'declare the member it steps along `ordered: true`.'
             )
         for key in ('dtype', 'one_of'):
-            if key in self.model_fields_set and getattr(self, key) is not None:
+            if self.over is not None and key in self.model_fields_set and getattr(self, key) is not None:
                 raise ValueError(
                     f'`{key}:` is on a dimension with `over:`, where the label is the tuple of its members. Delete '
                     f'`{key}:` here, and write the {key}: of a member on that member.'
                 )
-        return self
-
-    @model_validator(mode='after')
-    def _alias_takes_the_rest(self) -> DimensionSpec:
-        """An alias has the labels of its dimension, so a key that would set its own is refused."""
         if self.alias is not None and (own := sorted(self.model_fields_set & {'dtype', 'one_of', 'ordered', 'over'})):
             listed = ', '.join(f'{key}:' for key in own)
             msg = (
@@ -377,7 +361,7 @@ class DimensionSpec(_StrictSpec):
 
     @field_validator('one_of', mode='before')
     @classmethod
-    def _strings_listed_once(cls, v: object, info: ValidationInfo[object]) -> object:
+    def _one_of(cls, v: object, info: ValidationInfo[object]) -> object:
         """A number or a flag in YAML is not the label its text spells, so it is refused; the dtype is checked first."""
         if v is not None and info.data.get('dtype', 'str') != 'str':
             raise ValueError(
@@ -409,10 +393,10 @@ def _a_reading(v: object) -> object:
         )
         raise ValueError(msg)
     if isinstance(v, str) and v not in get_args(LabelMissing):
-        msg = f'missing is the string {v!r}. It takes {_WORDS}, or a value: a number, true or false.'
+        msg = f'missing is the string {v!r}. It takes refused, absent, or a value: a number, true or false.'
         raise ValueError(msg)
     if isinstance(v, float) and math.isnan(v):
-        msg = 'missing is nan, and a parameter has no nan value. Write a number, or one of ' + _WORDS + '.'
+        msg = 'missing is nan, and a parameter has no nan value. Write a number, or one of refused, absent.'
         raise ValueError(msg)
     return v
 
@@ -420,22 +404,6 @@ def _a_reading(v: object) -> object:
 def _on_dtype(v: object, dtype: object) -> object:
     """*v* as a float where *dtype* is ``float`` and *v* an integer, so a spec holds one number for ``1`` and ``1.0``."""
     return float(v) if dtype == 'float' and isinstance(v, int) and not isinstance(v, bool) else v
-
-
-def _misfit(v: ParameterReading, dtype: ParameterDtype, key: str | None) -> str | None:
-    """Why *v* cannot fill a row of a *dtype* column, or ``None`` where it can; *key* is the reading per label that sets it."""
-    shown = f'missing: {_as_yaml(v)}' if key is None else f'missing: {_as_yaml(v)} under {key}'
-    if dtype == 'str' and not isinstance(v, str):
-        return f'{shown} on a str parameter, which takes refused or absent. A label has no value to fill.'
-    if isinstance(v, str):
-        return None
-    if dtype == 'bool' and not isinstance(v, bool):
-        return f'{shown} on a bool parameter, which takes true or false.'
-    if dtype != 'bool' and isinstance(v, bool):
-        return f'{shown} on a {dtype} parameter, which takes a number. Write 1 or 0.'
-    if dtype == 'int' and isinstance(v, float):
-        return f'{shown} on an int parameter, which takes an integer. Write one, or declare dtype: float.'
-    return None
 
 
 def _a_label_reading(v: object) -> object:
@@ -484,7 +452,7 @@ class MissingBySpec(_StrictSpec):
 
     @field_validator('fill', mode='before')
     @classmethod
-    def _names_a_label(cls, v: object) -> object:
+    def _fill(cls, v: object) -> object:
         """A ``fill:`` with no label reads every missing row as ``otherwise:``, which a plain ``missing:`` says."""
         if v == {}:
             raise ValueError('lists no label. Name at least one, or write the reading itself as missing:.')
@@ -521,7 +489,7 @@ class ParameterSpec(_StrictSpec):
 
     @field_validator('missing', mode='before')
     @classmethod
-    def _a_mapping_is_by(cls, v: object, info: ValidationInfo[object]) -> object:
+    def _missing(cls, v: object, info: ValidationInfo[object]) -> object:
         """A mapping is a [`MissingBySpec`][], so a refusal names the form written; a number on a float parameter loads as a float."""
         dtype = info.data.get('dtype')
         if not isinstance(v, dict):
@@ -534,10 +502,23 @@ class ParameterSpec(_StrictSpec):
         return MissingBySpec.model_validate(by)
 
     @model_validator(mode='after')
-    def _a_value_fits_the_dtype(self) -> ParameterSpec:
+    def _check(self) -> ParameterSpec:
         """A value fills rows of the column, so it has the column's dtype, and a label has none."""
-        keyed = self.missing.keyed if isinstance(self.missing, MissingBySpec) else [(None, self.missing)]
-        if msg := next(filter(None, (_misfit(v, self.dtype, key) for key, v in keyed)), None):
+        dtype = self.dtype
+        for key, v in self.missing.keyed if isinstance(self.missing, MissingBySpec) else [(None, self.missing)]:
+            shown = f'missing: {_as_yaml(v)}' if key is None else f'missing: {_as_yaml(v)} under {key}'
+            if dtype == 'str' and not isinstance(v, str):
+                msg = f'{shown} on a str parameter, which takes refused or absent. A label has no value to fill.'
+            elif isinstance(v, str):
+                continue
+            elif dtype == 'bool' and not isinstance(v, bool):
+                msg = f'{shown} on a bool parameter, which takes true or false.'
+            elif dtype != 'bool' and isinstance(v, bool):
+                msg = f'{shown} on a {dtype} parameter, which takes a number. Write 1 or 0.'
+            elif dtype == 'int' and isinstance(v, float):
+                msg = f'{shown} on an int parameter, which takes an integer. Write one, or declare dtype: float.'
+            else:
+                continue
             raise ValueError(msg)
         return self
 
@@ -562,7 +543,7 @@ class BoundsSpec(_StrictSpec):
 
     @field_validator('lower', 'upper', mode='before')
     @classmethod
-    def _a_number_or_a_name(cls, v: object, info: ValidationInfo[object]) -> object:
+    def _bound(cls, v: object, info: ValidationInfo[object]) -> object:
         if isinstance(v, bool):
             msg = f'bounds.{info.field_name} is a boolean. Write a number or a parameter name.'
             raise ValueError(msg)
@@ -575,7 +556,7 @@ class BoundsSpec(_StrictSpec):
         return v
 
     @model_validator(mode='after')
-    def _literals_do_not_cross(self) -> BoundsSpec:
+    def _check(self) -> BoundsSpec:
         """Two numbers that leave no value between them are refused; a named bound is data."""
         if isinstance(self.lower, float) and isinstance(self.upper, float) and self.lower > self.upper:
             msg = (
@@ -602,7 +583,7 @@ class VariableSpec(_StrictSpec):
 
     @field_validator('missing', mode='before')
     @classmethod
-    def _absent_or_a_number(cls, v: object, info: ValidationInfo[object]) -> object:
+    def _missing(cls, v: object, info: ValidationInfo[object]) -> object:
         """A variable has no data, so ``refused`` does not apply to it, and only a finite number can stand for it.
 
         The number stands for the variable where its mask leaves it out, so a mask
@@ -779,7 +760,7 @@ class MacroSpec(_StrictSpec):
     description: str | None = None
 
     @model_validator(mode='after')
-    def _check_formals(self) -> MacroSpec:
+    def _check(self) -> MacroSpec:
         formals = [*self.args, *self.kwargs]
         if twice := sorted({formal for formal in formals if formals.count(formal) > 1}):
             msg = f'formal {twice[0]!r} is named twice. Give each formal its own name.'
@@ -865,11 +846,11 @@ class ExpressionSpec(_StrictSpec):
 
     @model_validator(mode='before')
     @classmethod
-    def _from_string(cls, data: object) -> object:
+    def _read(cls, data: object) -> object:
         return {'expression': data} if isinstance(data, str) else data
 
     @model_validator(mode='after')
-    def _one_form_or_the_other(self) -> Self:
+    def _check(self) -> Self:
         """One ``expression:``, or ``cases:`` with the ``otherwise:`` and ``dims:`` they need."""
         if self.cases and self.expression is not None:
             msg = 'the named expression has both `expression:` and `cases:`. Keep one of them.'
@@ -943,7 +924,7 @@ class ConditionSpec(_StrictSpec):
 
     @model_validator(mode='before')
     @classmethod
-    def _from_string(cls, data: object) -> object:
+    def _read(cls, data: object) -> object:
         return {'condition': data} if isinstance(data, str) else data
 
     @classmethod
@@ -992,7 +973,7 @@ class AssumptionSpec(_StrictSpec):
 
     @model_validator(mode='before')
     @classmethod
-    def _from_string(cls, data: object) -> object:
+    def _read(cls, data: object) -> object:
         return {'holds': data} if isinstance(data, str) else data
 
     @classmethod
@@ -1042,7 +1023,7 @@ class PiecewiseLinkSpec(_StrictSpec):
 
     @model_validator(mode='before')
     @classmethod
-    def _from_list(cls, data: object) -> object:
+    def _read(cls, data: object) -> object:
         if isinstance(data, list):
             if not 2 <= len(data) <= 3:
                 msg = f'each link is [expression, values] or [expression, values, sign], got {data!r}.'
@@ -1072,20 +1053,6 @@ _PIECEWISE_METHODS = {
     'incremental': 'a filled fraction per segment, each filled only once the one before it is full, ordered by a binary',
     'convex': 'nothing, so the weights range over the hull, which is a pure LP',
     'lp': 'no weights, but one row per segment line, plus the two rows holding the domain',
-}
-
-
-_TWO_LINKS = {
-    'lp': 'It states the curve as its segment lines, and a line is one quantity against another.',
-    'convex': (
-        'It relaxes the weights onto the hull, which is exact only in the direction of the sign on the '
-        'bounded link, and with more than two links there is no single direction to check.'
-    ),
-}
-
-_NO_WALK = {
-    'lp': 'A segment line has one x quantity, and a walked link is one quantity at many coordinates.',
-    'convex': 'It checks one values parameter against another, and a walk puts them over different dimensions.',
 }
 
 
@@ -1141,7 +1108,7 @@ class PiecewiseSpec(_StrictSpec):
 
     @model_validator(mode='before')
     @classmethod
-    def _check_dims(cls, data: object) -> object:
+    def _read(cls, data: object) -> object:
         if isinstance(data, dict) and data.get('dims') is None:
             msg = (
                 'a piecewise entry declares dims:, the dimensions with one curve per coordinate, as a variable '
@@ -1153,7 +1120,7 @@ class PiecewiseSpec(_StrictSpec):
 
     @field_validator('method', mode='wrap')
     @classmethod
-    def _check_method(cls, v: object, handler: ValidatorFunctionWrapHandler) -> PiecewiseMethod:
+    def _method(cls, v: object, handler: ValidatorFunctionWrapHandler) -> PiecewiseMethod:
         try:
             return cast('PiecewiseMethod', handler(v))
         except ValidationError:
@@ -1162,17 +1129,28 @@ class PiecewiseSpec(_StrictSpec):
             raise ValueError(msg) from None
 
     @model_validator(mode='after')
-    def _check_method_shape(self) -> PiecewiseSpec:
+    def _check(self) -> PiecewiseSpec:
         walked = [key for key, link in self.links.items() if link.walks]
         if walked and self.method in ('convex', 'lp'):
+            why = (
+                'A segment line has one x quantity, and a walked link is one quantity at many coordinates.'
+                if self.method == 'lp'
+                else 'It checks one values parameter against another, and a walk puts them over different dimensions.'
+            )
             msg = (
                 f"method: {self.method} does not take a link that walks a mapping (link '{walked[0]}'). "
-                f'{_NO_WALK[self.method]} Use method: adjacency, sos2 or incremental.'
+                f'{why} Use method: adjacency, sos2 or incremental.'
             )
             raise ValueError(msg)
         if self.method in ('convex', 'lp') and len(self.links) != 2:
+            why = (
+                'It states the curve as its segment lines, and a line is one quantity against another.'
+                if self.method == 'lp'
+                else 'It relaxes the weights onto the hull, which is exact only in the direction of the sign on the '
+                'bounded link, and with more than two links there is no single direction to check.'
+            )
             msg = (
-                f'method: {self.method} takes exactly two links. {_TWO_LINKS[self.method]} Write two links, or use '
+                f'method: {self.method} takes exactly two links. {why} Write two links, or use '
                 f'method: adjacency, sos2 or incremental.'
             )
             raise ValueError(msg)
@@ -1186,7 +1164,7 @@ class PiecewiseSpec(_StrictSpec):
 
     @field_validator('links')
     @classmethod
-    def _check_links(cls, v: Frozen[str, PiecewiseLinkSpec]) -> Frozen[str, PiecewiseLinkSpec]:
+    def _links(cls, v: Frozen[str, PiecewiseLinkSpec]) -> Frozen[str, PiecewiseLinkSpec]:
         if unnamed := [key for key in v if not re.fullmatch(NAME, key)]:
             msg = (
                 f'links: {unnamed} {"is" if len(unnamed) == 1 else "are"} not a name. The name of a link is part of '
@@ -1233,7 +1211,7 @@ class SosSpec(_StrictSpec):
 
     @field_validator('type', mode='wrap')
     @classmethod
-    def _check_type(cls, v: object, handler: ValidatorFunctionWrapHandler) -> SosType:
+    def _type(cls, v: object, handler: ValidatorFunctionWrapHandler) -> SosType:
         orders = ' or '.join(str(t) for t in sorted(get_args(SosType)))
         msg = f'sos type is {v!r}. Write type: {orders}.'
         if type(v) is not int:  # True == 1 == 1.0, and a set of order True is nothing
@@ -1346,7 +1324,7 @@ class Spec(_StrictSpec):
 
     @field_validator('mappings', mode='before')
     @classmethod
-    def _dim_is_written(cls, v: object) -> object:
+    def _mappings(cls, v: object) -> object:
         """A mapping always writes ``dim:``, so a bare dimension name gets the entry it stands for."""
         if not isinstance(v, dict):
             return v
@@ -1362,7 +1340,7 @@ class Spec(_StrictSpec):
 
     @field_validator('version')
     @classmethod
-    def _check_version(cls, v: int) -> int:
+    def _version(cls, v: int) -> int:
         """Refuse a surface this reader does not know — never interpret it."""
         if v in SUPPORTED_VERSIONS:
             return v
@@ -1377,7 +1355,7 @@ class Spec(_StrictSpec):
 
     @model_validator(mode='before')
     @classmethod
-    def _members_listed(cls, data: object) -> object:
+    def _read(cls, data: object) -> object:
         """A member is named after its dimension, so one dimension twice is an alias and the dimension, not two roles."""
         dimensions = data.get('dimensions') if isinstance(data, Mapping) else None
         if not isinstance(dimensions, Mapping):
@@ -1388,8 +1366,9 @@ class Spec(_StrictSpec):
             if not isinstance(over, Mapping):
                 continue
             mapping = cast('Mapping[object, object]', over)
+            alias_of = {d: e.get('alias') for d, e in declared.items() if isinstance(e, Mapping)}
             aliases = ', '.join(
-                f'{role}: {{alias: {_aliased(declared, dim)}}}' for role, dim in mapping.items() if role != dim
+                f'{role}: {{alias: {alias_of.get(dim) or dim}}}' for role, dim in mapping.items() if role != dim
             )
             names = f'over: [{", ".join(map(str, mapping))}]'
             rewrite = (
@@ -1403,7 +1382,8 @@ class Spec(_StrictSpec):
         return data
 
     @model_serializer(mode='wrap')
-    def _drop_absence(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+    @override
+    def _set_fields(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
         """Absence is not serialised: a null, an empty mapping, a section declaring nothing.
 
         An empty list stays (``dims: []`` is a scalar), and ``version`` is always
@@ -1466,7 +1446,12 @@ class Spec(_StrictSpec):
         Raises:
             ValueError: *kinds* names something that is not a formulation.
         """
-        wanted = _formulations(kinds)
+        every = get_args(Formulation)
+        if unknown := [kind for kind in kinds if kind not in every]:
+            spelled = ' and '.join(repr(kind) for kind in every)
+            msg = f'{unknown[0]!r} is not a formulation. Expand {spelled}, or pass none of them for every one.'
+            raise ValueError(msg)
+        wanted = [kind for kind in every if not kinds or kind in kinds]
         from mathspec._piecewise import expand_piecewise, expand_sets
 
         expanded = expand_piecewise(self) if 'piecewise' in wanted else self
@@ -1475,8 +1460,11 @@ class Spec(_StrictSpec):
         return expanded
 
     @model_validator(mode='after')
-    def _names_are_names(self) -> Spec:
-        """Every entry is keyed by something an expression could write as a name, read off the spec's own mappings."""
+    def _check(self) -> Spec:
+        """Every entry is keyed by something an expression could write as a name.
+
+        Then every rule that reads across entries, and every expression and condition.
+        """
         sections = [*self, *((f'given: {kind}', group) for kind, group in self.given)]
         errors = [
             f'{section}: {name!r} is not a name. {NAME_RULE}'
@@ -1487,24 +1475,5 @@ class Spec(_StrictSpec):
         ]
         if errors:
             raise ValueError('\n'.join(errors))
-
-        return self
-
-    @model_validator(mode='after')
-    def _lower(self) -> Spec:
-        """Every rule that reads across entries, then every expression and condition."""
         _ = self.program
         return self
-
-
-def _formulations(asked: tuple[str, ...]) -> tuple[Formulation, ...]:
-    """What *asked* names, in ``_FORMULATIONS`` order — all of them where it names none.
-
-    Raises:
-        ValueError: A name that is not a formulation.
-    """
-    if unknown := [kind for kind in asked if kind not in _FORMULATIONS]:
-        spelled = ' and '.join(repr(kind) for kind in _FORMULATIONS)
-        msg = f'{unknown[0]!r} is not a formulation. Expand {spelled}, or pass none of them for every one.'
-        raise ValueError(msg)
-    return tuple(kind for kind in _FORMULATIONS if not asked or kind in asked)
