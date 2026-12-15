@@ -37,7 +37,7 @@ if TYPE_CHECKING:
 
 SHARED_SECTIONS = ('dimensions', 'mappings')
 
-SETTINGS: dict[str, frozenset[str]] = {'dimensions': frozenset({'ordered'}), 'mappings': frozenset({'missing'})}
+PATCH_FIELDS: dict[str, frozenset[str]] = {'dimensions': frozenset({'ordered'}), 'mappings': frozenset({'missing'})}
 """The fields of a dimension or a mapping, other than ``description``, that a patch may change. A patch may change no
 other field of one that its base declares.
 """
@@ -88,8 +88,33 @@ def merge(fragments: Sequence[Source], description: str | None = None) -> Spec:
         FileNotFoundError: A ``str`` with no newline that names no file.
         TypeError: *fragments* is one path rather than a list.
     """
-    loaded = {name: _fragment(name, fragment) for name, fragment in _labelled(fragments, 'fragments').items()}
+    loaded = {name: _load_fragment(name, fragment) for name, fragment in _by_name(fragments, 'fragments').items()}
     read = {name: spec.to_dict() for name, spec in loaded.items()}
+    merged: dict[str, object] = {'version': _check_versions(read)}
+    if description is not None:
+        merged['description'] = description
+    for section in SHARED_SECTIONS:
+        if section_merged := _merge_section(read, section, _entry_label(section), 'give one of them a name of its own'):
+            merged[section] = section_merged
+    given = {name: spec.given.model_dump(exclude_unset=True) for name, spec in loaded.items()}
+    readings = {
+        kind: _merge_section(given, kind, label, 'read it over the same dims', owner=GivenSpec)
+        for kind, label in GIVEN_KINDS.items()
+    }
+    for section in OWNED_SECTIONS:
+        if owned := _merge_owned(read, section):
+            merged[section] = owned
+    if expressions := _merge_expressions(loaded, merged, readings['expressions'], read):
+        merged['expressions'] = expressions
+    if left := _merge_given(read, merged, loaded, readings):
+        merged['given'] = left
+    if objective := _merge_objective(read):
+        merged['objective'] = objective
+    return to_spec(merged)
+
+
+def _check_versions(read: Mapping[str, dict[str, object]]) -> int:
+    """The one language version every fragment is written against."""
     versions = {name: cast('int', sections['version']) for name, sections in read.items()}
     if len(set(versions.values())) > 1:
         spelled = ', '.join(f"'{name}' says {version}" for name, version in versions.items())
@@ -97,36 +122,22 @@ def merge(fragments: Sequence[Source], description: str | None = None) -> Spec:
             f'the fragments are written against different language versions: {spelled}. Write every '
             f'fragment against the same version.'
         )
-    merged: dict[str, object] = {'version': next(iter(versions.values()), 0)}
-    if description is not None:
-        merged['description'] = description
-    for section in SHARED_SECTIONS:
-        if agreed := _agreed(read, section, _singular(section), 'give one of them a name of its own'):
-            merged[section] = agreed
-    asked = {name: spec.given.model_dump(exclude_unset=True) for name, spec in loaded.items()}
-    readings = {
-        kind: _agreed(asked, kind, label, 'read it over the same dims', owner=GivenSpec)
-        for kind, label in GIVEN_KINDS.items()
-    }
-    for section in OWNED_SECTIONS:
-        if claimed := _claimed(read, section):
-            merged[section] = claimed
-    if expressions := _summed(loaded, merged, readings['expressions'], read):
-        merged['expressions'] = expressions
-    if given := _folded(read, merged, loaded, readings):
-        merged['given'] = given
-    if len(setters := [name for name, sections in read.items() if sections.get('objective')]) > 1:
-        first, second, *_ = setters
+    return next(iter(versions.values()), 0)
+
+
+def _merge_objective(read: Mapping[str, dict[str, object]]) -> object:
+    """The objective of the one fragment that sets it, or ``None`` where none does."""
+    fragments = [name for name, sections in read.items() if sections.get('objective')]
+    if len(fragments) > 1:
+        first, second, *_ = fragments
         raise LanguageError(
             f"fragments '{first}' and '{second}' both set the objective. Set it in one fragment, read a sum "
             f"under 'given: expressions:' there, and add each part to it with `adds_to:`."
         )
-    if setters:
-        merged['objective'] = read[setters[0]]['objective']
-    return to_spec(merged)
+    return read[fragments[0]]['objective'] if fragments else None
 
 
-def _labelled(sources: Sequence[Source], noun: str) -> dict[str, Source]:
+def _by_name(sources: Sequence[Source], noun: str) -> dict[str, Source]:
     """*sources* under what a refusal calls each: a path as the list gives it, and anything else its place; a lone string is refused."""
     if isinstance(sources, str | Path):
         msg = f'the {noun} are a list, and this is one path: pass [{str(sources)!r}].'
@@ -139,7 +150,7 @@ def _labelled(sources: Sequence[Source], noun: str) -> dict[str, Source]:
     }
 
 
-def _fragment(name: str, source: Source) -> Spec:
+def _load_fragment(name: str, source: Source) -> Spec:
     """One fragment loaded as the spec it is on its own, refused under its own name where it is not one."""
     try:
         return to_spec(source)
@@ -151,7 +162,7 @@ def _fragment(name: str, source: Source) -> Spec:
         raise type(e)(msg) from None
 
 
-def _author_of(read: Mapping[str, dict[str, object]], section: str, key: str) -> str:
+def _fragment_of(read: Mapping[str, dict[str, object]], section: str, key: str) -> str:
     """The first fragment declaring *key* under *section*, for a message that names both sides."""
     return next(name for name, sections in read.items() if key in _mapping(sections.get(section)))
 
@@ -159,12 +170,12 @@ def _author_of(read: Mapping[str, dict[str, object]], section: str, key: str) ->
 def _read(owner: type[BaseModel], section: str, entry: object) -> BaseModel:
     """*entry* as the schema reads it, so a field written at its default and one left out read the same."""
     try:
-        return _entry_class(owner, section).model_validate(entry)
+        return _entry_model(owner, section).model_validate(entry)
     except ValidationError as e:
         raise schema_error(e) from None
 
 
-def _by_read(mappings: object) -> dict[str, object]:
+def _flat_mappings(mappings: object) -> dict[str, object]:
     """A ``mappings:`` section with each mapping under ``subject[mapping]``, so the section composes as one level of entries."""
     flat: dict[str, object] = {}
     for subject, declared in _mapping(mappings).items():
@@ -175,7 +186,7 @@ def _by_read(mappings: object) -> dict[str, object]:
 
 
 def _by_subject(flat: Mapping[str, object]) -> dict[str, dict[str, object]]:
-    """A section [`_by_read`][] flattened, nested again under each subject."""
+    """A section [`_flat_mappings`][] flattened, nested again under each subject."""
     nested: dict[str, dict[str, object]] = {}
     for read, entry in flat.items():
         subject, _, key = read.partition('[')
@@ -189,13 +200,13 @@ def _same(owner: type[BaseModel], section: str, a: object, b: object, *, aside: 
     return all(getattr(x, f) == getattr(y, f) for f in type(x).model_fields if f not in aside)
 
 
-def _restates(section: str, declared: object, restated: dict[str, object], *, aside: frozenset[str]) -> bool:
+def _same_as_declared(section: str, declared: object, restated: dict[str, object], *, aside: frozenset[str]) -> bool:
     """Whether a patch's *restated* fields declare an entry as *declared* does, each field in *aside* apart.
 
     A restatement the schema refuses on its own does not say what the base
     says, so the patch's refusal names the rewrite.
     """
-    known = restated.keys() <= _entry_class(Spec, section).model_fields.keys()
+    known = restated.keys() <= _entry_model(Spec, section).model_fields.keys()
     try:
         return _same(Spec, section, declared, restated, aside=aside)
     except SchemaError:
@@ -204,7 +215,7 @@ def _restates(section: str, declared: object, restated: dict[str, object], *, as
         return False
 
 
-def _agreed(
+def _merge_section(
     read: Mapping[str, dict[str, object]],
     section: str,
     label: str,
@@ -220,7 +231,7 @@ def _agreed(
     [`_ordered`][]. *owner* is the schema class that reads each entry.
     """
     if section == 'mappings':
-        read = {name: {**sections, section: _by_read(sections.get(section))} for name, sections in read.items()}
+        read = {name: {**sections, section: _flat_mappings(sections.get(section))} for name, sections in read.items()}
     merged: dict[str, object] = {}
     for name, sections in read.items():
         for key, entry in _mapping(sections.get(section)).items():
@@ -228,19 +239,24 @@ def _agreed(
                 merged[key] = entry
             elif not _same(owner, section, merged[key], entry, aside=frozenset({'description', 'ordered'})):
                 raise LanguageError(
-                    f"fragments '{_author_of(read, section, key)}' and '{name}' say different things about "
+                    f"fragments '{_fragment_of(read, section, key)}' and '{name}' say different things about "
                     f'the {label} {key!r}: {merged[key]!r} against {entry!r}. Make the two identical, '
                     f'or {repair}.'
                 )
             else:
                 merged[key] = _ordered(section, merged[key], entry)
+    _merge_descriptions(read, section, merged)
+    return dict(_by_subject(merged)) if section == 'mappings' else merged
+
+
+def _merge_descriptions(read: Mapping[str, dict[str, object]], section: str, merged: dict[str, object]) -> None:
+    """Give each entry of *merged* the first description a fragment writes for it."""
     for key, entry in merged.items():
         descriptions = (
             _mapping(_mapping(sections.get(section)).get(key)).get('description') for sections in read.values()
         )
         if said := next((said for said in descriptions if said), None):
             merged[key] = {**_mapping(entry), 'description': said}
-    return dict(_by_subject(merged)) if section == 'mappings' else merged
 
 
 def _ordered(section: str, kept: object, entry: object) -> object:
@@ -250,16 +266,16 @@ def _ordered(section: str, kept: object, entry: object) -> object:
     return kept
 
 
-def _claimed(read: Mapping[str, dict[str, object]], section: str) -> dict[str, object]:
+def _merge_owned(read: Mapping[str, dict[str, object]], section: str) -> dict[str, object]:
     """One section of owned entries, a name claimed twice being the refusal."""
     merged: dict[str, object] = {}
     for name, sections in read.items():
         for key, entry in _mapping(sections.get(section)).items():
             if key in merged:
-                author = _author_of(read, section, key)
-                if section == 'expressions' and (target := _adds(read[author], key) or _adds(sections, key)):
+                first = _fragment_of(read, section, key)
+                if section == 'expressions' and (target := _adds(read[first], key) or _adds(sections, key)):
                     raise LanguageError(
-                        f"fragments '{author}' and '{name}' both declare the expression {key!r}, which a fragment "
+                        f"fragments '{first}' and '{name}' both declare the expression {key!r}, which a fragment "
                         f"adds to {target!r} as a term. Give each fragment's term a name of its own, such as "
                         f'one after its component.'
                     )
@@ -270,8 +286,8 @@ def _claimed(read: Mapping[str, dict[str, object]], section: str) -> dict[str, o
                     else ''
                 )
                 raise LanguageError(
-                    f"fragments '{author}' and '{name}' both declare the "
-                    f'{_singular(section)} {key!r}. If they are two rows of a dimension, merge the fragment '
+                    f"fragments '{first}' and '{name}' both declare the "
+                    f'{_entry_label(section)} {key!r}. If they are two rows of a dimension, merge the fragment '
                     f'once and put both rows in the data. Otherwise, rename one of them.{hint}'
                 )
             merged[key] = entry
@@ -293,7 +309,7 @@ def _terms(read: Mapping[str, dict[str, object]], key: str) -> list[tuple[str, s
     ]
 
 
-def _summed(
+def _merge_expressions(
     loaded: Mapping[str, Spec],
     merged: Mapping[str, object],
     readings: Mapping[str, object],
@@ -310,15 +326,15 @@ def _summed(
         terms = _terms(read, key)
         if not terms:
             continue
-        contributors = [name for name, _ in terms]
-        _undeclared(read, merged, key, contributors[0])
+        fragments = [name for name, _ in terms]
+        _check_term(read, merged, key, fragments[0])
         names = [term for _, term in terms]
         if key in defined:
             base = _as_mapping(defined[key])
             summed[key] = {**base, 'expression': ' + '.join([cast('str', base['expression']), *names])}
             continue
-        _read_elsewhere(loaded, key, contributors)
-        indexed = _definer_frame(loaded, key)
+        _check_read(loaded, key, fragments)
+        indexed = _body_frame(loaded, key)
         entry: dict[str, object] = {
             'dims': sorted(indexed & set(cast('list[str]', _mapping(reading)['dims']))),
             'expression': ' + '.join(names),
@@ -326,36 +342,36 @@ def _summed(
         if said := _mapping(reading).get('description'):
             entry['description'] = said
         summed[key] = entry
-    _acyclic(loaded, {key: _terms(read, key) for key in summed})
+    _check_cycle(loaded, {key: _terms(read, key) for key in summed})
     return {
         key: {f: v for f, v in entry.items() if f != 'adds_to'} if isinstance(entry, dict) else entry
         for key, entry in {**defined, **summed}.items()
     }
 
 
-def _undeclared(read: Mapping[str, dict[str, object]], merged: Mapping[str, object], key: str, adder: str) -> None:
+def _check_term(read: Mapping[str, dict[str, object]], merged: Mapping[str, object], key: str, fragment: str) -> None:
     """Refuse a term on a name a fragment declares as something a term cannot follow, naming what declares it."""
     defined = _mapping(merged.get('expressions'))
     if key in defined:
         if not _as_mapping(defined[key]).get('cases'):
             return
-        author = _author_of(read, 'expressions', key)
+        first = _fragment_of(read, 'expressions', key)
         raise LanguageError(
-            f"fragment '{author}' defines {key!r} as `cases:`, and fragment '{adder}' adds a term to it. "
+            f"fragment '{first}' defines {key!r} as `cases:`, and fragment '{fragment}' adds a term to it. "
             f'Declare the cased body as an expression of its own, and define {key!r} as that name.'
         )
     section = next((section for section in OWNED_SECTIONS if key in _mapping(merged.get(section))), None)
     if section is None:
         return
-    author = _author_of(read, section, key)
+    first = _fragment_of(read, section, key)
     raise LanguageError(
-        f"fragment '{author}' declares {key!r} as a {_singular(section)}, and fragment '{adder}' adds a term to "
+        f"fragment '{first}' declares {key!r} as a {_entry_label(section)}, and fragment '{fragment}' adds a term to "
         f'it. Give the sum a name of its own, or read the '
-        f"{_singular(section)} under 'given: {section}:' and add no term to it."
+        f"{_entry_label(section)} under 'given: {section}:' and add no term to it."
     )
 
 
-def _acyclic(loaded: Mapping[str, Spec], terms: Mapping[str, list[tuple[str, str]]]) -> None:
+def _check_cycle(loaded: Mapping[str, Spec], terms: Mapping[str, list[tuple[str, str]]]) -> None:
     """Refuse a term that reads its own sum through a name another fragment defines, naming the fragments that close the loop.
 
     The loop is the names from the term to its sum along what each name reads, both ends included.
@@ -369,47 +385,50 @@ def _acyclic(loaded: Mapping[str, Spec], terms: Mapping[str, list[tuple[str, str
     for key, added in terms.items():
         reads[key] = reads.get(key, frozenset()) | {term for _, term in added}
     for key, added in terms.items():
-        for adder, term in added:
-            trail = {term: [term]}
-            frontier = [term]
-            path = None
-            while frontier and path is None:
-                at = frontier.pop()
-                for step in sorted(reads.get(at, ())):
-                    if step == key:
-                        path = [*trail[at], key]
-                        break
-                    if step not in trail:
-                        trail[step] = [*trail[at], step]
-                        frontier.append(step)
-            if path is None:
+        for fragment, term in added:
+            if (path := _cycle(reads, term, key)) is None:
                 continue
             through = ', '.join(
                 f"{step!r} of '{owner[step]}'" if step in owner else f'the sum {step!r}' for step in path[1:-1]
             )
             raise LanguageError(
-                f"fragment '{adder}' adds {term!r} to {key!r}, and {term!r} reads {key!r} back through "
+                f"fragment '{fragment}' adds {term!r} to {key!r}, and {term!r} reads {key!r} back through "
                 f'{through}, so the sum would define itself. Write {term!r} from something else, or define '
                 f'{path[-2]!r} without {key!r}.'
             )
 
 
-def _read_elsewhere(loaded: Mapping[str, Spec], key: str, contributors: list[str]) -> None:
+def _cycle(reads: Mapping[str, frozenset[str]], start: str, end: str) -> list[str] | None:
+    """The names from *start* to *end* along what each name reads, both ends included, or ``None`` where none leads there."""
+    trail = {start: [start]}
+    frontier = [start]
+    while frontier:
+        at = frontier.pop()
+        for step in sorted(reads.get(at, ())):
+            if step == end:
+                return [*trail[at], end]
+            if step not in trail:
+                trail[step] = [*trail[at], step]
+                frontier.append(step)
+    return None
+
+
+def _check_read(loaded: Mapping[str, Spec], key: str, fragments: list[str]) -> None:
     """Refuse terms that write into a name nothing but the terms reads.
 
     A name only its terms read, or only one fragment reads, is what a misspelt
     ``given:`` entry looks like, so the refusal names the near miss.
     """
-    readers = {name: spec for name, spec in loaded.items() if key in spec.program.given.expressions}
-    if len(readers) > 1 and any(name not in contributors or _uses(spec.program, key) for name, spec in readers.items()):
+    readings = {name: spec for name, spec in loaded.items() if key in spec.program.given.expressions}
+    if len(readings) > 1 and any(name not in fragments or _reads(spec.program, key) for name, spec in readings.items()):
         return
     known = {
         n
         for spec in loaded.values()
         for n in (*spec.program.given.expressions, *(n for n, e in spec.program.expressions.items() if not e.adds_to))
     }
-    spelled = ', '.join(f"'{name}'" for name in contributors[:-1])
-    who = f"fragments {spelled} and '{contributors[-1]}' add" if spelled else f"fragment '{contributors[0]}' adds"
+    spelled = ', '.join(f"'{name}'" for name in fragments[:-1])
+    who = f"fragments {spelled} and '{fragments[-1]}' add" if spelled else f"fragment '{fragments[0]}' adds"
     near = f' {hint}' if (hint := did_you_mean(key, known - {key}, listing=False)) else ''
     raise LanguageError(
         f'{who} a term to {key!r}, and no other fragment reads it. Add the fragment that reads {key!r}, '
@@ -417,7 +436,7 @@ def _read_elsewhere(loaded: Mapping[str, Spec], key: str, contributors: list[str
     )
 
 
-def _uses(program: Program, key: str) -> bool:
+def _reads(program: Program, key: str) -> bool:
     """Whether *program*'s math reads the given expression *key*; a reported expression builds no row, so is no read."""
     trees = [
         *program.roots,
@@ -432,7 +451,7 @@ def _as_mapping(entry: object) -> dict[str, object]:
     return cast('dict[str, object]', entry) if isinstance(entry, dict) else {'expression': entry}
 
 
-def _folded(
+def _merge_given(
     read: Mapping[str, dict[str, object]],
     merged: Mapping[str, object],
     loaded: Mapping[str, Spec],
@@ -447,15 +466,9 @@ def _folded(
     for kind, agreed in readings.items():
         introduced = _mapping(merged.get(kind))
         for key, entry in agreed.items():
-            for other in READ_KINDS if kind in READ_KINDS else ():
-                if other != kind and key in _mapping(merged.get(other)):
-                    raise LanguageError(
-                        f"fragment '{_reader_of(read, kind, key)}' reads {key!r} as a {GIVEN_KINDS[kind]}, where "
-                        f"'{_author_of(read, other, key)}' introduces it under '{other}:'. Move it under "
-                        f"'given: {other}:'."
-                    )
+            _check_kind(read, merged, kind, key)
             if key in introduced:
-                _fits(read, loaded, kind, key, entry, introduced[key])
+                _check_reading(read, loaded, kind, key, entry, introduced[key])
             if key in introduced and (said := _mapping(entry).get('description')):
                 owned = _as_mapping(introduced[key])
                 if not owned.get('description'):
@@ -466,12 +479,23 @@ def _folded(
     return left
 
 
-def _reader_of(read: Mapping[str, dict[str, object]], kind: str, key: str) -> str:
+def _check_kind(read: Mapping[str, dict[str, object]], merged: Mapping[str, object], kind: str, key: str) -> None:
+    """Refuse a given entry whose name a sibling introduces as another kind of thing."""
+    for other in READ_KINDS if kind in READ_KINDS else ():
+        if other != kind and key in _mapping(merged.get(other)):
+            raise LanguageError(
+                f"fragment '{_given_fragment_of(read, kind, key)}' reads {key!r} as a {GIVEN_KINDS[kind]}, where "
+                f"'{_fragment_of(read, other, key)}' introduces it under '{other}:'. Move it under "
+                f"'given: {other}:'."
+            )
+
+
+def _given_fragment_of(read: Mapping[str, dict[str, object]], kind: str, key: str) -> str:
     """The first fragment reading *key* under ``given: {kind}:``."""
     return next(name for name, sections in read.items() if key in _mapping(_mapping(sections.get('given')).get(kind)))
 
 
-def _fits(
+def _check_reading(
     read: Mapping[str, dict[str, object]],
     loaded: Mapping[str, Spec],
     kind: str,
@@ -486,7 +510,7 @@ def _fits(
     """
     stated = set(cast('list[str]', _mapping(reading)['dims']))
     if kind == 'expressions':
-        frame = set(_definer_frame(loaded, key))
+        frame = set(_body_frame(loaded, key))
         fits = frame <= stated
     elif kind == 'conditions':
         frame = set(
@@ -501,15 +525,15 @@ def _fits(
     if fits and all(getattr(said, f) == getattr(owned, f) for f in written):
         return
     how = f'over {sorted(frame)}' if kind in ('expressions', 'conditions') else f'as {introduced!r}'
-    author = _author_of(read, kind, key)
+    first = _fragment_of(read, kind, key)
     raise LanguageError(
-        f"fragment '{_reader_of(read, kind, key)}' reads the {GIVEN_KINDS[kind]} {key!r} as {reading!r}, where "
-        f"'{author}' introduces it {how}. Restate the dims as '{author}' declares them, or leave the "
+        f"fragment '{_given_fragment_of(read, kind, key)}' reads the {GIVEN_KINDS[kind]} {key!r} as {reading!r}, where "
+        f"'{first}' introduces it {how}. Restate the dims as '{first}' declares them, or leave the "
         f'field out.'
     )
 
 
-def _definer_frame(loaded: Mapping[str, Spec], key: str) -> frozenset[str]:
+def _body_frame(loaded: Mapping[str, Spec], key: str) -> frozenset[str]:
     """The frame of the composed body of *key*: the frame its definer declares, else its body's with every term's."""
     frame: set[str] = set()
     for spec in loaded.values():
@@ -548,14 +572,14 @@ def override(base: Source, patches: Sequence[Source]) -> Spec:
         FileNotFoundError: A ``str`` with no newline that names no file.
         TypeError: *patches* is one path rather than a list.
     """
-    read = {name: _entries(patch) for name, patch in _labelled(patches, 'patches').items()}
+    read = {name: _read_patch(patch) for name, patch in _by_name(patches, 'patches').items()}
     result = to_spec(base).to_dict()
     for name, patch in read.items():
-        result = _lay_over(result, deepcopy(patch), name)
+        result = _override_patch(result, deepcopy(patch), name)
     return to_spec(result)
 
 
-def _entries(source: Source) -> dict[str, object]:
+def _read_patch(source: Source) -> dict[str, object]:
     """A patch as the mapping it declares, whatever shape it arrived in; a patch is not a spec, so not [`to_spec`][mathspec.to_spec]."""
     if isinstance(source, Spec):
         return source.to_dict()
@@ -569,14 +593,14 @@ def _mapping(value: object) -> dict[str, object]:
     return cast('dict[str, object]', value or {})
 
 
-def _singular(section: str) -> str:
+def _entry_label(section: str) -> str:
     """What one entry in *section* is called, ``sos`` and ``piecewise`` not being plurals."""
     return {'piecewise': 'piecewise curve', 'sos': 'special-ordered set', 'objective': 'objective'}.get(
         section, section[:-1]
     )
 
 
-def _entry_class(owner: type[BaseModel], field: str) -> type[BaseModel]:
+def _entry_model(owner: type[BaseModel], field: str) -> type[BaseModel]:
     """The schema's own class for one entry under *field* of *owner*, read off the annotation."""
     annotation = owner.model_fields[field].annotation
     while inner := [arg for arg in get_args(annotation) if arg is not type(None)]:
@@ -584,7 +608,7 @@ def _entry_class(owner: type[BaseModel], field: str) -> type[BaseModel]:
     return cast('type[BaseModel]', annotation)
 
 
-def _whole(cls: type[BaseModel], entry: object) -> bool:
+def _is_entry(cls: type[BaseModel], entry: object) -> bool:
     """Whether *entry* validates as an entry on its own, which is what lets a patch create one."""
     try:
         cls.model_validate(entry)
@@ -593,7 +617,7 @@ def _whole(cls: type[BaseModel], entry: object) -> bool:
     return True
 
 
-def _incomplete(label: str, cls: type[BaseModel], entry: object) -> str:
+def _missing_fields(label: str, cls: type[BaseModel], entry: object) -> str:
     """What *entry* is short of, in the schema's own words rather than a second list."""
     fields = cls.model_fields
     missing = sorted(name for name, field in fields.items() if field.is_required() and name not in _mapping(entry))
@@ -611,29 +635,19 @@ def _a(noun: str) -> str:
     return f'an {noun}' if noun[0] in 'aeiou' else f'a {noun}'
 
 
-def _lay_over(base: dict[str, object], patch: dict[str, object], name: str) -> dict[str, object]:
-    """One patch over one base, a section at a time, the base left as it was.
-
-    ``given:`` is laid over one kind at a time; a kind it does not have is carried for the schema to refuse.
-    """
+def _override_patch(base: dict[str, object], patch: dict[str, object], name: str) -> dict[str, object]:
+    """One patch over one base, a section at a time, the base left as it was."""
     laid = dict(base)
     for key, value in patch.items():
         if key == 'given':
-            given = dict(_mapping(laid.get(key)))
-            for kind, written in _section(value, key, name).items():
-                if kind in GIVEN_KINDS:
-                    entries = _section(written, f'given: {kind}:', name)
-                    given[kind] = _owned(
-                        _mapping(given.get(kind)), entries, GIVEN_KINDS[kind], _entry_class(GivenSpec, kind), name
-                    )
-                else:
-                    given[kind] = written
-            laid[key] = given
+            laid[key] = _override_given(_mapping(laid.get(key)), _section(value, key, name), name)
         elif key == 'mappings':
-            flat = _shared(_by_read(laid.get(key)), _by_read(_section(value, key, name)), key, name)
+            flat = _override_shared(
+                _flat_mappings(laid.get(key)), _flat_mappings(_section(value, key, name)), key, name
+            )
             laid[key] = _by_subject(flat)
         elif key in SHARED_SECTIONS:
-            laid[key] = _shared(_mapping(laid.get(key)), _section(value, key, name), key, name)
+            laid[key] = _override_shared(_mapping(laid.get(key)), _section(value, key, name), key, name)
         elif key in OWNED_SECTIONS:
             section = _section(value, key, name)
             if key == 'expressions':
@@ -643,14 +657,30 @@ def _lay_over(base: dict[str, object], patch: dict[str, object], name: str) -> d
                     else over
                     for entry, over in section.items()
                 }
-            laid[key] = _owned(_mapping(laid.get(key)), section, _singular(key), _entry_class(Spec, key), name)
+            laid[key] = _override_owned(
+                _mapping(laid.get(key)), section, _entry_label(key), _entry_model(Spec, key), name
+            )
         elif key == 'objective':
-            laid = _objective(laid, value, name)
+            laid = _override_objective(laid, value, name)
         elif value is None:
             laid.pop(key, None)
         else:
             laid[key] = value
     return laid
+
+
+def _override_given(declared: dict[str, object], patch: dict[str, object], name: str) -> dict[str, object]:
+    """The ``given:`` section, laid over one kind at a time; a kind it does not have is carried for the schema to refuse."""
+    given = dict(declared)
+    for kind, written in patch.items():
+        if kind in GIVEN_KINDS:
+            entries = _section(written, f'given: {kind}:', name)
+            given[kind] = _override_owned(
+                _mapping(given.get(kind)), entries, GIVEN_KINDS[kind], _entry_model(GivenSpec, kind), name
+            )
+        else:
+            given[kind] = written
+    return given
 
 
 def _section(value: object, where: str, name: str) -> dict[str, object]:
@@ -664,51 +694,55 @@ def _section(value: object, where: str, name: str) -> dict[str, object]:
     return cast('dict[str, object]', value)
 
 
-def _shared(declared: dict[str, object], patch: dict[str, object], section: str, name: str) -> dict[str, object]:
+def _override_shared(
+    declared: dict[str, object], patch: dict[str, object], section: str, name: str
+) -> dict[str, object]:
     """One ``dimensions`` section, or the mappings of every subject: a patch adds one or restates one, never changes or drops it.
 
-    A patch may change the description and the [`SETTINGS`][] of one its base
+    A patch may change the description and the [`PATCH_FIELDS`][] of one its base
     declares, and may add ``ordered: true`` but not drop it. Any other field
     restates the whole entry, which must say what the base says.
     """
     out = dict(declared)
-    singular = _singular(section)
-    changeable = SETTINGS[section] | {'description'}
     for key, entry in patch.items():
         if entry is None:
+            label = _entry_label(section)
             raise LanguageError(
-                f"patch '{name}' removes the {singular} '{key}', which a patch cannot change. Leave the "
-                f'{singular} out of the patch, and remove the entries written over it one at a time.'
+                f"patch '{name}' removes the {label} '{key}', which a patch cannot change. Leave the "
+                f'{label} out of the patch, and remove the entries written over it one at a time.'
             )
-        if key not in out:
-            out[key] = entry
-            continue
-        changed = {f: v for f, v in _mapping(entry).items() if f in changeable}
-        restated = {f: v for f, v in _mapping(entry).items() if f not in changeable}
-        kept = {f: v for f, v in _mapping(out[key]).items() if f not in changed}
-        base, out[key] = out[key], {**kept, **{f: v for f, v in changed.items() if v is not None}}
-        was, now = (getattr(_read(Spec, section, e), 'ordered', False) for e in (base, out[key]))
-        if was and not now:
-            raise LanguageError(
-                f"patch '{name}' says the {singular} '{key}' is not ordered, where its base declares it "
-                f'ordered. A patch can add `ordered: true` but cannot remove it, because a construct in the base '
-                f'may step along it. Leave `ordered` out of the patch.'
-            )
-        if changed and not restated:
-            continue
-        if not _restates(section, out[key], restated, aside=changeable):
-            fields = ' and '.join(f'`{f}`' for f in sorted(changeable))
-            raise LanguageError(
-                f"patch '{name}' declares the {singular} '{key}' as {entry!r}, where its base "
-                f'declares {base!r}. A patch may change only {fields} of {_a(singular)} its base declares, '
-                f'because the math in the base is already written over it. Every other field must be as the '
-                f'base declares it, and a field the patch leaves out reads as its default. Restate the {singular} as its base '
-                f'declares it, leave it out, or give the patch {_a(singular)} of its own under a name of its own.'
-            )
+        out[key] = _override_shared_entry(out[key], entry, section, key, name) if key in out else entry
     return out
 
 
-def _owned(
+def _override_shared_entry(base: object, entry: object, section: str, key: str, name: str) -> object:
+    """One entry a patch restates or changes the [`PATCH_FIELDS`][] of, by the rules of [`_override_shared`][]."""
+    label = _entry_label(section)
+    changeable = PATCH_FIELDS[section] | {'description'}
+    changed = {f: v for f, v in _mapping(entry).items() if f in changeable}
+    restated = {f: v for f, v in _mapping(entry).items() if f not in changeable}
+    kept = {f: v for f, v in _mapping(base).items() if f not in changed}
+    out = {**kept, **{f: v for f, v in changed.items() if v is not None}}
+    was, now = (getattr(_read(Spec, section, e), 'ordered', False) for e in (base, out))
+    if was and not now:
+        raise LanguageError(
+            f"patch '{name}' says the {label} '{key}' is not ordered, where its base declares it "
+            f'ordered. A patch can add `ordered: true` but cannot remove it, because a construct in the base '
+            f'may step along it. Leave `ordered` out of the patch.'
+        )
+    if (changed and not restated) or _same_as_declared(section, out, restated, aside=changeable):
+        return out
+    fields = ' and '.join(f'`{f}`' for f in sorted(changeable))
+    raise LanguageError(
+        f"patch '{name}' declares the {label} '{key}' as {entry!r}, where its base "
+        f'declares {base!r}. A patch may change only {fields} of {_a(label)} its base declares, '
+        f'because the math in the base is already written over it. Every other field must be as the '
+        f'base declares it, and a field the patch leaves out reads as its default. Restate the {label} as its base '
+        f'declares it, leave it out, or give the patch {_a(label)} of its own under a name of its own.'
+    )
+
+
+def _override_owned(
     declared: dict[str, object], patch: dict[str, object], label: str, cls: type[BaseModel], name: str
 ) -> dict[str, object]:
     """One section of the math, each entry editing what is there or creating what is whole."""
@@ -722,23 +756,23 @@ def _owned(
                 )
             del out[key]
         elif key in out:
-            out[key] = _field_by_field(out[key], entry)
-        elif _whole(cls, entry):
+            out[key] = _merge_fields(out[key], entry)
+        elif _is_entry(cls, entry):
             out[key] = entry
         else:
             raise LanguageError(
                 f"patch '{name}' edits the {label} '{key}', which its base does not declare. "
                 f'{did_you_mean(key, list(out))} A patch creates an entry only by writing it whole, '
-                f'and this one is not: {_incomplete(label, cls, entry)}.'
+                f'and this one is not: {_missing_fields(label, cls, entry)}.'
             )
     return out
 
 
-def _objective(laid: dict[str, object], patch: object, name: str) -> dict[str, object]:
+def _override_objective(laid: dict[str, object], patch: object, name: str) -> dict[str, object]:
     """The one entry that is not keyed by a name, laid over by the same three rules."""
     out = dict(laid)
     standing = out.get('objective')
-    cls = _entry_class(Spec, 'objective')
+    cls = _entry_model(Spec, 'objective')
     if patch is None:
         if standing is None:
             raise LanguageError(
@@ -747,18 +781,18 @@ def _objective(laid: dict[str, object], patch: object, name: str) -> dict[str, o
             )
         del out['objective']
     elif standing is not None:
-        out['objective'] = _field_by_field(standing, patch)
-    elif _whole(cls, patch):
+        out['objective'] = _merge_fields(standing, patch)
+    elif _is_entry(cls, patch):
         out['objective'] = patch
     else:
         raise LanguageError(
             f"patch '{name}' edits the objective, which its base does not declare. A patch creates the "
-            f'objective only by writing it whole, and this one is not: {_incomplete("objective", cls, patch)}.'
+            f'objective only by writing it whole, and this one is not: {_missing_fields("objective", cls, patch)}.'
         )
     return out
 
 
-def _field_by_field(under: object, over: object) -> object:
+def _merge_fields(under: object, over: object) -> object:
     """*over* laid on *under*: mappings merge, ``None`` drops the field to its default, and everything else replaces."""
     if isinstance(under, dict) and isinstance(over, dict):
         merged = dict(under)
@@ -766,7 +800,7 @@ def _field_by_field(under: object, over: object) -> object:
             if value is None:
                 merged.pop(key, None)
             else:
-                merged[key] = _field_by_field(merged.get(key), value)
+                merged[key] = _merge_fields(merged.get(key), value)
         return merged
     return over
 
@@ -827,7 +861,16 @@ def rename(source: Source, names: Mapping[str, str | None] | Callable[[str], str
     spec = to_spec(source)
     declared = {name: GIVEN_KINDS[kind] for kind in GIVEN_KINDS for name in getattr(spec.given, kind)}
     for section in (s for s in (*SHARED_SECTIONS, *OWNED_SECTIONS) if s != 'mappings'):
-        declared |= dict.fromkeys(getattr(spec, section), _singular(section))
+        declared |= dict.fromkeys(getattr(spec, section), _entry_label(section))
+    changed = _changed_names(names, declared)
+    _check_rename(changed, declared, spec)
+    return to_spec(cast('dict[str, object]', _rename_entry(Spec, spec.to_dict(), changed)))
+
+
+def _changed_names(
+    names: Mapping[str, str | None] | Callable[[str], str | None], declared: Mapping[str, str]
+) -> dict[str, str]:
+    """Each name *names* changes to its new name, a name the spec does not declare being refused."""
     if isinstance(names, Mapping):
         asked = names
     elif callable(names):
@@ -842,12 +885,10 @@ def rename(source: Source, names: Mapping[str, str | None] | Callable[[str], str
                 f'{did_you_mean(old, declared, label="Names")}'
             )
             raise LanguageError(msg)
-    changed = {old: new for old, new in asked.items() if new is not None and new != old}
-    _checked(changed, declared, spec)
-    return to_spec(cast('dict[str, object]', _renamed(Spec, spec.to_dict(), changed)))
+    return {old: new for old, new in asked.items() if new is not None and new != old}
 
 
-def _checked(changed: Mapping[str, str], declared: Mapping[str, str], spec: Spec) -> None:
+def _check_rename(changed: Mapping[str, str], declared: Mapping[str, str], spec: Spec) -> None:
     """Refuse the names that change where they would change the meaning of *spec* or not load.
 
     A token in text is renamed wherever it has the spelling, so a new name that
@@ -861,17 +902,27 @@ def _checked(changed: Mapping[str, str], declared: Mapping[str, str], spec: Spec
         if name != entry.dim
     }
     for old, new in changed.items():
-        for macro, entry in spec.macros.items():
-            if new in (*entry.args, *entry.kwargs) and old in {m['name'] for m in _TOKEN.finditer(entry.template)}:
-                raise LanguageError(
-                    f"rename gives the {declared[old]} '{old}' the name '{new}', which is an argument of the macro "
-                    f"'{macro}', whose template uses '{old}'. Choose another name."
-                )
+        _check_macro_args(old, new, declared, spec)
         if (column := old if old in columns else new) in columns:
             raise LanguageError(
                 f"rename changes '{old}' to '{new}', and '{column}' is also a mapping of '{columns[column]}'. "
                 f'Give the mapping another name in the file, or choose another name.'
             )
+    _check_new_names(changed, declared)
+
+
+def _check_macro_args(old: str, new: str, declared: Mapping[str, str], spec: Spec) -> None:
+    """Refuse a new name that is an argument of a macro whose template uses the old one."""
+    for macro, entry in spec.macros.items():
+        if new in (*entry.args, *entry.kwargs) and old in {m['name'] for m in _TOKEN.finditer(entry.template)}:
+            raise LanguageError(
+                f"rename gives the {declared[old]} '{old}' the name '{new}', which is an argument of the macro "
+                f"'{macro}', whose template uses '{old}'. Choose another name."
+            )
+
+
+def _check_new_names(changed: Mapping[str, str], declared: Mapping[str, str]) -> None:
+    """Refuse a new name an entry that keeps its name already has, or that two names get."""
     for old, new in changed.items():
         if new in declared and new not in changed:
             raise LanguageError(
@@ -886,7 +937,7 @@ def _checked(changed: Mapping[str, str], declared: Mapping[str, str], spec: Spec
             )
 
 
-def _renamed(cls: type[BaseModel], entry: object, names: Mapping[str, str]) -> object:
+def _rename_entry(cls: type[BaseModel], entry: object, names: Mapping[str, str]) -> object:
     """*entry*, as *cls* is written, with *names* replaced wherever the schema has a name or an expression.
 
     The annotation of a field says what it holds, so a new field is renamed
@@ -896,26 +947,27 @@ def _renamed(cls: type[BaseModel], entry: object, names: Mapping[str, str]) -> o
     if not isinstance(entry, Mapping):
         return _in_text(entry, names)
     if cls is MacroSpec:
-        formals = {*cast('list[str]', entry.get('args', [])), *cast('list[str]', entry.get('kwargs', []))}
-        outside = {old: new for old, new in names.items() if old not in formals}
-        return {field: _in_text(value, outside) if field == 'template' else value for field, value in entry.items()}
-    out: dict[str, object] = {}
-    for field, value in cast('Mapping[str, object]', entry).items():
-        annotation = cls.model_fields[field].annotation
-        model = _model_in(annotation)
-        if field in ('description', 'one_of'):
-            out[field] = value
-        elif (each := _entries_of(annotation)) is not None:
-            out[field] = _keyed(each, value, names, labels=field in ('cases', 'links'))
-        elif model is not None and isinstance(value, list):
-            out[field] = [_renamed(model, item, names) for item in value]
-        elif model is not None and isinstance(value, Mapping):
-            out[field] = _renamed(model, value, names)
-        elif _is_choice(annotation):
-            out[field] = value
-        else:
-            out[field] = _in_text(value, names)
-    return out
+        args = {*cast('list[str]', entry.get('args', [])), *cast('list[str]', entry.get('kwargs', []))}
+        kept = {old: new for old, new in names.items() if old not in args}
+        return {field: _in_text(value, kept) if field == 'template' else value for field, value in entry.items()}
+    return {
+        field: _rename_field(cls.model_fields[field].annotation, field, value, names)
+        for field, value in cast('Mapping[str, object]', entry).items()
+    }
+
+
+def _rename_field(annotation: object, field: str, value: object, names: Mapping[str, str]) -> object:
+    """One field's *value*, renamed as its *annotation* says it holds names."""
+    model = _model_in(annotation)
+    if field in ('description', 'one_of'):
+        return value
+    if (each := _entries_of(annotation)) is not None:
+        return _keyed(each, value, names, labels=field in ('cases', 'links'))
+    if model is not None and isinstance(value, list):
+        return [_rename_entry(model, item, names) for item in value]
+    if model is not None and isinstance(value, Mapping):
+        return _rename_entry(model, value, names)
+    return value if _is_literal(annotation) else _in_text(value, names)
 
 
 def _keyed(annotation: object, value: object, names: Mapping[str, str], *, labels: bool = False) -> object:
@@ -925,12 +977,12 @@ def _keyed(annotation: object, value: object, names: Mapping[str, str], *, label
     out: dict[str, object] = {}
     for key, item in cast('Mapping[str, object]', value).items():
         if nested is not None:
-            renamed = _keyed(nested, item, names)
+            entry = _keyed(nested, item, names)
         elif model is not None:
-            renamed = _renamed(model, item, names)
+            entry = _rename_entry(model, item, names)
         else:
-            renamed = _in_text(item, names)
-        out[key if labels else names.get(key, key)] = renamed
+            entry = _in_text(item, names)
+        out[key if labels else names.get(key, key)] = entry
     return out
 
 
@@ -971,6 +1023,6 @@ def _model_in(annotation: object) -> type[BaseModel] | None:
     return next((model for arg in get_args(annotation) if (model := _model_in(arg)) is not None), None)
 
 
-def _is_choice(annotation: object) -> bool:
+def _is_literal(annotation: object) -> bool:
     """Whether the value of a field is one of a fixed set of words, none of which is a name."""
-    return get_origin(annotation) is Literal or any(_is_choice(arg) for arg in get_args(annotation))
+    return get_origin(annotation) is Literal or any(_is_literal(arg) for arg in get_args(annotation))
