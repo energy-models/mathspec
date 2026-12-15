@@ -3000,6 +3000,7 @@ def test_each_entry_is_resolved_once_however_many_readers(monkeypatch):
     rules at load and again when printed.
     """
     from mathspec import _lowering as lowering
+    from mathspec import _piecewise as piecewise
     from mathspec import _resolution as resolution
 
     seen: list[tuple[str, str]] = []
@@ -3011,10 +3012,11 @@ def test_each_entry_is_resolved_once_however_many_readers(monkeypatch):
 
         return record
 
-    doors = (resolution.resolve_expression, resolution.resolve_constraint_text, resolution.resolve_condition_text)
-    for module in (lowering, resolution):
+    doors = (resolution.resolve_expression_text, resolution.resolve_constraint_text, resolution.resolve_condition_text)
+    for module in (lowering, piecewise, resolution):
         for door in doors:
-            monkeypatch.setattr(module, door.__name__, recorded(door))
+            if hasattr(module, door.__name__):
+                monkeypatch.setattr(module, door.__name__, recorded(door))
 
     spec = to_spec(
         varied(
@@ -3053,12 +3055,12 @@ def test_each_entry_is_resolved_once_however_many_readers(monkeypatch):
         ('resolve_condition_text', "piecewise 'curve' where"),
         ('resolve_constraint_text', "Constraint 'balance'"),
         ('resolve_constraint_text', "Constraint 'spare'"),
-        ('resolve_expression', "Named expression 'headroom', case 'opening'"),
-        ('resolve_expression', "Named expression 'headroom', otherwise"),
-        ('resolve_expression', 'The objective'),
-        ('resolve_expression', "Variable 'p' bounds.upper"),
-        ('resolve_expression', "piecewise 'curve' link 'op_cost'"),
-        ('resolve_expression', "piecewise 'curve' link 'p'"),
+        ('resolve_expression_text', "Named expression 'headroom', case 'opening'"),
+        ('resolve_expression_text', "Named expression 'headroom', otherwise"),
+        ('resolve_expression_text', 'The objective'),
+        ('resolve_expression_text', "Variable 'p' bounds.upper"),
+        ('resolve_expression_text', "piecewise 'curve' link 'op_cost'"),
+        ('resolve_expression_text', "piecewise 'curve' link 'p'"),
     ], 'every expression and condition position once, under the context validation reads it in, and nothing after'
 
 

@@ -331,44 +331,6 @@ def remainder(masks: Iterable[Mask]) -> Mask:
 # ---------------------------------------------------------------------------
 
 
-def resolve_expression(
-    node: ParsedNode,
-    ns: Namespace,
-    context: str,
-    errors: list[str],
-    *,
-    formals: frozenset[str] = frozenset(),
-) -> Expression | None:
-    """Build the program tree *node* stands for, checking every name and operator call shape on the way.
-
-    Returns:
-        The tree, or ``None`` once anything failed, the refusals appended to
-        *errors*. Also ``None``, with nothing appended, where a name in
-        *formals* stands under *node*: only a call site has a tree to build.
-    """
-    before = len(errors)
-    resolved = Resolver(ns, context, errors, formals=formals).value(node)
-    return None if len(errors) > before else resolved
-
-
-def resolve_condition(
-    node: ParsedNode,
-    ns: Namespace,
-    context: str,
-    errors: list[str],
-    self_variable: str | None = None,
-    frame: frozenset[str] | None = None,
-) -> Expression | None:
-    """Read a parsed where string over *frame* into typed conditions, folded as [`Mask`][] folds.
-
-    Returns:
-        The typed tree, a mask admitting every row or none as one
-        ``Constant``, or ``None`` once anything failed.
-    """
-    resolved = Resolver(ns, context, errors, frame=frame, self_variable=self_variable).read(node, 'bool')
-    return None if resolved is None else Mask(resolved).root
-
-
 def resolve_condition_text(
     text: str | None,
     ns: Namespace,
@@ -377,7 +339,12 @@ def resolve_condition_text(
     self_variable: str | None = None,
     frame: Iterable[str] | None = None,
 ) -> Expression | None:
-    """Parse and resolve one condition as [`resolve_condition`][] does; ``None`` where there is none, or it failed."""
+    """Parse and resolve one condition over *frame*, folded as [`Mask`][] folds.
+
+    Returns:
+        The typed tree, a mask admitting every row or none as one
+        ``Constant``, or ``None`` where there is no text, or anything failed.
+    """
     if text is None:
         return None
     try:
@@ -385,7 +352,9 @@ def resolve_condition_text(
     except ValueError as e:
         errors.append(f'{context}: {e}')
         return None
-    return resolve_condition(node, ns, context, errors, self_variable, None if frame is None else frozenset(frame))
+    within = None if frame is None else frozenset(frame)
+    resolved = Resolver(ns, context, errors, frame=within, self_variable=self_variable).read(node, 'bool')
+    return None if resolved is None else Mask(resolved).root
 
 
 def resolve_expression_text(
@@ -406,7 +375,10 @@ def resolve_expression_text(
     if isinstance(ast, ComparisonNode):
         errors.append(f'{context}: the expression holds a comparison operator.\nGot: {text!r}\nRemove the comparison.')
         return None
-    resolved = resolve_expression(ast, ns, context, errors)
+    before = len(errors)
+    resolved = Resolver(ns, context, errors).value(ast)
+    if len(errors) > before:
+        return None
     if resolved is None or ceiling is None:
         return resolved
     return None if _check_degree(resolved, context, errors, ceiling=ceiling) else resolved

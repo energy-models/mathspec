@@ -11,7 +11,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from mathspec._grammar import parse
-from mathspec._resolution import Namespace, mask_of, resolve_condition_text, resolve_expression
+from mathspec._resolution import Namespace, mask_of, resolve_condition_text
+from mathspec._resolver import Resolver
 from mathspec._syntax import ComparisonNode
 from mathspec._validation import to_spec
 from mathspec._yaml import parse_yaml, read_yaml
@@ -169,7 +170,7 @@ def expression_of(text: str, ns: Namespace, context: str) -> Expression:
     errors: list[str] = []
     ast = parse(text)
     assert not isinstance(ast, ComparisonNode), 'a comparison is a constraint, which comparison_of reads'
-    resolved = resolve_expression(ast, ns, context, errors)
+    resolved = Resolver(ns, context, errors).value(ast)
     if errors:
         raise ns.error(errors)
     assert resolved is not None
@@ -181,7 +182,7 @@ def comparison_of(text: str, ns: Namespace, context: str) -> tuple[Expression, s
     errors: list[str] = []
     ast = parse(text)
     assert isinstance(ast, ComparisonNode), 'a value is an expression, which expression_of reads'
-    left, right = (resolve_expression(side, ns, context, errors) for side in (ast.left, ast.right))
+    left, right = (Resolver(ns, context, errors).value(side) for side in (ast.left, ast.right))
     if errors:
         raise ns.error(errors)
     assert left is not None and right is not None

@@ -38,9 +38,9 @@ from mathspec._resolution import (
     mask_of,
     resolve_condition_text,
     resolve_constraint_text,
-    resolve_expression,
     resolve_expression_text,
 )
+from mathspec._resolver import Resolver
 from mathspec._validation import emitted_name_errors, reference_errors
 from mathspec.errors import SchemaError, did_you_mean
 from mathspec.program import (
@@ -271,7 +271,7 @@ def _check_macros(spec: Spec, ns: Namespace, errors: list[str]) -> None:
             f"{context}: formal '{f}' collides with declared dimension '{f}'. Rename the formal."
             for f in sorted(formals & ns.dimensions)
         )
-        resolve_expression(body, ns, context, errors, formals=formals)
+        Resolver(ns, context, errors, formals=formals).value(body)
 
 
 def _variables(

@@ -19,8 +19,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 import pytest
 
 from mathspec._exclusivity import CELL_BUDGET, NoRow, Special, Subject, _Cells, _holds_in, overlapping
-from mathspec._grammar import parse
-from mathspec._resolution import Namespace, resolve_condition
+from mathspec._resolution import Namespace, resolve_condition_text
 from mathspec._validation import to_spec
 from mathspec.program import (
     And,
@@ -115,7 +114,7 @@ def refusals(spec: Spec, cases: dict[str, str]) -> list[str]:
 def _mask(text: str, namespace: Namespace, name: str) -> Expression:
     """Resolved but not folded, which is the shape a case's `when` reaches the prover in."""
     errors: list[str] = []
-    mask = resolve_condition(parse(text), namespace, f"case '{name}'", errors)
+    mask = resolve_condition_text(text, namespace, f"case '{name}'", errors)
     assert not errors, errors
     assert mask is not None
     return mask
