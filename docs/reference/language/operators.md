@@ -246,7 +246,7 @@ Named expression 'local': at(by=zoning[snapshot, zone]) is over 'zoning' and its
 
 ### `missing=`
 
-`at` is absent where it reads nothing: where the table has no row for the
+`at` is absent where it reads nothing: where the dimension table has no row for the
 label, or the expression has no value at the label the row gives. `missing=`
 states a number for those places instead, and the row stays. In `meter`
 in [`at` by the members of a dimension](#at-by-the-members-of-a-dimension), `at(flow, by=connection[unit, port], missing=0)` gives `meter` a row
@@ -266,7 +266,7 @@ Constraint 'meter': at(missing=1) reads a variable, and over a variable only mis
 ```
 
 In a `where:`, a lookup that reads nothing is false, so `at` there takes no
-`missing=`. An engine that cannot fill a lookup finds the tables it would
+`missing=`. An engine that cannot fill a lookup finds the dimension tables it would
 fill in [`footprint.fills`](../reading.md#footprint).
 
 ## `shift`
