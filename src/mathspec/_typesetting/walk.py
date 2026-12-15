@@ -509,6 +509,7 @@ class Walk:
         return self.format.parenthesise(text) if precedence < need else text
 
     def _boolean(self, node: Condition, ctx: _Context) -> tuple[str, int]:
+        """Render a condition, returning the text and the precedence it binds at."""
         comparison = _CONDITION_PRECEDENCE['comparison']
         if isinstance(node, BooleanLiteral):
             assert not node.value, 'an always-true mask is folded away or refused before anything prints it'
