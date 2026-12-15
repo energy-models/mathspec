@@ -50,7 +50,7 @@ if TYPE_CHECKING:
 
 NAME = r'[a-zA-Z_][a-zA-Z0-9_]*'
 
-REAL = r'\d+\.\d*([eE][+-]?\d+)?|\d+[eE][+-]?\d+'
+REAL = r'[0-9]+\.[0-9]*([eE][+-]?[0-9]+)?|[0-9]+[eE][+-]?[0-9]+'
 
 RESERVED = ('AND', 'OR', 'NOT', 'True', 'False')
 """The words of the language. A name spelled as one of them, in any case, is the word, wherever it stands."""
@@ -95,7 +95,7 @@ _GRAMMAR = rf"""
 names: NAME (_COMMA NAME)*
 
 NAME: /{NAME}/
-NUMBER: /(?:{REAL}|\d+)(?![A-Za-z_0-9.])/
+NUMBER: /(?:{REAL}|[0-9]+)(?![A-Za-z_0-9.])/
 STRING: /'(?:\\.|[^'\n\r\\])*'|"(?:\\.|[^"\n\r\\])*"/
 COMPARATOR: /<=|>=|==|!=|<|>/
 ADD: /[+-]/
@@ -359,7 +359,7 @@ def _hint(error: UnexpectedInput, text: str, at: int) -> str | None:
 
 def _against_a_name(rest: str) -> str | None:
     """The rewrite for a number with a name directly after it, which is no token."""
-    if (number := re.match(rf'(?:{REAL}|\d+)(?=[A-Za-z_])', rest)) is not None:
+    if (number := re.match(rf'(?:{REAL}|[0-9]+)(?=[A-Za-z_])', rest)) is not None:
         return f"'{number[0]}' is written against the name after it. Write a space or an operator between them."
     return None
 
