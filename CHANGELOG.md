@@ -12,6 +12,7 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 
 ## Upcoming version
 
+- refactor(api)!: errors and spec export only `__all__` ([#1110](https://github.com/energy-models/mathspec/pull/1110))
 - feat(language)!: the language has no infinite value ([#1102](https://github.com/energy-models/mathspec/pull/1102))
 - docs: the reference lists every kind of join ([#1091](https://github.com/energy-models/mathspec/pull/1091))
 - fix(language)!: an OR branch with no rows is refused ([#1098](https://github.com/energy-models/mathspec/pull/1098))
