@@ -1399,6 +1399,25 @@ class TestAConditionIsAnOperand:
             assert fragment in str(caught.value)
 
     @pytest.mark.parametrize(
+        ('where', 'name'),
+        [
+            pytest.param('COUNT(flag, over=g) >= 2', 'COUNT', id='count-in-capitals'),
+            pytest.param('Count(flag, over=g) >= 2', 'Count', id='count-capitalised'),
+            pytest.param('SUM(c, over=g) >= 2', 'SUM', id='sum-in-capitals'),
+            pytest.param('POSITION(g) == 0', 'POSITION', id='position-in-capitals'),
+        ],
+    )
+    def test_an_operator_is_spelled_in_lower_case(self, where, name):
+        """`COUNT(flag, over=g) >= 2` is refused as `SUM(...)` and `POSITION(...)` are (#1055).
+
+        The where grammar read `count` in any case, so `COUNT` loaded as a count
+        while every other operator in capitals was refused as unknown.
+        """
+        with pytest.raises(LanguageError) as caught:
+            where_of(where, Namespace(_spec()), 'probe')
+        assert f"Unknown operator '{name}'" in str(caught.value), 'an operator name is matched exactly'
+
+    @pytest.mark.parametrize(
         'where',
         [
             pytest.param('count(nope, over=g) >= 2', id='under-a-count'),
