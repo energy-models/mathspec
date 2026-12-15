@@ -22,6 +22,7 @@ from mathspec._spelling import spelled
 from mathspec.program import (
     Add,
     And,
+    DimensionTableDefined,
     Divide,
     ExpressionReference,
     Join,
@@ -29,7 +30,6 @@ from mathspec.program import (
     Negate,
     Or,
     Power,
-    TableDefined,
     children,
 )
 
@@ -45,7 +45,7 @@ def unreached_branch_refusals(context: str, mask: Mask | None, sides: Iterable[E
         return []
     spreads = {join.columns.name: join for side in sides for join in _carried(side)}
     tested = [
-        {atom.name for atom in _flattened(branch, And) if isinstance(atom, TableDefined)}
+        {atom.name for atom in _flattened(branch, And) if isinstance(atom, DimensionTableDefined)}
         for branch in _flattened(mask.root, Or)
     ]
     return [_refusal(context, join) for name, join in sorted(spreads.items()) if any(name not in t for t in tested)]

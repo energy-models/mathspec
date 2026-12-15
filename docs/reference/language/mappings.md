@@ -7,9 +7,9 @@ SPDX-License-Identifier: CC-BY-4.0
 
 A **mapping** gives every label of one [dimension](dimensions.md), its
 **subject**, one label of another dimension, such as the bus of each generator.
-This page lists the keys of `mappings:`, the table that a dimension with
-mappings has, the data that the table expects, and how each operator uses a
-table.
+This page lists the keys of `mappings:`, the dimension table of a dimension
+with mappings, the data that the dimension table expects, and how each
+operator uses it.
 
 ## `mappings`
 
@@ -50,12 +50,12 @@ At load, mathspec refuses a mapping in five cases:
 
 - The subject is no declared dimension.
 - The subject is an [alias](dimensions.md#alias), which takes no mappings of
-  its own.
+  its own. An alias can still be the `dim:` of a mapping.
 - `dim:` names no declared dimension.
 - The mapping is named after a dimension that `dim:` does not name.
 - The mapping has the name of its subject or of one of its
   [members](dimensions.md#over), which are already columns of
-  [its table](#the-table-of-a-dimension).
+  [its dimension table](#the-dimension-table).
 
 With `generator: { period: { dim: zone } }`, mathspec prints:
 
@@ -86,21 +86,21 @@ that exist:
 Two members over one dimension are an alias beside the dimension, as in the
 last row, never two mappings.
 
-## The table of a dimension
+## The dimension table
 
 Each dimension with mappings, [members](dimensions.md#over) or an
-[alias](dimensions.md#alias) has one **table**, named after the dimension. A
-row of the table is one label of the dimension, and the table has these
+[alias](dimensions.md#alias) has one **dimension table**, named after the dimension.
+A row is one label of the dimension, and the dimension table has these
 columns:
 
-- the column of the dimension itself, which is the key of the table
+- the column of the dimension itself, which is the key
 - one column per member, or one column of the dimension that the alias
   aliases, each named after its dimension
 - one column per mapping, named after the mapping
 
 A call reads any column but the key as `subject[column]`. With
 `connection: { over: [unit, port] }` and a mapping `bus` of `connection`, the
-table `connection` has the key `connection` and the columns `port`, `unit` and
+dimension table `connection` has the key `connection` and the columns `port`, `unit` and
 `bus`:
 
 | `connection` | `port` | `unit` | `bus`   |
@@ -112,13 +112,13 @@ table `connection` has the key `connection` and the columns `port`, `unit` and
 `connection[unit]` reads a member, `connection[bus]` reads a mapping, and
 `from_region[region]` reads the dimension of the alias `from_region`. An entry
 over the members of `connection`, and not over `connection`, reads the same
-table keyed by `port` and `unit`
-([the two views of the table](dimensions.md#the-two-views-of-the-table)).
+dimension table keyed by `port` and `unit`
+([the two views of the dimension table](dimensions.md#the-two-views-of-the-dimension-table)).
 
 ### The data contract
 
 With data attached, a piece of software that reads a spec
-([a tool](../glossary.md#tool)) assembles the table of a dimension from
+([a tool](../glossary.md#tool)) assembles the dimension table from
 sources of data. The source named after the dimension contains only its labels
 ([or its tuples](dimensions.md#the-data-contract)), and an alias has no source.
 Each mapping has its own source, named `subject.mapping`: its subject and its
@@ -190,32 +190,32 @@ mathspec lists the two values that a mapping takes.
 The typeset legend lists `` `line[bus1]` is `absent` where the data gives no label ``
 beside each dimension of the mapping, and nothing for `refused`.
 
-## How a table is used
+## How a dimension table is used
 
-A table fixes no direction, so the same table can map generators to buses or
+A dimension table fixes no direction, so it can map generators to buses or
 buses to generators. A call **joins** the expression it acts on (its operand)
-to the table on their shared columns. It then **groups** the rows that it has
-joined. In a call, `subject[column]` names one column of the table, and
+to the dimension table on their shared columns. It then **groups** the rows that it has
+joined. In a call, `subject[column]` names one column of the dimension table, and
 `subject[column, …]` names several. The subject appears once, so one call uses
-one table.
+one dimension table.
 
-| Kind              | What it does                                                                    | Written as                                         |
-| ----------------- | ------------------------------------------------------------------------------- | -------------------------------------------------- |
-| join and group by | rows of the operand match rows of the table, and each group is added up         | `sum(x, over=d, by=s[c])`                          |
-| join              | each row of the operand matches one row of the table, and takes its value       | `at(x, by=s[c])`                                   |
-| partition         | the dimensions stay, and the rows are grouped                                   | `shift`, `sum_back`, `position` with `within=s[c]` |
-| test              | a coordinate stays where the mapping gives a label, or where a comparison holds | `s[c]`, alone or in a comparison, in a condition   |
+| Kind              | What it does                                                                        | Written as                                         |
+| ----------------- | ----------------------------------------------------------------------------------- | -------------------------------------------------- |
+| join and group by | rows of the operand match rows of the dimension table, and each group is added up   | `sum(x, over=d, by=s[c])`                          |
+| join              | each row of the operand matches one row of the dimension table, and takes its value | `at(x, by=s[c])`                                   |
+| partition         | the dimensions stay, and the rows are grouped                                       | `shift`, `sum_back`, `position` with `within=s[c]` |
+| test              | a coordinate stays where the mapping gives a label, or where a comparison holds     | `s[c]`, alone or in a comparison, in a condition   |
 
-Four rules apply to every use of a table in a call:
+Four rules apply to every use of a dimension table in a call:
 
 1. A call lists every column it uses.
 2. A column that the call does not list is not used.
-3. The key of a table cannot change in a call.
-4. A dimension that no column of the table is over passes through to the
+3. The key of a dimension table cannot change in a call.
+4. A dimension that no column of the dimension table is over passes through to the
    result.
 
 Under the first rule, mathspec refuses `at(x, by=generator)`, and the message
-lists the columns of the table:
+lists the columns of the dimension table:
 
 ```text
 Constraint 'c': at(by=generator) names the dimension and none of its columns. Write by=generator[<column>], with a column of 'generator': ['bus'].
@@ -226,8 +226,8 @@ Constraint 'c': at(by=generator) names the dimension and none of its columns. Wr
 `sum(x, over=d, by=s[c])` sums `x` over the columns in `over=`, grouped by the
 columns in `by=`. As in `sum(x, over=d)`, `over=` lists what the result loses
 and `by=` lists what it gains, and either one may be a list. A sum through a
-table adds each row of `x` only to the groups that the table lists for it. A
-row that the table does not list is left out.
+dimension table adds each row of `x` only to the groups that the dimension
+table lists for it. A row that the dimension table does not list is left out.
 
 <figure class="diagram">
 --8<-- "docs/static/mappings-sum-by.svg"
@@ -235,10 +235,10 @@ row that the table does not list is left out.
 
 `north` adds up `wind` and `gas`, and `south` is `solar` alone.
 
-Each column of the table is either **joined on** or not, and either
+Each column of the dimension table is either **joined on** or not, and either
 **grouped by** or not, and the call sets both:
 
-| Column of the table                   | Joined on | Grouped by | In the result |
+| Column of the dimension table         | Joined on | Grouped by | In the result |
 | ------------------------------------- | --------- | ---------- | ------------- |
 | a column in `over=`                   | yes       | no         | removed       |
 | a column in `by=`                     | no        | yes        | added         |
@@ -248,7 +248,7 @@ Each column of the table is either **joined on** or not, and either
 With `gen_period: { over: [generator, period], missing: refused }` and its
 mapping `zone`, `connection: { over: [generator, bus] }`, and a variable `p`
 over `[generator, period]`, three sums have three results. `p` is over the
-members of each dimension, so each sum reads the table keyed by the members:
+members of each dimension, so each sum reads the dimension table keyed by the members:
 
 | Call                                          | Joins on            | Groups by         | Result              |
 | --------------------------------------------- | ------------------- | ----------------- | ------------------- |
@@ -256,11 +256,11 @@ members of each dimension, so each sum reads the table keyed by the members:
 | `sum(p, over=period, by=gen_period[zone])`    | `period, generator` | `zone, generator` | `[generator, zone]` |
 | `sum(p, over=generator, by=connection[bus])`  | `generator`         | `bus`             | `[bus, period]`     |
 
-Six more rules apply to a sum through a table:
+Six more rules apply to a sum through a dimension table:
 
 - The operand is over every column that the call joins on, and over none that
   it groups by. A column that the operand is over is joined on.
-- A name in `over=` is a column of the table, or else a dimension. With the
+- A name in `over=` is a column of the dimension table, or else a dimension. With the
   mapping `rep` of `snapshot`, `sum(x, over=snapshot, by=snapshot[rep])` joins
   on the key column `snapshot` and groups by `rep`.
 - Where two columns are over one dimension, the name in `by=` selects which
@@ -311,7 +311,7 @@ mathspec suggests the rewrite: `at`, which takes one row per group.
 ### Lookups
 
 `at(x, by=s[c])` takes the value of `x` at the label in column `c`, once for
-every row of the table. It joins `x` on the columns in `by=` and groups by the
+every row of the dimension table. It joins `x` on the columns in `by=` and groups by the
 key, so every group is one row. A lookup adds up nothing, and each row of the
 result is the value of `x` at one coordinate. With a variable `build` over
 `[bus]`, `at(build, by=line[bus0])` has one row per line:
@@ -336,8 +336,8 @@ Four rules apply to a lookup:
   result gains the key column `snapshot`.
 - No two columns in `by=` are over one dimension, because the operand has one
   coordinate along each of its dimensions.
-- A lookup through the table of a dimension with members reads one of the two
-  views of the table
+- A lookup through a dimension with members reads one of the two views of
+  its dimension table
   ([`at` by the members of a dimension](operators.md#at-by-the-members-of-a-dimension)).
   With `price` over `[zone, period]`, `at(price, by=gen_period[zone])` joins on
   `zone` and `period`, and is over `[generator, period]`.
@@ -357,7 +357,7 @@ Constraint 'c': at(by=line[line]) names ['line'], a key column of 'line'. A look
 `position(d, within=s[c])` step along the key column over `d`. They join on the
 other key columns, and split the rows into groups by the columns in
 `within=`. The dimensions of the result do not change. The result is absent at
-a coordinate that the table maps to [no group](operators.md#within). With the
+a coordinate that the dimension table maps to [no group](operators.md#within). With the
 mapping `season` of `snapshot`,
 `shift(soc, along=snapshot, offset=1, edge='wrap', within=snapshot[season])`
 steps back within each season:
@@ -381,7 +381,7 @@ mathspec suggests the rewrite: a mapping that names the group.
 
 ### Tests
 
-A condition tests a table at the coordinates of its own entry. It compares a
+A condition tests a dimension table at the coordinates of its own entry. It compares a
 column, written `s[c]`, against a label, compares two columns, or tests that a
 mapping gives a label. [Conditions](expressions.md#conditions) lists when two
 columns may be compared. A comparison reads one column, so
@@ -428,6 +428,6 @@ tuples that the dimension lists, in an entry over its members
 !!! info "See also"
 
     - [Dimensions](dimensions.md#over), for the members of a dimension and the
-      two views of its table.
-    - [Tables as linear maps](../../about/tables-as-linear-maps.md), for the
+      two views of its dimension table.
+    - [Dimension tables as linear maps](../../about/dimension-tables-as-linear-maps.md), for the
       same calls written as matrices.

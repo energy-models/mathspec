@@ -26,7 +26,7 @@ optimisation model ([a spec](glossary.md#spec)).
     labels (a dimension).
 - **[Mappings](language/mappings.md)** lists the keys of a mapping, which gives
     each label of a dimension one label of another, and how an expression uses
-    the table of a dimension.
+    a dimension table.
 - **[Expressions](language/expressions.md)** defines the grammar of arithmetic and of
     conditions, and how dimensions combine.
 - **[Named expressions, conditions and macros](language/named.md)** describes the

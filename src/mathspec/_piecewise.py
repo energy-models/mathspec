@@ -240,7 +240,7 @@ _ASSUMED = ('complete', 'increasing', 'curvature', 'breakpoints', 'contiguous')
 
 
 def through(text: str | None, link: Link, curve: Piecewise) -> str | None:
-    """*text*, a where of *curve*, as *link*'s row reads it: through the link's table where the row reads it so."""
+    """*text*, a where of *curve*, as *link*'s row reads it: through the link's dimension table where the row reads it so."""
     if text is None or not link.reads:
         return text
     return _walked(text, _carried(curve), link)
@@ -252,7 +252,7 @@ def _carried(curve: Piecewise) -> frozenset[str]:
 
 
 def _walked(text: str, dims: Iterable[str], link: Link | None) -> str:
-    """*text*, over *dims*, as *link*'s row reads it: through its table where the walk drops one of *dims*.
+    """*text*, over *dims*, as *link*'s row reads it: through its dimension table where the walk drops one of *dims*.
 
     A gate over fewer dims than the curve may carry none the walk drops, and
     then reads as written on the link's row, as a where does. The read names
@@ -478,7 +478,7 @@ def leaves_ungated(gate: VariableSpec | Variable, walk: JoinColumns | None = Non
 def gate_of(text: str) -> str | None:
     """The variable an ``activity:`` names, or ``None`` where it is neither a bare name nor ``at(<name>, by=...)``.
 
-    The gate is a variable as written, or one read through a table as
+    The gate is a variable as written, or one read through a dimension table as
     ``at`` reads it. What the ``by=`` names is resolution's to refuse, with
     the refusals ``at`` gives.
     """
@@ -530,7 +530,7 @@ def resolve_links(name: str, pw: PiecewiseSpec, ns: Namespace, errors: list[str]
 
 
 def resolve_walks(name: str, pw: PiecewiseSpec, ns: Namespace, errors: list[str]) -> dict[str, JoinColumns] | None:
-    """Entry *name*'s walks by link key, each read as ``at(..., by=)`` reads its table, or ``None`` once one failed.
+    """Entry *name*'s walks by link key, each read as ``at(..., by=)`` reads its dimension table, or ``None`` once one failed.
 
     The expansion writes a walked row as ``at(<entry>_lam, by=<dimension>[<column>])``,
     so a walk is held to every rule that call is held to, and refused here on
@@ -581,7 +581,7 @@ def resolve_gate(
 
     The gate is resolved as the expression the file wrote, so a walked gate
     is held to every rule ``at(..., by=)`` is held to before anything reads
-    its table. Each refusal is appended to *errors*.
+    its dimension table. Each refusal is appended to *errors*.
     """
     assert pw.activity is not None
     variable = gate_of(pw.activity)
@@ -634,7 +634,7 @@ def declaration_of(
     its expression carries exactly that row, its values parameter varies
     along it and the breakpoint dim and nothing else, and the ``where:``
     tests ``dims:`` and the breakpoint dim alone. A walked row reads the where
-    through its table when the mask carries a dim the walk drops. The gate
+    through its dimension table when the mask carries a dim the walk drops. The gate
     lands inside ``dims:``. Decided here, on the link the file wrote, rather
     than on the rows the expansion writes, whose refusal would name
     ``<entry>_lam``, a variable the author never wrote.
@@ -707,7 +707,7 @@ def _row(entry: PiecewiseSpec, walk: JoinColumns | None) -> tuple[str, ...]:
     """The dims one link's row is built over: ``dims:``, or its refinement through the link's walk.
 
     The added dims stand where the dropped ones did, so a walked row reads in
-    the shape of the curve it ties rather than in table order.
+    the shape of the curve it ties rather than in dimension table order.
     """
     if walk is None:
         return tuple(entry.dims)
@@ -721,10 +721,10 @@ def _row(entry: PiecewiseSpec, walk: JoinColumns | None) -> tuple[str, ...]:
 
 
 def _reads(walk: JoinColumns | None, carried: frozenset[str]) -> bool:
-    """Whether a walked link's row reads the entry's ``where:`` through its table; ``False`` for one that does not walk.
+    """Whether a walked link's row reads the entry's ``where:`` through its dimension table; ``False`` for one that does not walk.
 
     A walked row is over the dims the walk adds, where a mask over a dim it
-    drops cannot be read as written. Read through the table it can, as
+    drops cannot be read as written. Read through the dimension table it can, as
     ``at`` reads it: the read joins the mask on the dims it carries and
     brings in the rest of the key, which the row is over too (*carried* is
     what the mask carries, the breakpoint dim aside). A mask carrying none
@@ -966,7 +966,7 @@ class _Expansion:
                 )
 
     def _weights_read(self, link: Link) -> str:
-        """How one link reads the curve's weights: by name, or through the table that refines its frame.
+        """How one link reads the curve's weights: by name, or through the dimension table that refines its frame.
 
         The walk is an ``at``, so the weights stay on the curve's own frame and
         the spec never names them — which is the whole reason the entry emits
@@ -989,11 +989,11 @@ class _Expansion:
 
         ``missing: 0`` is the other reading and stays one row — the gate is 0
         where it does not exist, so the curve is pinned off there. A gate read
-        through a table declared ``missing: absent`` takes two whatever its
-        ``missing:``, since the table may have no row for a curve.
+        through a dimension table declared ``missing: absent`` takes two whatever its
+        ``missing:``, since the dimension table may have no row for a curve.
 
         *link* reads the gate and its where as its row does: through its
-        table where either carries a dim the walk drops.
+        dimension table where either carries a dim the walk drops.
         """
         gate, activity = self.curve.activity, self.pw.activity
         if gate is None or activity is None:
