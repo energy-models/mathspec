@@ -569,12 +569,6 @@ SPREAD: dict[str, Any] = varied(
 )
 
 
-def _spread_refusal(**patch: Any) -> str:
-    with pytest.raises(LanguageError) as caught:
-        to_spec(varied(SPREAD, **patch))
-    return str(caught.value)
-
-
 @pytest.mark.parametrize(
     'by',
     [pytest.param('connection[unit, port]', id='as-declared'), pytest.param('connection[port, unit]', id='swapped')],
