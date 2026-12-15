@@ -121,12 +121,9 @@ class LegendItem:
     meaning: str
 
 
-_CODE_SPAN = re.compile(r'`([^`]+)`')
-
-
 def escaped(prose: str, text: Callable[[str], str], mono: Callable[[str], str]) -> str:
     """*prose* with every backtick span set by *mono* and everything between by *text*; an unpaired backtick is text."""
-    pieces = _CODE_SPAN.split(prose)
+    pieces = re.split(r'`([^`]+)`', prose)
     return ''.join(mono(piece) if i % 2 else text(piece) for i, piece in enumerate(pieces))
 
 

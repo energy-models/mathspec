@@ -143,8 +143,7 @@ class Legend:
         sets = [
             self._item(
                 self.symbols.set[d],
-                f'index {fmt.math(self.symbols.index[d])} {fmt.dash} {fmt.mono(d)}{self._alias_of(d)}'
-                f'{self._coords(d, noticed)}',
+                f'index {fmt.math(self.symbols.index[d])} {fmt.dash} {fmt.mono(d)}{self._coords(d, noticed)}',
                 entry.description,
             )
             for d, entry in program.dimensions.items()
@@ -152,7 +151,7 @@ class Legend:
         parameters = [
             self._item(
                 self.symbols.name[p],
-                f'{fmt.mono(p)}{self._over(list(entry.dims))}{self._only_where(p)}{self._missing(entry.missing)}',
+                f'{fmt.mono(p)}{self._over(list(entry.dims))}{"" if (mask := self.parameter_masks.get(p)) is None else f", only where {fmt.math(mask)}"}{self._missing(entry.missing)}',
                 entry.description,
             )
             for p, entry in program.parameters.items()
@@ -243,16 +242,23 @@ class Legend:
         product = self.format.joined([self.symbols.set[d] for d in dims], self._op('times'))
         return f' over {self.format.math(product)}'
 
-    def _only_where(self, parameter: str) -> str:
-        mask = self.parameter_masks.get(parameter)
-        return '' if mask is None else f', only where {self.format.math(mask)}'
-
     def _missing(
         self, value: ParameterMissing, default: str = 'refused', where: str = 'where the data has no row'
     ) -> str:
-        """What *where* means: the reading or the value ``missing:`` names, and nothing for the *default* reading."""
+        """What *where* means: the reading or the value ``missing:`` names, and nothing for the *default* reading.
+
+        A reading per label lists each reading with the labels of ``by[column]``
+        that take it, by label, and ``otherwise`` last.
+        """
         if isinstance(value, MissingBy):
-            return f', {where}: {self._by(value)}'
+            labels: dict[ParameterReading, list[str]] = {}
+            for label, reading in value.fill.items():
+                labels.setdefault(reading, []).append(self.format.mono(label))
+            column = self.format.mono(f'{value.by}[{value.column}]')
+            cases = [
+                f'{self._reading(reading)} where {column} is {" or ".join(named)}' for reading, named in labels.items()
+            ]
+            return f', {where}: {", ".join([*cases, f"{self._reading(value.otherwise)} otherwise"])}'
         if value == default:
             return ''
         return f', {self._reading(value)} {where}'
@@ -263,17 +269,6 @@ class Legend:
             return self.format.mono(str(value).lower())
         return self.format.math(number(value, self.format))
 
-    def _by(self, value: MissingBy) -> str:
-        """Each reading with the labels of ``by[column]`` that take it, by label, and ``otherwise`` last."""
-        labels: dict[ParameterReading, list[str]] = {}
-        for label, reading in value.fill.items():
-            labels.setdefault(reading, []).append(self.format.mono(label))
-        column = self.format.mono(f'{value.by}[{value.column}]')
-        cases = [
-            f'{self._reading(reading)} where {column} is {" or ".join(named)}' for reading, named in labels.items()
-        ]
-        return ', '.join([*cases, f'{self._reading(value.otherwise)} otherwise'])
-
     def _mappings(self, dim: str) -> list[tuple[str, str]]:
         """Each mapping from *dim* or onto it, as its subject and its name, in the order of the dimension tables."""
         return [
@@ -283,24 +278,18 @@ class Legend:
             if dim in (subject, table.dim(column))
         ]
 
-    def _signature(self, subject: str, mapping: str) -> str:
-        """A mapping in the legend: a function from its subject into its dimension, ``bus: G → B``."""
-        into = self.symbols.set[self.program.dimension_tables[subject].dim(mapping)]
-        return f'{self.format.upright(mapping)}: {self.symbols.set[subject]} {self._op("maps_to")} {into}'
-
-    def _alias_of(self, dim: str) -> str:
-        """``, an alias of region`` for an alias, which shares the set symbol of the dimension it aliases."""
-        alias = self.program.dimensions[dim].alias
-        return '' if alias is None else f', an alias of {self.format.mono(alias)}'
-
     def _coords(self, dim: str, noticed: Noticed) -> str:
-        """The dimension's carried structure: its ``one_of`` labels, its members, its mappings, and each mapping that may give no label.
+        """The dimension's carried structure: the dimension it aliases, its ``one_of`` labels, its members, its mappings, and each mapping that may give no label.
 
-        The dtype is named only where an equation compared the index against a number.
+        An alias shares the set symbol of the dimension it aliases. A mapping is
+        a function from its subject into its dimension, ``bus: G → B``. The
+        dtype is named only where an equation compared the index against a number.
         """
         dimensions = self.program.dimensions
         carried = self._mappings(dim)
         clauses = []
+        if (alias := dimensions[dim].alias) is not None:
+            clauses.append(f', an alias of {self.format.mono(alias)}')
         if dim in noticed.numeric_coordinates:
             clauses.append(f' ({self.format.mono(self.program.dimensions[dim].dtype)} coordinates)')
         if (labels := self.program.dimensions[dim].one_of) is not None:
@@ -310,7 +299,14 @@ class Legend:
             holds = self._op('subset_of' if dimensions[dim].missing == 'absent' else 'equal')
             clauses.append(f', {self.format.math(f"{self.symbols.set[dim]} {holds} {product}")}')
         if carried:
-            maps = self.format.joined([self._signature(subject, mapping) for subject, mapping in carried], '')
+            maps = self.format.joined(
+                [
+                    f'{self.format.upright(mapping)}: {self.symbols.set[subject]} {self._op("maps_to")} '
+                    f'{self.symbols.set[self.program.dimension_tables[subject].dim(mapping)]}'
+                    for subject, mapping in carried
+                ],
+                '',
+            )
             clauses.append(f' with {self.format.math(maps)}')
             clauses.extend(
                 f', {self.format.mono(f"{subject}[{mapping}]")} is {self.format.mono("absent")} where the data gives no label'
