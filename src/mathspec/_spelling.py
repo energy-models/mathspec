@@ -33,7 +33,7 @@ def spelled(node: Expression) -> str:
     """The text that resolves to *node*, so that a refusal prints the operand its rewrite wraps.
 
     The text is one spelling of the tree, and not always the one the file
-    wrote: ``a - b`` comes back as written, a sum through a table names every
+    wrote: ``a - b`` comes back as written, a sum through a dimension table names every
     dim it sums in one ``over=``, and every operand that is not a name or a
     call is in brackets.
     """
@@ -63,7 +63,8 @@ def spelled(node: Expression) -> str:
             return f'sum({spelled(node.operand)}, over=[{", ".join(axis.dimension for axis in node.over)}])'
         case Join(columns=columns):
             named = columns.grouped if columns.spreads else columns.dropped
-            return f'at({spelled(node.operand)}, by={columns.name}[{", ".join(named)}])'
+            missing = '' if node.fill is None else f', missing={spelled(Constant(node.fill, dims=()))}'
+            return f'at({spelled(node.operand)}, by={columns.name}[{", ".join(named)}]{missing})'
         case Translate():
             edge = "'wrap'" if node.wrap else None if node.fill is None else spelled(Constant(node.fill, dims=()))
             passed = (f'offset={node.offset}', *(() if edge is None else (f'edge={edge}',)))

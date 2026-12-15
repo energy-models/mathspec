@@ -102,7 +102,7 @@ nav:
       - How mathspec works: about/overview.md
       - The limits of the language: about/limits.md
       - Versions: about/versions.md
-      - Tables as linear maps: about/tables-as-linear-maps.md
+      - Dimension tables as linear maps: about/dimension-tables-as-linear-maps.md
       - Understanding a spec in SQL and dataframe terms: about/sql-and-dataframes.md
       - What counts as language: about/what-counts-as-language.md
       - What counts as public API: about/what-counts-as-public-api.md

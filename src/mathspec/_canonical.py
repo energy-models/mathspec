@@ -10,12 +10,14 @@ from functools import partial
 from typing import TYPE_CHECKING, Literal, cast
 
 from mathspec._grammar import parse
+from mathspec._operators import MISSING_ABSENT
 from mathspec._syntax import (
     AndNode,
     BinaryOperatorNode,
     ColumnsNode,
     ComparisonNode,
     FunctionCallNode,
+    KeywordNode,
     NameListNode,
     OrNode,
     UnaryOperatorNode,
@@ -107,6 +109,11 @@ def _sum(terms: list[tuple[Sign, ParsedNode]]) -> ParsedNode:
     return built
 
 
+def _default(call: str, key: str, value: ParsedNode) -> bool:
+    """Whether ``key=value`` says what leaving it out says: ``missing='absent'`` of ``at``, and of no macro."""
+    return call == 'at' and key == 'missing' and value == KeywordNode(MISSING_ABSENT)
+
+
 def normalised(node: ParsedNode) -> ParsedNode:
     """*node* with every order the math and the logic do not fix put into one order.
 
@@ -114,7 +121,7 @@ def normalised(node: ParsedNode) -> ParsedNode:
     trees: a printed tree parses back to the tree it came from, so two
     operands that print alike are one tree. Addition, multiplication, ``AND``
     and ``OR`` commute and are sorted. A list of names and the columns of a
-    table name a set, and are sorted too. Subtraction, division,
+    dimension table name a set, and are sorted too. Subtraction, division,
     exponentiation, the sides of a comparison and a call's positional
     arguments are not, and keep the order the file wrote.
 
@@ -128,7 +135,11 @@ def normalised(node: ParsedNode) -> ParsedNode:
         return FunctionCallNode(
             node.name,
             tuple(normalised(arg) for arg in node.args),
-            {key: normalised(value) for key, value in sorted(node.kwargs.items())},
+            {
+                key: normalised(value)
+                for key, value in sorted(node.kwargs.items())
+                if not _default(node.name, key, value)
+            },
         )
     if isinstance(node, NameListNode):
         return NameListNode(tuple(sorted(node.names)))
@@ -271,7 +282,7 @@ def canonical_dict(spec: Spec) -> dict[str, object]:
     Every expression and every condition is printed from its parsed tree, so
     what is left of a difference is a difference in the spec. The entries of
     each section, the ones under each kind of ``given:`` too, a ``dims:``
-    list and each side of a table, and the regions under ``cases:`` arrive
+    list and each side of a dimension table, and the regions under ``cases:`` arrive
     sorted by name, as the spec holds them. The order of a piecewise entry's
     links is left as written.
 

@@ -277,17 +277,17 @@ class Legend:
         return ', '.join([*cases, f'{self._reading(value.otherwise)} otherwise'])
 
     def _mappings(self, dim: str) -> list[tuple[str, str]]:
-        """Each mapping from *dim* or onto it, as its subject and its name, in the order of the tables."""
+        """Each mapping from *dim* or onto it, as its subject and its name, in the order of the dimension tables."""
         return [
             (subject, column)
-            for subject, table in self.program.tables.items()
+            for subject, table in self.program.dimension_tables.items()
             for column in self.program.mappings_of(subject)
             if dim in (subject, table.dim(column))
         ]
 
     def _signature(self, subject: str, mapping: str) -> str:
         """A mapping in the legend: a function from its subject into its dimension, ``bus: G → B``."""
-        into = self.symbols.set[self.program.tables[subject].dim(mapping)]
+        into = self.symbols.set[self.program.dimension_tables[subject].dim(mapping)]
         return f'{self.format.upright(mapping)}: {self.symbols.set[subject]} {self._op("maps_to")} {into}'
 
     def _alias_of(self, dim: str) -> str:
@@ -319,7 +319,7 @@ class Legend:
             clauses.extend(
                 f', {self.format.mono(f"{subject}[{mapping}]")} is {self.format.mono("absent")} {_NO_LABEL}'
                 for subject, mapping in carried
-                if mapping in self.program.tables[subject].partial
+                if mapping in self.program.dimension_tables[subject].partial
             )
         return ''.join(clauses)
 

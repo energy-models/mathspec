@@ -23,7 +23,7 @@ and no label is invented.
 `balance` adds the imports of each region and commodity over the far end of
 each link. It reads the exports at the near end: it sums them to each
 `from_region` and `from_commodity`, and reads those back onto `region` and
-`commodity` through the [table of each alias](../../reference/language/dimensions.md#the-table-of-the-alias).
+`commodity` through the [dimension table of each alias](../../reference/language/dimensions.md#the-dimension-table-of-the-alias).
 
 The vintage and the timeslice of `IRE_FLO` are left out.
 

@@ -30,6 +30,9 @@ from mathspec.program import (
     CountComparison,
     DimensionComparison,
     DimensionPosition,
+    DimensionTableComparison,
+    DimensionTableDefined,
+    DimensionTablePairComparison,
     ExpressionComparison,
     JoinedCondition,
     Mask,
@@ -39,9 +42,6 @@ from mathspec.program import (
     ParameterComparison,
     ParameterDefined,
     ParameterReference,
-    TableComparison,
-    TableDefined,
-    TablePairComparison,
     TranslatedCondition,
     TypedCondition,
     VariableDefined,
@@ -192,8 +192,8 @@ class Subject:
     ``kind`` separates the namespaces that could otherwise collide: a
     dimension's coordinates and its *rank* are two subjects over one name, and
     a rank is further split by the ``within=`` columns it is counted within.
-    A comparison on a table is split by the column it reads, because two
-    columns of one row hold two values. The table's own subject, with no
+    A comparison on a dimension table is split by the column it reads, because two
+    columns of one row hold two values. The dimension table's own subject, with no
     column, is whether it has a row, and every comparison on it reads that too.
     A comparison of two columns is split by both columns, in one order
     whichever side each was written on. ``through`` is the rows an ``at`` read
@@ -228,7 +228,7 @@ class Lookup:
     ``at`` names non-key columns and groups by the whole key, so a coordinate
     reads one row. A spread groups by every member instead, and a tuple of
     member labels is at most one row too, which is absent where the
-    dimension does not list the tuple. Two reads that name the same table
+    dimension does not list the tuple. Two reads that name the same dimension table
     and columns read that row, and so reach the same label.
     """
 
@@ -256,7 +256,7 @@ class _Grid:
 
     ``subjects`` is keyed by ``id(node)``: the condition nodes are ``@dataclass``
     with ``eq=True`` and so unhashable. One node can sit under a read through a
-    table and outside it, so the key carries the rows read to reach it. The
+    dimension table and outside it, so the key carries the rows read to reach it. The
     memo is valid while the masks are alive.
     """
 
@@ -376,7 +376,7 @@ def _observe(node: TypedCondition, subject: Subject, values: set[_Literal]) -> N
         raise Undecidable(msg)
     if isinstance(node, DimensionPosition):
         values.add(node.position)
-    elif isinstance(node, TablePairComparison):
+    elif isinstance(node, DimensionTablePairComparison):
         if node.op not in ('==', '!='):
             msg = (
                 f'{subject} uses {node.op!r}, and this analysis does not decide an inequality between two '
@@ -384,14 +384,14 @@ def _observe(node: TypedCondition, subject: Subject, values: set[_Literal]) -> N
                 'parameter and test that'
             )
             raise Undecidable(msg)
-    elif isinstance(node, ParameterComparison | DimensionComparison | TableComparison):
+    elif isinstance(node, ParameterComparison | DimensionComparison | DimensionTableComparison):
         values.add(node.value)
 
 
 def _every_atom(
     atoms: Iterable[TypedCondition], through: tuple[Lookup, ...]
 ) -> Iterator[tuple[TypedCondition, tuple[Lookup, ...]]]:
-    """Every atom, and every atom a read through a table holds, with the rows read to reach it."""
+    """Every atom, and every atom a read through a dimension table holds, with the rows read to reach it."""
     for node in atoms:
         yield node, through
         if isinstance(node, JoinedCondition):
@@ -399,15 +399,15 @@ def _every_atom(
 
 
 def _rows_read(node: TypedCondition) -> tuple[str, ...]:
-    """The tables whose row *node* reads a column of, and so is false without.
+    """The dimension tables whose row *node* reads a column of, and so is false without.
 
-    A table keyed by its dimension has a row at every label, so only a read
+    A dimension table keyed by its dimension has a row at every label, so only a read
     of the view keyed by the members is one.
     """
     match node:
-        case TableComparison(name=name, dims=dims) | TableDefined(name=name, dims=dims, column=str()):
+        case DimensionTableComparison(name=name, dims=dims) | DimensionTableDefined(name=name, dims=dims, column=str()):
             return () if name in dims else (name,)
-        case TablePairComparison(name=name, other=other, dims=dims):
+        case DimensionTablePairComparison(name=name, other=other, dims=dims):
             return tuple(table for table in (name, other) if table not in dims)
         case _:
             return ()
@@ -415,7 +415,7 @@ def _rows_read(node: TypedCondition) -> tuple[str, ...]:
 
 def _labels_read(node: TypedCondition) -> tuple[Subject, ...]:
     """The columns whose label *node* compares, and so is false without, beyond the label of its own subject."""
-    if isinstance(node, TablePairComparison):
+    if isinstance(node, DimensionTablePairComparison):
         return (Subject('table', node.name, node.column), Subject('table', node.other, node.other_column))
     return ()
 
@@ -435,7 +435,7 @@ def _rows_holding(subject: Subject) -> tuple[Subject, ...]:
     """The rows that hold *subject*'s value, so a cell without one of them gives it none.
 
     That is each row an ``at`` read through to reach it, and the row of each
-    table column it is.
+    dimension table column it is.
     """
     through = subject.through
     rows = tuple(lookup.reached(through[:depth]) for depth, lookup in enumerate(through))
@@ -467,11 +467,11 @@ def _subject_of(node: TypedCondition) -> Subject:
             if partition is None:
                 return Subject('rank', name)
             return Subject('rank', name, f'{partition.name}[{", ".join(partition.grouped)}]', partition.grouped)
-        case TableDefined(name=name, column=column):
+        case DimensionTableDefined(name=name, column=column):
             return Subject('table', name, column)
-        case TableComparison(name=name, column=column):
+        case DimensionTableComparison(name=name, column=column):
             return Subject('table', name, column)
-        case TablePairComparison(name=name, column=column, other=other, other_column=other_column):
+        case DimensionTablePairComparison(name=name, column=column, other=other, other_column=other_column):
             (first, first_column), (second, second_column) = sorted([(name, column), (other, other_column)])
             return Subject('table_pair', first, second, (first_column, second_column))
         case ExpressionComparison():
@@ -732,13 +732,13 @@ def _atom(node: TypedCondition, cell: dict[Subject, Cell], grid: _Grid, through:
     match node:
         case JoinedCondition(operand=operand, columns=columns):
             return value is not Special.NULL and _evaluate(operand.root, cell, grid, (*through, Lookup.of(columns)))
-        case ParameterDefined() | TableDefined():
+        case ParameterDefined() | DimensionTableDefined():
             if isinstance(value, bool):
                 return value
             return value is not Special.NULL
         case VariableDefined():
             return bool(value)
-        case TablePairComparison(op=op):
+        case DimensionTablePairComparison(op=op):
             return bool(value) if op == '==' else not value
         case ExpressionComparison():
             msg = 'a comparison of expressions is refused as undecidable before any cell is read'
@@ -748,7 +748,7 @@ def _atom(node: TypedCondition, cell: dict[Subject, Cell], grid: _Grid, through:
             raise AssertionError(msg)
         case DimensionPosition(op=op, position=position):
             return _compare(value, op, position)
-        case ParameterComparison(op=op, value=literal) | TableComparison(op=op, value=literal):
+        case ParameterComparison(op=op, value=literal) | DimensionTableComparison(op=op, value=literal):
             if value is Special.NULL:
                 return False
             return _compare(value, op, literal)

@@ -32,15 +32,15 @@ from mathspec.program import (
     Condition,
     ConditionReference,
     ConstraintSense,
+    DimensionTable,
     Expression,
     ExpressionReference,
     Mask,
     Region,
-    Table,
     VariableDefined,
     carries_variable,
 )
-from mathspec.spec import MissingBySpec, labels_of, tables_of
+from mathspec.spec import MissingBySpec, dimension_tables_of, labels_of
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -105,7 +105,7 @@ class Namespace:
             for p, pd in spec.parameters.items()
             if not isinstance(pd.missing, str) and pd.where is None
         }
-        self.tables: dict[str, Table] = tables_of(spec)
+        self.tables: dict[str, DimensionTable] = dimension_tables_of(spec)
         self.leaf_dims: dict[str, tuple[str, ...]] = {
             **{p: pd.dims for p, pd in parameters.items()},
             **{m: md.dims for m, md in spec.given.conditions.items()},
@@ -164,7 +164,7 @@ class Namespace:
 
         Resolved under the entry's own context the first time it is asked
         for, and read from then on, so a fault in it is reported once. A
-        named condition has no frame of its own, so it reads each table in
+        named condition has no frame of its own, so it reads each dimension table in
         the view the entry that names it does.
 
         Raises:
@@ -434,9 +434,11 @@ def resolve_expression_text(
 
 
 def resolve_constraint_text(
-    text: str, ns: Namespace, context: str, errors: list[str]
+    text: str, ns: Namespace, context: str, errors: list[str], frame: Iterable[str]
 ) -> tuple[Expression, ConstraintSense, Expression] | None:
     """Parse, expand, resolve and degree-check one constraint string: exactly one comparison, a variable on a side (#1171).
+
+    *frame* is the dims of the constraint.
 
     Returns:
         The two sides and the sense between them, or ``None`` once anything
@@ -460,7 +462,7 @@ def resolve_constraint_text(
         errors.append(f'{context}: {_not_a_sense(ast.op)}\nGot: {text!r}')
         return None
     found = len(errors)
-    resolver = ExpressionResolver(ns, context, errors)
+    resolver = ExpressionResolver(ns, context, errors, frame=frozenset(frame))
     left, right = resolver.build(ast.left), resolver.build(ast.right)
     if len(errors) > found or left is None or right is None or resolver.met(left, right, str(ast)):
         return None
@@ -552,7 +554,7 @@ def _named(name: str, entry: ExpressionSpec, ns: Namespace, errors: list[str]) -
 def _valued_frame(entry: ExpressionSpec, ns: Namespace) -> frozenset[str] | None:
     """The dims the case values of *entry* carry, which is the frame of a cased entry that declares no ``dims:``; ``None`` where one does not load.
 
-    The frame decides the view each ``when:`` reads a table in, so the values
+    The frame decides the view each ``when:`` reads a dimension table in, so the values
     are read once to find it.
     """
     assert entry.cases is not None and entry.otherwise is not None

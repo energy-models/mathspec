@@ -154,7 +154,7 @@ def _rendered_trees() -> Iterator[object]:
 #: node carries rather than nodes, and a ``Mask`` is the wrapper a leaf carries a condition in. None is a
 #: member of any node union, so they are subtracted from what the tree walk
 #: finds rather than added to what the vocabulary declares.
-CARRIERS = {'Axis', 'Column', 'Region', 'JoinColumns', 'Mask', 'Partition', 'Table'}
+CARRIERS = {'Axis', 'Column', 'Region', 'JoinColumns', 'Mask', 'Partition', 'DimensionTable'}
 
 
 def test_the_golden_model_carries_every_node_kind_the_walk_renders():

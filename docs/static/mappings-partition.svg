@@ -39,7 +39,7 @@ SPDX-License-Identifier: CC-BY-4.0
     <line x1="16" y1="94" x2="126" y2="94"/>
   </g>
   <text x="16" y="202" font-weight="bold" fill="currentColor">snapshot</text>
-  <text x="84" y="202" fill="currentColor" fill-opacity="0.7">a table</text>
+  <text x="84" y="202" fill="currentColor" fill-opacity="0.7">a dimension table</text>
   <g fill="currentColor" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">
     <text x="24" y="226" font-weight="bold">snapshot</text>
     <text x="104" y="226" font-weight="bold">season</text>

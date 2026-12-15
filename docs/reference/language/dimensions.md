@@ -9,7 +9,7 @@ A **dimension** is a set of labels that entries are indexed over, such as the
 hours in `snapshot` or the units in `generator`.
 This page lists the keys a dimension accepts, the closed label lists of
 `one_of`, the rule for the order of a dimension, and the members that a
-dimension lists under `over`, with the two views of its table.
+dimension lists under `over`, with the two views of its dimension table.
 
 ## `dimensions`
 
@@ -58,8 +58,8 @@ mathspec loads a dimension that no entry uses, and for that dimension
 `python -m mathspec check` prints a message that does not refuse the file
 ([advice](../glossary.md#advice)).
 
-The label that each label has in another dimension, such as the bus of each
-generator, is a [mapping](mappings.md), not a dimension.
+A [mapping](mappings.md), not a dimension, gives each label of one dimension a
+label of another, such as the bus of each generator.
 
 ## `one_of`
 
@@ -107,7 +107,7 @@ mathspec lists the allowed labels and suggests two rewrites.
 
 With data attached, a tool refuses a label
 outside the list, in the data of the dimension and in every
-[column](mappings.md#the-table-of-a-dimension) over it.
+[column](mappings.md#the-dimension-table) over it.
 
 Only a dimension takes `one_of`, and a `one_of` key on a parameter is refused
 as an unknown key.
@@ -193,7 +193,7 @@ of regions that trade, and `ire_flo` is over the members of `trade`, so
 ([an entry over the members](#an-entry-over-the-members)). The data of `ire_flo`
 has the columns `from_region`, `region` and `value`, and the data has no table
 for `from_region`. `at(exp, by=from_region[region])` reads `exp` at the region
-a row comes from, through [the table of the alias](#the-table-of-the-alias).
+a row comes from, through [the dimension table of the alias](#the-dimension-table-of-the-alias).
 The typesetter prints the alias as the index of `region`, primed, over the
 same set:
 
@@ -216,9 +216,9 @@ Dimension 'link': alias: 'connection' is a dimension with members. Declare 'link
 [overlap rules](#two-dimensions-that-share-a-member) apply to an entry over
 both.
 
-### The table of the alias
+### The dimension table of the alias
 
-An alias has a [table](mappings.md#the-table-of-a-dimension) of the same name,
+An alias has a [dimension table](mappings.md#the-dimension-table) of the same name,
 with no data. Its key is the alias, and its one other column is the dimension
 it aliases. It has a row for every label, and each row sends a label to the
 same label. A call reads that column as it reads a mapping:
@@ -230,7 +230,7 @@ same label. A call reads that column as it reads a mapping:
 | `sum(limit, over=from_region, by=from_region[region])` | `limit` added up to each `region`, one term each                |
 | `where: "from_region[region] == 'north'"`              | the label `north` of `from_region`                              |
 
-The table is the only link between the alias and its dimension. mathspec
+The dimension table is the only link between the alias and its dimension. mathspec
 aligns no operand over `region` with an entry over `from_region`. With
 `exp <= limit` in an entry `cap` over `from_region`, mathspec prints:
 
@@ -238,7 +238,9 @@ aligns no operand over `region` with an entry over `from_region`. With
 Constraint 'cap': the expression carries dims ['region'] that are not in its dims: ['from_region']. Add them to dims:, or sum them out.
 ```
 
-An alias takes no mappings of its own. With a mapping under
+An alias takes no mappings of its own, but a mapping of another dimension can
+point to it: `mappings: { generator: { home: { dim: from_region } } }` gives
+each generator one label of `from_region`. With a mapping under
 `mappings: { from_region: … }`, mathspec prints:
 
 ```text
@@ -301,9 +303,9 @@ mathspec refuses a mapping under `over:`, and its message names this alias.
 The order of the members changes nothing, because mathspec sorts them by name
 at load.
 
-### The table of the dimension
+### The dimension table of a dimension with members
 
-A dimension with members has a [table](mappings.md#the-table-of-a-dimension)
+A dimension with members has a [dimension table](mappings.md#the-dimension-table)
 of the same name. Its key is the dimension, and it has one column per member
 and one per [mapping](mappings.md) of the dimension. So `connection` above has
 the columns `port`, `unit` and `bus`, and a call reads a member as it reads a
@@ -324,17 +326,17 @@ In `at(flow, by=connection[unit, port])`, the operand is over `connection`, so
 
 A fact about a tuple that is not a member, such as the bus of a connection, is
 a mapping of the dimension, as `bus` is above. mathspec refuses a mapping with
-the name of a member, because the table already has that column.
+the name of a member, because the dimension table already has that column.
 
-### The two views of the table
+### The two views of the dimension table
 
-mathspec reads the table of a dimension with members in one of two views. The
+mathspec reads the dimension table of a dimension with members in one of two views. The
 operand of a call, or the entry of a condition, sets which:
 
-| The operand or the entry is over…  | The view of the table  | Its key        |
-| ---------------------------------- | ---------------------- | -------------- |
-| the dimension                      | keyed by the dimension | `connection`   |
-| the members, and not the dimension | keyed by the members   | `port`, `unit` |
+| The operand or the entry is over…  | The view of the dimension table | Its key        |
+| ---------------------------------- | ------------------------------- | -------------- |
+| the dimension                      | keyed by the dimension          | `connection`   |
+| the members, and not the dimension | keyed by the members            | `port`, `unit` |
 
 Both views have the same rows and the same mappings. In the view keyed by the
 members (the **flat view**), the members are the key, so a call or a condition
@@ -352,7 +354,7 @@ member spreads that result onto the members, as in
 ### An entry over the members
 
 An entry over the members of a dimension, and not over the dimension itself,
-reads the table in the flat view. A condition that names every member of the
+reads the dimension table in the flat view. A condition that names every member of the
 dimension, as `connection[port, unit]`, is true at the tuples that the
 dimension lists. Here `flow` is over
 `unit`, `port` and `snapshot`, and `balance` adds each flow to the bus of its
@@ -441,39 +443,64 @@ prints:
 Variable 'sent': 'connection[port, unit]' is true at every coordinate of an entry over 'connection'. Remove it.
 ```
 
-`at` of an operand over no member is over the dimension, so an `at` that is
-not spread again meets the members. With a parameter `cap` over `[bus]`, and a constraint
-`limit` over `[unit, port, snapshot]` with the expression
+A lookup such as `at(cap, by=connection[bus])` lands on `connection`, not on
+its members. In an entry over the members, a second `at` spreads it onto
+them. With a parameter `cap` over `[bus]`, and a constraint `limit` over
+`[unit, port, snapshot]` with the expression
 `flow <= at(cap, by=connection[bus])`, mathspec prints:
 
 ```text
-Constraint 'limit': flow is over 'port' and 'unit', and at(cap, by=connection[bus]) is over 'connection', which lists them as members and is one dimension here. In an entry over 'connection', read the first at each tuple: at(flow, by=connection[port, unit]). In an entry over 'port' and 'unit', spread the other onto the members: at(at(cap, by=connection[bus]), by=connection[port, unit]).
+Constraint 'limit': flow is over 'port' and 'unit', the members of 'connection', and at(cap, by=connection[bus]) is over 'connection'. The entry is over the members, so write at(at(cap, by=connection[bus]), by=connection[port, unit]).
 ```
 
-`limit` is over the members, so the second rewrite loads: the spread of the
-lookup, `at(at(cap, by=connection[bus]), by=connection[port, unit])`.
+With the second `at` in place of the lookup, `limit` loads.
 
 ### One dimension in every operator
 
 A dimension with members is one dimension wherever a `dims:` list or an
 operator names it. mathspec does not align an entry over a member with an
-entry over the dimension. With `flow <= capacity` in `limit` above, mathspec
-prints:
+entry over the dimension. Here `flow` is over `connection`, and `capacity` is
+over its member `unit`:
 
-```text
-Constraint 'limit': capacity is over 'unit', and flow is over 'connection', which lists it as a member and is one dimension here. In an entry over 'connection', read the first at each tuple: at(capacity, by=connection[unit]). In an entry over 'unit', sum the other to the member: sum(flow, over=connection, by=connection[unit]).
+```yaml
+dimensions:
+  unit: { dtype: str }
+  port: { dtype: str }
+  snapshot: { dtype: int, ordered: true }
+  connection: { over: [unit, port] }
+parameters:
+  capacity: { dims: [unit] }
+variables:
+  flow: { dims: [connection, snapshot], bounds: { lower: 0 } }
+constraints:
+  limit:
+    dims: [connection, snapshot]
+    expression: flow <= capacity
 ```
 
-mathspec suggests the lookup through the table of the dimension, or the sum
-of `flow` to the member. The same refusal applies wherever the two operands
-meet: in a product, in a sum, in a `where:`, in the objective and in an
-[assumption](assumptions.md), as in `sum(flow * capacity)`.
-
-A sum over a member is refused the same way. With `sum(flow, over=unit)`,
 mathspec prints:
 
 ```text
-Constraint 'balance': sum(over=unit) but the expression has only the dims ['connection', 'snapshot']. 'unit' is a member of 'connection', which is one dimension here. Write sum(flow, over=connection, by=connection[port]).
+Constraint 'limit': capacity is over 'unit', a member of 'connection', and flow is over 'connection'. The entry is over 'connection', so write at(capacity, by=connection[unit]).
+```
+
+With `dims: [unit, snapshot]` on `limit`, the rewrite is the sum of `flow` to
+the member, `sum(flow, over=connection, by=connection[unit])`. The same
+refusal applies wherever the two operands meet: in a product, in a sum, in a
+`where:`, in the objective and in an [assumption](assumptions.md). The
+objective and an assumption have no `dims:`, so mathspec prints both
+rewrites. With the objective `sum(flow * capacity)`, mathspec prints:
+
+```text
+The objective: capacity is over 'unit', a member of 'connection', and flow is over 'connection'. If the entry is over 'unit', write sum(flow, over=connection, by=connection[unit]). If it is over 'connection', write at(capacity, by=connection[unit]).
+```
+
+A sum over a member is refused the same way. With
+`sum(flow, over=unit) <= 1` in `limit` over `[port, snapshot]`, mathspec
+prints:
+
+```text
+Constraint 'limit': sum(over=unit) but the expression has only the dims ['connection', 'snapshot']. 'unit' is a member of 'connection', which is one dimension here. Write sum(flow, over=connection, by=connection[port]).
 ```
 
 mathspec suggests the sum over the dimension, grouped by the other member.
@@ -484,14 +511,14 @@ tuple that the dimension does not list. A
 
 At load, mathspec also refuses each of these, and prints the rewrite:
 
-| Refused                                                                                                                  | What you write instead                                               |
-| ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
-| a member that has members of its own                                                                                     | the members themselves, in one list                                  |
-| a dimension twice, as in `over: [region, region]`, or a mapping under `over:`                                            | an alias beside the dimension, as in `over: [from_region, region]`   |
-| `ordered: true`, `dtype:` or `one_of:` beside `over:`                                                                    | the key on a member                                                  |
-| `shift`, `sum_back`, `position`, `piecewise:` or `sos:` of `type: 2` along the dimension, or `within=` through its table | the construct along an ordered member, as described below this table |
-| a comparison of the dimension with a label, as in `connection == 'a'`                                                    | a comparison of a member, as in `connection[unit] == 'u1'`           |
-| a call through the table of the dimension on an operand over both the dimension and a member                             | the member summed out of the operand first                           |
+| Refused                                                                                                                            | What you write instead                                               |
+| ---------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| a member that has members of its own                                                                                               | the members themselves, in one list                                  |
+| a dimension twice, as in `over: [region, region]`, or a mapping under `over:`                                                      | an alias beside the dimension, as in `over: [from_region, region]`   |
+| `ordered: true`, `dtype:` or `one_of:` beside `over:`                                                                              | the key on a member                                                  |
+| `shift`, `sum_back`, `position`, `piecewise:` or `sos:` of `type: 2` along the dimension, or `within=` through its dimension table | the construct along an ordered member, as described below this table |
+| a comparison of the dimension with a label, as in `connection == 'a'`                                                              | a comparison of a member, as in `connection[unit] == 'u1'`           |
+| a call through the dimension table on an operand over both the dimension and a member                                              | the member summed out of the operand first                           |
 
 mathspec orders no dimension with members, but a member can declare an order.
 `shift` and `sum_back` step along an ordered member of an operand that
@@ -601,7 +628,7 @@ operands over `connection` and `assignment` meet, as in the objective
 The objective: sent * busy is over 'assignment' and 'connection', which share 'unit'. A dimension with members is opaque, so the expression would pair every assignment with every connection, whatever their unit. Spread each operand onto its members: at(busy, by=assignment[period, unit]) and at(sent, by=connection[port, unit]). If every pair is meant, let connection list its own alias of the shared member: connection_unit: {alias: unit} and connection: {over: [connection_unit, port]}.
 ```
 
-A `sum(by=)` or an `at(by=)` is refused the same way where its table adds
+A `sum(by=)` or an `at(by=)` is refused the same way where its dimension table adds
 `unit` to an operand over `connection`. With a mapping `snapshot[unit]` that
 gives each snapshot a unit, `sum(flow, over=snapshot, by=snapshot[unit])`
 is such a sum. So is a curve over `assignment` that steps along its member
@@ -614,11 +641,72 @@ pairs no two tuples that disagree.
 
 ### Joins
 
+Every join of two dimensions can be written. The table lists each kind for
+`connection` over `[unit, port]` and `assignment` over `[unit, period]`, which
+share `unit`, with `sent` over `connection` and `busy` over `assignment`. The
+entry is over `[unit, port, period]` unless the second column lists other
+dimensions.
+
+| Join               | Rows of the entry                                                                                           | Written as                                                                                                                                                            |
+| ------------------ | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Inner              | a connection and an assignment of the same unit                                                             | `at(sent, by=connection[port, unit]) + at(busy, by=assignment[period, unit])`                                                                                         |
+| Left               | every connection at every period, with `busy` at 0 where the unit has no assignment in that period          | `at(sent, by=connection[port, unit]) + at(busy, by=assignment[period, unit], missing=0)`                                                                              |
+| Right              | every assignment at every port, with `sent` at 0 where the unit has no connection at that port              | `at(sent, by=connection[port, unit], missing=0) + at(busy, by=assignment[period, unit])`                                                                              |
+| Full               | the rows of the left and the right join                                                                     | `where: connection[port, unit] OR assignment[period, unit]`, with `at(sent, by=connection[port, unit], missing=0) + at(busy, by=assignment[period, unit], missing=0)` |
+| Semi               | over `[unit, port]`, the pairs that `connection` lists                                                      | `where: connection[port, unit]`                                                                                                                                       |
+| Anti               | over `[unit, port]`, the pairs that `connection` does not list                                              | `where: NOT connection[port, unit]`                                                                                                                                   |
+| Semi on one member | over `[unit]`, the units with a connection                                                                  | `where: count(connection[port, unit], over=port) >= 1`                                                                                                                |
+| Anti on one member | over `[unit]`, the units with no connection                                                                 | `where: count(connection[port, unit], over=port) == 0`                                                                                                                |
+| Cross              | over two dimensions that share no member, such as `[connection, scenario_year]`, every pair of their tuples | `dims: [connection, scenario_year]`                                                                                                                                   |
+| Self               | over `[unit, port, other_port]`, two ports of one unit, the same port included                              | `at(sent, by=connection[port, unit]) + at(at(sent, by=connection[port, unit]), by=other_port[port])`, with `other_port: { alias: port }`                              |
+| On a comparison    | over `[unit, vintage, period]`, the pairs that a dimension lists, such as each period from a vintage on     | `where: vintyr[period, vintage]`, with `vintyr: { over: [vintage, period] }`                                                                                          |
+
+mathspec compares no two dimensions, so a join on a comparison, such as
+`vintage <= period`, has its pairs listed in the data
+([what mathspec refuses](../../about/limits.md#what-mathspec-refuses)).
+
 An entry over the members states a join of two dimensions that share one.
-`at` spreads each operand onto the members, and is
-[absent](absence.md#how-absence-travels) where its dimension lists no tuple.
-So the row of `exclusive` exists only where both spreads exist, which is the
-inner join on `unit`:
+Each operand sets what happens at a coordinate where its dimension lists no
+tuple. An `at` spreads its operand onto the members and is
+[absent](absence.md#how-absence-travels) there, so the row is absent. An `at`
+with `missing=0`, and a `sum` by the same columns, are 0 there, so the row
+stays.
+
+In `send_limit`, over `[unit, port]`, one `at` with `missing=0` spreads
+`sent` onto the members of `connection`:
+
+```yaml
+dimensions:
+  unit: { dtype: str }
+  port: { dtype: str }
+  connection: { over: [unit, port] }
+variables:
+  sent: { dims: [connection], bounds: { lower: 0 } }
+constraints:
+  send_limit:
+    dims: [unit, port]
+    expression: at(sent, by=connection[port, unit], missing=0) <= 1
+```
+
+```math
+\begin{cases} \mathit{sent}_{\left( p,\ u \right)} & \text{if } \mathit{sent}_{\left( p,\ u \right)} \text{ exists} \\ 0 & \text{otherwise} \end{cases} \le 1 \qquad \forall\, p \in \mathcal{P},\ u \in \mathcal{U}
+```
+
+With the data of the figure below, `connection` lists `u1, p1` and `u2, p1`,
+and no pair of `u3`. The rows of `send_limit` are:
+
+| `unit` | `port` | Without `missing=`                 | With `missing=0`    |
+| ------ | ------ | ---------------------------------- | ------------------- |
+| `u1`   | `p1`   | `sent[u1, p1] <= 1`                | `sent[u1, p1] <= 1` |
+| `u2`   | `p1`   | `sent[u2, p1] <= 1`                | `sent[u2, p1] <= 1` |
+| `u3`   | `p1`   | no row, because the `at` is absent | `0 <= 1`            |
+
+Without `missing=`, the rows are the pairs that `connection` lists. With
+`missing=0`, `send_limit` has a row at every unit and port, and the row at
+`u3` has no variable.
+
+With two spreads, the row of `exclusive` exists only where both exist, which
+is the inner join on `unit`:
 
 ```yaml
 dimensions:
@@ -693,12 +781,63 @@ In `idle_sends_nothing`, the sum has no term there and is 0. That entry has a
 row for every connection and period, which is the left join. Where nothing
 matches, its row is `sent <= 0`, and the lower bound makes `sent` 0.
 
-No entry states an outer join, which would keep the tuples of either
-dimension with no partner. A cross product is no outer join: it pairs every
-tuple of one dimension with every tuple of the other, units that differ
-included. A `where:` cannot state one either. In `exclusive` above, the sum of
-the two spreads is [absent](absence.md#how-absence-travels) where either
-spread is absent, whichever rows a `where:` keeps.
+The full join keeps the tuples of either dimension, partner or not. In
+`exclusive`, the `where:` keeps the coordinates that either dimension lists,
+and [`missing=0`](operators.md#missing) sets each spread to 0 where its own
+dimension lists no tuple:
+
+```yaml
+dimensions:
+  unit: { dtype: str }
+  port: { dtype: str }
+  period: { dtype: int, ordered: true }
+  connection: { over: [unit, port] }
+  assignment: { over: [unit, period] }
+variables:
+  sent: { dims: [connection], bounds: { lower: 0 } }
+  busy: { dims: [assignment], bounds: { lower: 0 } }
+constraints:
+  exclusive:
+    dims: [unit, port, period]
+    where: connection[port, unit] OR assignment[period, unit]
+    expression: at(sent, by=connection[port, unit], missing=0) + at(busy, by=assignment[period, unit], missing=0) <= 1
+objective:
+  sense: minimize
+  expression: sum(sent, over=connection) + sum(busy, over=assignment)
+```
+
+```math
+\begin{cases} \mathit{sent}_{\left( o,\ u \right)} & \text{if } \mathit{sent}_{\left( o,\ u \right)} \text{ exists} \\ 0 & \text{otherwise} \end{cases} + \begin{cases} \mathit{busy}_{\left( p,\ u \right)} & \text{if } \mathit{busy}_{\left( p,\ u \right)} \text{ exists} \\ 0 & \text{otherwise} \end{cases} \le 1 \qquad \forall\, p \in \mathcal{P},\ o \in \mathcal{O},\ u \in \mathcal{U} \,:\, \left( o,\ u \right) \in \mathcal{C} \vee \left( p,\ u \right) \in \mathcal{A}
+```
+
+<figure class="diagram">
+--8<-- "docs/static/dimensions-joins.svg"
+</figure>
+
+With the data in the figure, `u3` has an assignment and no connection. So the
+full join has a row for `u3` at port `p1`, where `sent` is absent and its
+`at` with `missing=0` is 0. Without the `where:`, both spreads are 0 at
+every other coordinate too, and the entry has a row at every unit, port and
+period.
+
+A left, right or full join has no empty column. An entry has a label in
+every column of its `dims:`, so the join has a row at every label of the
+partner's dimension. The operand from that dimension is 0 where the partner
+lists no tuple. A unit with a partner gets such rows too: `u1` has an
+assignment at period 1 only. So the left join's row for `u1` and `p1` at
+period 2 is `sent + 0`.
+
+Without `missing=`, each spread is absent where its dimension lists no tuple,
+and the row with it. A branch of the [`OR`](expressions.md#conditions) that
+tests only the tuples of the other dimension then adds no row, and the `OR` is
+the inner join. mathspec refuses that `where:` at load. A branch on labels or
+data narrows the rows as a plain `where:` does, and loads. With the `where:`
+above and the expression of the inner join, mathspec prints:
+
+```text
+Constraint 'exclusive': where: is an OR, and a branch of it does not test 'assignment[period, unit]', where at(busy, by=assignment[period, unit]) is absent and the row with it. That branch adds no row there. Keep those rows at 0 with at(busy, by=assignment[period, unit], missing=0), or test 'assignment[period, unit]' in every branch.
+Constraint 'exclusive': where: is an OR, and a branch of it does not test 'connection[port, unit]', where at(sent, by=connection[port, unit]) is absent and the row with it. That branch adds no row there. Keep those rows at 0 with at(sent, by=connection[port, unit], missing=0), or test 'connection[port, unit]' in every branch.
+```
 
 ### `missing`
 
@@ -730,7 +869,7 @@ form that keeps the members.
 
 !!! info "See also"
 
-    - [Mappings](mappings.md), for the table of a dimension and the calls
+    - [Mappings](mappings.md), for the dimension table and the calls
       that read it.
 
     - [choose between a dimension, a mapping and a parameter](../../howto/declare-a-column.md)

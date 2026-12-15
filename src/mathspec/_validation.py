@@ -33,14 +33,14 @@ from mathspec._sos import coefficients
 from mathspec._syntax import FunctionCallNode, NameNode
 from mathspec._yaml import read_spec
 from mathspec.errors import SchemaError, did_you_mean, listed, unordered
-from mathspec.spec import NUMERIC_DTYPES, MissingBySpec, Spec, labels_of, tables_of
+from mathspec.spec import NUMERIC_DTYPES, MissingBySpec, Spec, dimension_tables_of, labels_of
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Sequence
     from pathlib import Path
 
     from mathspec._syntax import ColumnsNode
-    from mathspec.program import Program, Table
+    from mathspec.program import DimensionTable, Program
     from mathspec.spec import PiecewiseLinkSpec, PiecewiseSpec
 
 
@@ -203,7 +203,7 @@ def _frame_dimensions(spec: Spec) -> Iterator[str]:
 def _members(spec: Spec) -> Iterator[str]:
     """A dimension lists plain, declared dimensions as its members, each once.
 
-    The table of the dimension has a column named after each member, so one
+    The dimension table has a column named after each member, so one
     dimension twice is two columns of one name; a second name for it is an
     alias.
     """
@@ -271,7 +271,7 @@ def _mappings(spec: Spec) -> Iterator[str]:
 
     A mapping is named after the dimension it refers to or after no dimension,
     so a name in a call reads the same as a column and as a dimension. The
-    table of the subject already has a column for each member, so a mapping
+    dimension table of the subject already has a column for each member, so a mapping
     takes the name of none, and not the name of the subject, which is the key.
     """
     for subject, mappings in spec.mappings.items():
@@ -296,7 +296,7 @@ def _mappings(spec: Spec) -> Iterator[str]:
                 yield undeclared_dimension('Mapping', f'{subject}[{name}]', mapping.dim, spec.dimensions)
             elif name == subject:
                 yield (
-                    f'{shown} has the name of its subject, which is the key column of the table. Rename the '
+                    f'{shown} has the name of its subject, which is the key column of the dimension table. Rename the '
                     f'mapping after what it holds: {subject}: {{<name>: {{dim: {mapping.dim}}}}}.'
                 )
             elif name in declared.members:
@@ -331,8 +331,8 @@ def _aliases(spec: Spec) -> Iterator[str]:
 
 
 def _missing_by(spec: Spec) -> Iterator[str]:
-    """A ``missing: {by: ...}`` names a non-key column of a table over a dimension with ``one_of``, so each ``fill:`` label is checked at load."""
-    tables = tables_of(spec)
+    """A ``missing: {by: ...}`` names a non-key column of a dimension table over a dimension with ``one_of``, so each ``fill:`` label is checked at load."""
+    tables = dimension_tables_of(spec)
     for name, p in spec.parameters.items():
         if not isinstance(by := p.missing, MissingBySpec):
             continue
@@ -373,11 +373,11 @@ def _no_labels(spec: Spec, target: str) -> str:
     return f'{shown} {why}, so fill: cannot be checked. Name a column over a str dimension that declares one_of.'
 
 
-def _by_column(name: str, dims: Sequence[str], by: str, tables: Mapping[str, Table]) -> ColumnsNode | str:
-    """The column *by* names, or why it is not one non-key column of a table whose key is over dimensions in *dims*.
+def _by_column(name: str, dims: Sequence[str], by: str, tables: Mapping[str, DimensionTable]) -> ColumnsNode | str:
+    """The column *by* names, or why it is not one non-key column of a dimension table whose key is over dimensions in *dims*.
 
-    The table is read in the view a parameter over *dims* reads
-    ([`view`][mathspec.program.Table.view]). A bare dimension name is
+    The dimension table is read in the view a parameter over *dims* reads
+    ([`view`][mathspec.program.DimensionTable.view]). A bare dimension name is
     refused as ``at(..., by=)`` refuses it, so a dimension may gain a mapping
     without changing what the file means.
     """
@@ -424,7 +424,7 @@ def _by_column(name: str, dims: Sequence[str], by: str, tables: Mapping[str, Tab
 
 
 def _bound_names(spec: Spec) -> Iterator[str]:
-    """A named bound is a numeric parameter, declared here or given, bare or looked up through a table."""
+    """A named bound is a numeric parameter, declared here or given, bare or looked up through a dimension table."""
     parameters = {**spec.parameters, **spec.given.parameters}
     for vname, vdef in spec.variables.items():
         for side in ('lower', 'upper'):

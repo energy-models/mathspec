@@ -413,24 +413,24 @@ parameters:
 A missing row of `sign` reads `-1` at a load or a shunt impedance, and `1` at
 every other entity.
 
-| Key         | Value                                                                                                                             | Default   |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------------- | --------- |
-| `by`        | `subject[column]`: one column of the table of a dimension of the parameter, or of a dimension whose members the parameter is over | required  |
-| `fill`      | a reading for each of one or more labels of that column                                                                           | required  |
-| `otherwise` | the reading at every other label, and at a coordinate that the column gives no label                                              | `refused` |
+| Key         | Value                                                                                                                                       | Default   |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| `by`        | `subject[column]`: one column of the dimension table of a dimension of the parameter, or of a dimension whose members the parameter is over | required  |
+| `fill`      | a reading for each of one or more labels of that column                                                                                     | required  |
+| `otherwise` | the reading at every other label, and at a coordinate that the column gives no label                                                        | `refused` |
 
 Each reading is one that a plain `missing:` takes. `by:` reads the
-[tables](mappings.md#the-table-of-a-dimension) that
-[`at(x, by=)`](mappings.md#lookups) reads: the table of a dimension with
-mappings, of an [alias](dimensions.md#the-table-of-the-alias) or of a
-[dimension with members](dimensions.md#the-table-of-the-dimension). As in
-`at`, `by:` names the column, so the table may hold other columns. The column's dimension declares
+[dimension tables](mappings.md#the-dimension-table) that
+[`at(x, by=)`](mappings.md#lookups) reads: the dimension table of a dimension with
+mappings, of an [alias](dimensions.md#the-dimension-table-of-the-alias) or of a
+[dimension with members](dimensions.md#the-dimension-table-of-a-dimension-with-members). As in
+`at`, `by:` names the column, so the dimension table may hold other columns. The column's dimension declares
 [`one_of`](dimensions.md#one_of), so mathspec checks each `fill:` label at load.
 In a flow mapping, quote it:
 `missing: { by: "entity[component]", fill: { Load: -1 } }`.
 
 mathspec refuses at load a `by:` that names a dimension and no column, a key
-column, more than one column, a column the table does not have, or a column
+column, more than one column, a column the dimension table does not have, or a column
 over a dimension with no `one_of`. A dimension with members, or of a dtype
 other than `str`, takes no `one_of`, so `by:` names a column over a `str`
 dimension. mathspec also refuses a `fill:` label that the `one_of` does not
@@ -577,7 +577,7 @@ variables.p.bounds.upper: bounds.upper is inf. For an open side, write upper: nu
 ```
 
 A bound is a number, a parameter, or a parameter looked up through a
-[table](mappings.md#lookups), and not an expression. So `upper: capacity` is accepted, and
+[dimension table](mappings.md#lookups), and not an expression. So `upper: capacity` is accepted, and
 `lower: -rating` is refused:
 
 ```text

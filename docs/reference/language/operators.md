@@ -26,18 +26,19 @@ A file cannot add an operator, and only
 | `sum(array)`                                               | `sum` removes every [dimension](dimensions.md) of `array`. The result is a scalar                                                                              |
 | `sum(array, over=dim)`                                     | `sum` removes `dim`                                                                                                                                           |
 | `sum(array, over=[a, …])`                                  | `sum` removes each dimension in the list                                                                                                                      |
-| `sum(array, over=dim, by=dimension[c])`                     | `sum` removes `dim`, and groups the result by the column `c` of the [table](mappings.md#the-table-of-a-dimension) of `dimension`. The call joins on the other key columns, so `array` and the result are indexed over them |
-| `sum(array, over=[dim, …], by=dimension[c, …])`             | The call does the same with several dimensions and several columns of one table, joins on them together, and groups by their product                            |
-| `at(array, by=dimension[c])`                                | The result is `array` read at the label in column `c` of the table of `dimension`, once per label of `dimension`. The result gains `dimension`                                                |
+| `sum(array, over=dim, by=dimension[c])`                     | `sum` removes `dim`, and groups the result by the column `c` of the [dimension table](mappings.md#the-dimension-table) of `dimension`. The call joins on the other key columns, so `array` and the result are indexed over them |
+| `sum(array, over=[dim, …], by=dimension[c, …])`             | The call does the same with several dimensions and several columns of one dimension table, joins on them together, and groups by their product                            |
+| `at(array, by=dimension[c])`                                | The result is `array` read at the label in column `c` of the dimension table of `dimension`, once per label of `dimension`. The result gains `dimension`                                                |
+| `at(array, by=dimension[c], missing=v)`                     | The result is the same, with the number `v` where the bare `at` is [absent](absence.md): where the dimension table has no row, or `array` has no value at the label |
 | `shift(array, along=dim, offset=n)`                        | The result is the value `n` positions earlier along `dim`, and the vacated edge is [absent](absence.md)                                                                         |
 | `shift(array, along=dim, offset=n, edge='wrap')`           | The result is the value `n` positions earlier, counted cyclically, so nothing is vacated                                                                                    |
 | `shift(array, along=dim, offset=n, edge=v)`                | The result is the value `n` positions earlier, with the number `v` at the vacated edge                                                                                      |
 | `shift(array, along=dim, offset=p, edge=…)`                | The result is the value `p` positions earlier, with `p` an integer parameter read per entity                                                                                |
-| `shift(array, along=dim, offset=n, within=dimension[c])`    | The result is the value `n` positions earlier inside each group that column `c` of the table of `dimension` makes. Neighbours, edges and a wrap all belong to that group                 |
+| `shift(array, along=dim, offset=n, within=dimension[c])`    | The result is the value `n` positions earlier inside each group that column `c` of the dimension table of `dimension` makes. Neighbours, edges and a wrap all belong to that group                 |
 | `sum_back(array, along=dim, window=n)`                     | The result is the sum of the last `n` positions along `dim`, ending at the position being written                                                                           |
 | `sum_back(array, along=dim, window=p)`                     | The result is the sum of the last `p` positions, with `p` an integer parameter read per entity                                                                              |
 | `sum_back(array, along=dim, window=p, edge='wrap')`        | Instead of stopping short at its start, the window reaches around the dimension                                                                               |
-| `sum_back(array, along=dim, window=n, within=dimension[c])` | The window stays inside each group that column `c` of the table of `dimension` makes                                                                                       |
+| `sum_back(array, along=dim, window=n, within=dimension[c])` | The window stays inside each group that column `c` of the dimension table of `dimension` makes                                                                                       |
 
 `array` is any expression with the right dimensions, such as a parameter or a
 variable. [Every operator as math](#every-operator-as-math) lists the typeset
@@ -53,8 +54,8 @@ each dimension once. `sum(x, over=[a, b])` is the same as
 `sum(sum(x, over=a), over=b)`, and the [typesetter](../typeset.md) prints it as
 one sum over both sets.
 
-With `by=`, the sum adds up each group that a column of the
-[table of a dimension](mappings.md#the-table-of-a-dimension) makes, such as a
+With `by=`, the sum adds up each group that a column of a
+[dimension table](mappings.md#the-dimension-table) makes, such as a
 [mapping](mappings.md), and the result is indexed over that column. The balance at each bus (a nodal balance) is one
 `sum(by=)` per kind of component:
 
@@ -112,14 +113,14 @@ sum.
 
 !!! info "See also"
 
-    - [How a table is used](mappings.md#how-a-table-is-used), for the
-      dimensions that a call through a table joins on, and those its result
+    - [How a dimension table is used](mappings.md#how-a-dimension-table-is-used), for
+      the dimensions that a call through a dimension table joins on, and those its result
       has.
 
 ## `at`
 
 `at` takes, for each label of a dimension, the value of an expression at the
-label that a column of its [table](mappings.md#the-table-of-a-dimension)
+label that a column of its [dimension table](mappings.md#the-dimension-table)
 gives it. `at` adds nothing up (a [lookup](mappings.md#lookups)), and takes
 one row for each label. Here `at` takes, for every line, the build decision of
 its bus:
@@ -206,7 +207,7 @@ lists an [alias](dimensions.md#alias) beside it, as
 `at(moved, by=trade[from_region, region])` is over `from_region` and `region`.
 
 On an expression that is not over the dimension, `at` is a lookup, and the
-expression sets which [view of the table](dimensions.md#the-two-views-of-the-table)
+expression sets which [view of the dimension table](dimensions.md#the-two-views-of-the-dimension-table)
 the call reads:
 
 | The expression is over…                      | `at` reads the view…   | The result is over… |
@@ -230,7 +231,7 @@ The first call reads `zone_cap` at the zone of each pair that `zoning` lists,
 and at the snapshot of the pair. Its result is
 [absent](absence.md#how-absence-travels) at a pair that `zoning` does not
 list. The second call names the member, so it
-[takes the value at the members of each tuple](dimensions.md#the-table-of-the-dimension).
+[takes the value at the members of each tuple](dimensions.md#the-dimension-table-of-a-dimension-with-members).
 `cap` is over no member, so the third call is over `zoning`, and the fourth
 spreads it.
 
@@ -242,6 +243,52 @@ mathspec prints:
 ```text
 Named expression 'local': at(by=zoning[snapshot, zone]) is over 'zoning' and its member 'generator', so the expression would pair every zoning with every generator. Read 'generator' through 'zoning' too: at(quota, by=zoning[snapshot, zone, generator]).
 ```
+
+### `missing=`
+
+`missing=` sets a number for `at` where the lookup reads nothing, so the row
+stays where the bare `at` is absent. A lookup reads nothing where the dimension
+table has no row for the label, or where the expression has no value at the
+label in that row. Where the lookup reads a value, `missing=` changes nothing.
+With `missing=0`, the constraint `meter` from
+[`at` by the members of a dimension](#at-by-the-members-of-a-dimension) is:
+
+```yaml
+dimensions:
+  unit: { dtype: str }
+  port: { dtype: str }
+  connection: { over: [unit, port] }
+variables:
+  flow: { dims: [connection], bounds: { lower: 0 } }
+  metered: { dims: [unit, port], bounds: { lower: 0 } }
+constraints:
+  meter:
+    dims: [unit, port]
+    expression: metered == at(flow, by=connection[unit, port], missing=0)
+objective: { sense: minimize, expression: sum(metered) }
+```
+
+```math
+\mathit{metered}_{p,u} = \begin{cases} \mathit{flow}_{\left( p,\ u \right)} & \text{if } \mathit{flow}_{\left( p,\ u \right)} \text{ exists} \\ 0 & \text{otherwise} \end{cases} \qquad \forall\, p \in \mathcal{P},\ u \in \mathcal{U}
+```
+
+With three connections of data, `meter` has a row for `u2` and `in`,
+`metered[u2, in] == 0`, which the `sum` by the same columns also has.
+
+`missing=` takes a number, or `'absent'`, which is the same as leaving it out.
+Over a variable it takes `0` only, as [`edge=`](#shift) does. With
+`missing=1` in `meter`, mathspec prints:
+
+```text
+Constraint 'meter': at(missing=1) reads a variable, and over a variable only missing=0 is allowed. Write missing=0, and add the constant to the expression.
+```
+
+A lookup in a `where:` is false where it reads nothing, and takes no
+`missing=`.
+
+For a tool that builds the model (an [engine](../glossary.md#tool)) and cannot
+fill a lookup, [`footprint.fills`](../reading.md#footprint) lists the dimension
+tables that `at` with `missing=` reads through.
 
 ## `shift`
 
@@ -505,6 +552,7 @@ The typesetter prints each form from the smallest spec that uses it.
 | `sum(array, over=[dim, …], by=dimension[c, …])` | $`\sum_{g \in \mathcal{G},\ e \in \mathcal{E} \,:\, \mathrm{bus}(g,\ e) = b \wedge \mathrm{technology}(g,\ e) = t} p_{g,e} \le \mathrm{cap}_{b,t} \qquad \forall\, b \in \mathcal{B},\ t \in \mathcal{T}`$ |
 | `at(array, by=dimension[c])` | $`p_{t} \le \mathrm{cap}_{\mathrm{period}(t)} \qquad \forall\, t \in \mathcal{T}`$ |
 | `at(array, by=dimension[c]), two columns over one dimension` | $`f_{l} \le \mathrm{cap}_{\mathrm{bus0}(l)} \qquad \forall\, l \in \mathcal{L}`$ |
+| `at(array, by=dimension[c], missing=v)` | $`p_{t} \le \begin{cases} \mathrm{cap}_{\mathrm{period}(t)} & \text{if } \mathrm{cap}_{\mathrm{period}(t)} \text{ is defined} \\ 0 & \text{otherwise} \end{cases} \qquad \forall\, t \in \mathcal{T}`$ |
 | `shift(array, along=dim, offset=n)` | $`p_{t} \le p_{t - 1} \qquad \forall\, t \in \mathcal{T}`$ |
 | `shift(array, along=dim, offset=n, edge='wrap')` | $`p_{t} \le p_{t \ominus 1} \qquad \forall\, t \in \mathcal{T}`$ |
 | `shift(array, along=dim, offset=n, edge=v)` | $`p_{t} \le p_{t \boxminus_{0} 1} \qquad \forall\, t \in \mathcal{T}`$ |
@@ -521,7 +569,7 @@ The typesetter prints each form from the smallest spec that uses it.
 
     - [Absence and where](absence.md) for what each operator does with an absent
       input.
-    - [Mappings](mappings.md#how-a-table-is-used) for the table that `by=`
+    - [Mappings](mappings.md#how-a-dimension-table-is-used) for the dimension table that `by=`
       and `within=` take.
     - [Macros](named.md#macros) for a composition of operators under one name.
     - [One construct per spec](../../examples/operators.md) for the smallest spec

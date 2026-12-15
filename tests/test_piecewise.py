@@ -1637,7 +1637,7 @@ def test_a_walked_links_breakpoints_are_asked_only_at_the_rows_it_reads_the_curv
     walked = assumptions['coupling_power_complete']
     assert walked.holds.names_read == frozenset({'bp_power'}), 'the walked link asks for its own values alone'
     names_read = walked.where.names_read if walked.where is not None else frozenset()
-    assert names_read == frozenset(read), 'the where reads the mask and the table of the walk, or is left out'
+    assert names_read == frozenset(read), 'the where reads the mask and the dimension table of the walk, or is left out'
     assert assumptions['coupling_complete'].holds.names_read == frozenset({'bp_fuel'}), (
         'the link on dims: keeps the block condition to itself'
     )

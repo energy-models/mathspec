@@ -34,6 +34,7 @@ OPERATORS = {
     'sum(array, over=[dim, …], by=dimension[c, …])': 'sum_by_column_lists',
     'at(array, by=dimension[c])': 'at',
     'at(array, by=dimension[c]), two columns over one dimension': 'at_columns',
+    'at(array, by=dimension[c], missing=v)': 'at_missing',
     'shift(array, along=dim, offset=n)': 'shift',
     "shift(array, along=dim, offset=n, edge='wrap')": 'shift_wrap',
     'shift(array, along=dim, offset=n, edge=v)': 'shift_edge',

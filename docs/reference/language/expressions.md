@@ -328,15 +328,15 @@ is none of the five.
 
 The place of a name in a string sets which kinds of name it may be:
 
-| Place                                  | Kinds of name it accepts                                                                                                             |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| expression (`p * cost`)                | a variable, or a parameter whose values are numbers ([dtype](parameters-variables-constraints.md#parameters))                        |
-| dimension argument (`over=`, `along=`) | a dimension, a list of them for `over=`, or with `by=` a column of the table where one has that name                                 |
-| column argument (`by=`, `within=`)     | columns of the [table](mappings.md#the-table-of-a-dimension) of one dimension, written `dimension[column]` or `dimension[column, …]` |
-| condition                              | a parameter, variable, dimension, column of a table or named condition ([conditions](#conditions))                                   |
-| `bounds.lower` / `bounds.upper`        | a parameter name, a number, or `at(parameter, by=dimension[column])`                                                                 |
-| the `edge` key of `shift`              | `'wrap'` in quotes, or a bare number                                                                                                 |
-| `dual` argument (`dual(c)`)            | a constraint, resolved against the constraints alone ([named expressions](named.md#dual))                                            |
+| Place                                  | Kinds of name it accepts                                                                                                                  |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| expression (`p * cost`)                | a variable, or a parameter whose values are numbers ([dtype](parameters-variables-constraints.md#parameters))                             |
+| dimension argument (`over=`, `along=`) | a dimension, a list of them for `over=`, or with `by=` a column of the dimension table where one has that name                            |
+| column argument (`by=`, `within=`)     | columns of the [dimension table](mappings.md#the-dimension-table) of one dimension, written `dimension[column]` or `dimension[column, …]` |
+| condition                              | a parameter, variable, dimension, column of a dimension table or named condition ([conditions](#conditions))                              |
+| `bounds.lower` / `bounds.upper`        | a parameter name, a number, or `at(parameter, by=dimension[column])`                                                                      |
+| the `edge` key of `shift`              | `'wrap'` in quotes, or a bare number                                                                                                      |
+| `dual` argument (`dual(c)`)            | a constraint, resolved against the constraints alone ([named expressions](named.md#dual))                                                 |
 
 A bare word in the value of a keyword argument is a name, and mathspec looks
 it up. The key of a keyword argument is never a name, so `over` in
@@ -366,7 +366,7 @@ dimensions of every expression. Each part of an expression (a node) has a set of
 | `a + b`, `a * b`, `a / b`        | `dims(a) ∪ dims(b)`            | one side carries a [member](dimensions.md#over) of a dimension the other carries without it            |
 | `sum(x)`                         | `{}`                           | `dims(x)` is already empty                                                                             |
 | `sum(x, over=d)`                 | `dims(x) − {d}`                | `d ∉ dims(x)`                                                                                          |
-| `sum(x, over=d, by=s[c])`        | `(dims(x) − joined) ∪ grouped` | a refusal under [how a table is used](mappings.md#how-a-table-is-used) applies                         |
+| `sum(x, over=d, by=s[c])`        | `(dims(x) − joined) ∪ grouped` | a refusal under [how a dimension table is used](mappings.md#how-a-dimension-table-is-used) applies     |
 | `at(x, by=s[c])`                 | `(dims(x) − joined) ∪ grouped` | the same refusals apply                                                                                |
 | `at(x, by=d[m, …])`              | `(dims(x) − {d}) ∪ members(d)` | `d ∈ dims(x)` lists [members](operators.md#at-by-the-members-of-a-dimension), and `by=` leaves one out |
 | `shift(x, along=d, offset=n)`    | `dims(x)`                      | `d ∉ dims(x)`                                                                                          |
@@ -419,27 +419,27 @@ A quoted label and a pair of parentheses follow the rules of
 A name written alone is a bare name, and what it tests depends on the kind of
 its entry.
 
-| Written as                               | Kind of name               | Meaning                                                                                                                                                                                                                                                                        |
-| ---------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `name` (bare)                            | parameter                  | For a number, it is true where the data has a row, whatever the `missing:`. For a `bool`, it is its value, and the `missing:` sets the value at a missing row ([`missing`](parameters-variables-constraints.md#missing)). `0.0` is a row, and `inflow != 0` tests for non-zero |
-| `name` (bare)                            | variable                   | It is true where the variable exists                                                                                                                                                                                                                                           |
-| `name` (bare)                            | dimension with members     | mathspec refuses it at load, because a tuple is one label of the dimension. The message names every member: `connection[port, unit]`                                                                                                                                           |
-| `name[m, …]` (bare), every member once   | dimension with members     | It is true at the tuples that the dimension lists ([an entry over the members](dimensions.md#an-entry-over-the-members)). mathspec refuses it at load in an entry over the dimension, and in an entry short of a member, where it suggests a [`count`](#count)                 |
-| `name[col]` (bare)                       | mapping                    | It is true where the mapping gives the coordinate a label. mathspec refuses it at load for a mapping under `missing: refused` ([`missing`](mappings.md#missing))                                                                                                               |
-| `name` (bare)                            | dimension without members  | mathspec refuses it at load                                                                                                                                                                                                                                                    |
-| `name` (bare)                            | named condition            | It tests the [named condition](named.md#conditions). A given condition is true or false at each coordinate, as a `bool` parameter is                                                                                                                                           |
-| `name OP value`                          | parameter                  | It compares element by element. A missing row with no `missing:` value compares false                                                                                                                                                                                          |
-| `name OP value`                          | dimension                  | It filters the frame's own coordinate column                                                                                                                                                                                                                                   |
-| `name[col] OP value`                     | column of a table          | It filters a member or a mapping, tested at the key of the table. A comparison uses one column. Where the mapping gives no label, the comparison is false for every operator, `!=` included, so `NOT` of it is true there                                                      |
-| `name[a] OP name[b]`                     | two columns of tables      | mathspec accepts it where both tables are keyed over the same dimensions and both columns are over one dimension. `line[bus0] != line[bus1]` excludes a self-loop. Where either column has no label, the comparison is false                                                   |
-| `expression OP expression`               | arithmetic over parameters | It compares coordinate by coordinate, over every dimension either side is over ([arithmetic in a comparison](#arithmetic-in-a-comparison)). A side with no value at a coordinate compares false                                                                                |
-| `position(name) OP i`                    | dimension                  | It tests where the row sits along the dimension's own order. `0` is first, and a negative number counts from the end                                                                                                                                                           |
-| `position(name, within=d[c])`            | dimension                  | It tests the same, counted within each group that column `c` of the table of `d` makes                                                                                                                                                                                         |
-| `count(condition, over=name) OP i`       | condition                  | It compares how many coordinates along the dimension the condition admits ([`count`](#count))                                                                                                                                                                                  |
-| `shift(condition, along=name, offset=i)` | condition                  | It is the condition `i` coordinates back, and false at the first `i` coordinates                                                                                                                                                                                               |
-| `at(condition, by=d[c])`                 | condition                  | It is the condition through the table of `d` ([`at` in a condition](#at-in-a-condition)), and false where the column has no label                                                                                                                                              |
-| `AND` `OR` `NOT`                         |                            | They are case-insensitive. `NOT` applies before `AND`, and `AND` before `OR`                                                                                                                                                                                                   |
-| `True` / `False`                         |                            | `True` is the same as no `where`. `False` leaves an entry with no rows                                                                                                                                                                                                         |
+| Written as                               | Kind of name                    | Meaning                                                                                                                                                                                                                                                                        |
+| ---------------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `name` (bare)                            | parameter                       | For a number, it is true where the data has a row, whatever the `missing:`. For a `bool`, it is its value, and the `missing:` sets the value at a missing row ([`missing`](parameters-variables-constraints.md#missing)). `0.0` is a row, and `inflow != 0` tests for non-zero |
+| `name` (bare)                            | variable                        | It is true where the variable exists                                                                                                                                                                                                                                           |
+| `name` (bare)                            | dimension with members          | mathspec refuses it at load, because a tuple is one label of the dimension. The message names every member: `connection[port, unit]`                                                                                                                                           |
+| `name[m, …]` (bare), every member once   | dimension with members          | It is true at the tuples that the dimension lists ([an entry over the members](dimensions.md#an-entry-over-the-members)). mathspec refuses it at load in an entry over the dimension, and in an entry short of a member, where it suggests a [`count`](#count)                 |
+| `name[col]` (bare)                       | mapping                         | It is true where the mapping gives the coordinate a label. mathspec refuses it at load for a mapping under `missing: refused` ([`missing`](mappings.md#missing))                                                                                                               |
+| `name` (bare)                            | dimension without members       | mathspec refuses it at load                                                                                                                                                                                                                                                    |
+| `name` (bare)                            | named condition                 | It tests the [named condition](named.md#conditions). A given condition is true or false at each coordinate, as a `bool` parameter is                                                                                                                                           |
+| `name OP value`                          | parameter                       | It compares element by element. A missing row with no `missing:` value compares false                                                                                                                                                                                          |
+| `name OP value`                          | dimension                       | It filters the frame's own coordinate column                                                                                                                                                                                                                                   |
+| `name[col] OP value`                     | column of a dimension table     | It filters a member or a mapping, tested at the key of the dimension table. A comparison uses one column. Where the mapping gives no label, the comparison is false for every operator, `!=` included, so `NOT` of it is true there                                            |
+| `name[a] OP name[b]`                     | two columns of dimension tables | mathspec accepts it where both dimension tables are keyed over the same dimensions and both columns are over one dimension. `line[bus0] != line[bus1]` excludes a self-loop. Where either column has no label, the comparison is false                                         |
+| `expression OP expression`               | arithmetic over parameters      | It compares coordinate by coordinate, over every dimension either side is over ([arithmetic in a comparison](#arithmetic-in-a-comparison)). A side with no value at a coordinate compares false                                                                                |
+| `position(name) OP i`                    | dimension                       | It tests where the row sits along the dimension's own order. `0` is first, and a negative number counts from the end                                                                                                                                                           |
+| `position(name, within=d[c])`            | dimension                       | It tests the same, counted within each group that column `c` of the dimension table of `d` makes                                                                                                                                                                               |
+| `count(condition, over=name) OP i`       | condition                       | It compares how many coordinates along the dimension the condition admits, or how many combinations along a list of dimensions ([`count`](#count))                                                                                                                             |
+| `shift(condition, along=name, offset=i)` | condition                       | It is the condition `i` coordinates back, and false at the first `i` coordinates                                                                                                                                                                                               |
+| `at(condition, by=d[c])`                 | condition                       | It is the condition through the dimension table of `d` ([`at` in a condition](#at-in-a-condition)), and false where the column has no label                                                                                                                                    |
+| `AND` `OR` `NOT`                         |                                 | They are case-insensitive. `NOT` applies before `AND`, and `AND` before `OR`                                                                                                                                                                                                   |
+| `True` / `False`                         |                                 | `True` is the same as no `where`. `False` leaves an entry with no rows                                                                                                                                                                                                         |
 
 With a dimension `bp` declared, mathspec prints for `where: "bp"`:
 
@@ -508,6 +508,35 @@ for `gas`.
 A count removes the dimension it counts over, as `sum(over=)` does. So the
 condition above has one count per generator, and the condition is over
 `generator` alone.
+
+`over=` also takes a list of dimensions, as `sum(over=)` does. The count is
+then the number of combinations of their labels, and it removes each dimension
+in the list. In the spec below, `build` exists in each region with at least one
+route, whatever its plant and site:
+
+```yaml
+dimensions:
+  region: { dtype: str }
+  plant: { dtype: str }
+  site: { dtype: str }
+  route: { over: [region, plant, site] }
+variables:
+  build:
+    dims: [region]
+    where: "count(route[plant, region, site], over=[plant, site]) >= 1"
+    bounds: { lower: 0 }
+objective:
+  sense: minimize
+  expression: sum(build, over=region)
+```
+
+```math
+\mathit{build}_{r} \ge 0 \qquad \forall\, r \in \mathcal{R} \,:\, \lvert \{ p \in \mathcal{P},\ s \in \mathcal{S} \,:\, \left( p,\ r,\ s \right) \in \mathcal{O} \} \rvert \ge 1
+```
+
+The test `route[plant, region, site]`
+[lists every member](dimensions.md#an-entry-over-the-members) of `route`, and
+the count removes the two dimensions that `build` is not over.
 
 mathspec refuses a count along a dimension that the condition is not over.
 With `p`
@@ -580,7 +609,7 @@ arithmetic `shift` takes.
 ### `at` in a condition
 
 `at(<condition>, by=<dimension>[<column>])` reads a condition at the label
-that a column of a [table](mappings.md#the-table-of-a-dimension) gives each
+that a column of a [dimension table](mappings.md#the-dimension-table) gives each
 label of its dimension, as `at` reads an expression. It is true where the
 condition is true at that label. It is **false** where the column gives no
 label. In the spec below, `rate` exists only for a flow whose converter has a
@@ -673,7 +702,7 @@ Variable 'p': 'snapshot' is a datetime dimension, so comparing it to 5.0 compare
 mathspec suggests the rewrite: a quoted date.
 
 Only a number or a `datetime` compares with `<`, `<=`, `>` and `>=`. A `str`
-or a `bool` compares only with `==` and `!=`. A column of a table has the
+or a `bool` compares only with `==` and `!=`. A column of a dimension table has the
 dtype of its dimension, so the rule also applies to a column. For the
 condition `generator < 'b9'` on a `str` dimension, mathspec prints:
 
@@ -703,7 +732,7 @@ data preparation.
 Either side of a comparison may be an expression over parameters, such as
 `p_min <= 0.5 * p_max` or `p_max <= at(bus_cap, by=generator[bus])`. With
 macros and named expressions included, mathspec reads such a side as it reads
-an [expression](#the-grammar). A column of a table and a quoted label
+an [expression](#the-grammar). A column of a dimension table and a quoted label
 are compared on their own, and never take part in arithmetic.
 
 A variable and a `dual()` are refused in a comparison, because a condition
