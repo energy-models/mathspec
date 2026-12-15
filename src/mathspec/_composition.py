@@ -23,7 +23,7 @@ from pydantic import BaseModel, ValidationError
 
 from mathspec._frozen import Frozen
 from mathspec._grammar import NAME, REAL
-from mathspec._messages import schema_error
+from mathspec._messages import listed, schema_error
 from mathspec._validation import to_spec
 from mathspec._yaml import read_spec
 from mathspec.errors import LanguageError, SchemaError, did_you_mean
@@ -31,8 +31,6 @@ from mathspec.program import variables_of
 from mathspec.spec import GivenSpec, MacroSpec, Spec
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
-
     from mathspec.program import Program
     from mathspec.spec import DimensionSpec
 
@@ -98,7 +96,14 @@ def merge(fragments: Sequence[Source], description: str | None = None) -> Spec:
     """
     loaded = {name: _fragment(name, fragment) for name, fragment in _labelled(fragments, 'fragments').items()}
     read = {name: spec.to_dict() for name, spec in loaded.items()}
-    merged: dict[str, object] = {'version': _one_version(read)}
+    versions = {name: cast('int', sections['version']) for name, sections in read.items()}
+    if len(set(versions.values())) > 1:
+        spelled = ', '.join(f"'{name}' says {version}" for name, version in versions.items())
+        raise LanguageError(
+            f'the fragments are written against different language versions: {spelled}. Write every '
+            f'fragment against the same version.'
+        )
+    merged: dict[str, object] = {'version': next(iter(versions.values()), 0)}
     if description is not None:
         merged['description'] = description
     shared = {name: {**sections, 'mappings': _by_read(sections.get('mappings'))} for name, sections in read.items()}
@@ -121,8 +126,14 @@ def merge(fragments: Sequence[Source], description: str | None = None) -> Spec:
         }
     if given := _folded(read, merged, loaded, readings):
         merged['given'] = given
-    if (objective := _one_objective(read)) is not None:
-        merged['objective'] = objective
+    if len(setters := [name for name, sections in read.items() if sections.get('objective')]) > 1:
+        first, second, *_ = setters
+        raise LanguageError(
+            f"fragments '{first}' and '{second}' both set the objective. Set it in one fragment, read a sum "
+            f"under 'given: expressions:' there, and add each part to it with `adds_to:`."
+        )
+    if setters:
+        merged['objective'] = read[setters[0]]['objective']
     return to_spec(merged)
 
 
@@ -131,14 +142,12 @@ def _labelled(sources: Sequence[Source], noun: str) -> dict[str, Source]:
     if isinstance(sources, str | Path):
         msg = f'the {noun} are a list, and this is one path: pass [{str(sources)!r}].'
         raise TypeError(msg)
-    return {_label(place, source): source for place, source in enumerate(sources, 1)}
-
-
-def _label(place: int, source: Source) -> str:
-    """A file's path, which [`read_spec`][mathspec._yaml.read_spec] tells from YAML text by its lack of a newline."""
-    if isinstance(source, Path) or (isinstance(source, str) and '\n' not in source):
-        return str(source)
-    return f'#{place}'
+    return {
+        str(source)
+        if isinstance(source, Path) or (isinstance(source, str) and '\n' not in source)
+        else f'#{place}': source
+        for place, source in enumerate(sources, 1)
+    }
 
 
 def _fragment(name: str, source: Source) -> Spec:
@@ -151,18 +160,6 @@ def _fragment(name: str, source: Source) -> Spec:
             f'what another fragment builds.\n{e}'
         )
         raise type(e)(msg) from None
-
-
-def _one_version(read: Mapping[str, dict[str, object]]) -> int:
-    """The language version every fragment is written against."""
-    declared = {name: cast('int', sections['version']) for name, sections in read.items()}
-    if len(set(declared.values())) > 1:
-        spelled = ', '.join(f"'{name}' says {version}" for name, version in declared.items())
-        raise LanguageError(
-            f'the fragments are written against different language versions: {spelled}. Write every '
-            f'fragment against the same version.'
-        )
-    return next(iter(declared.values()), 0)
 
 
 def _author_of(read: Mapping[str, dict[str, object]], section: str, key: str) -> str:
@@ -548,18 +545,6 @@ def _same_kind(read: Mapping[str, dict[str, object]], merged: Mapping[str, objec
             )
 
 
-def _one_objective(read: Mapping[str, dict[str, object]]) -> object | None:
-    """The objective the one fragment that sets it wrote, or ``None``; a second is a collision."""
-    declared = [name for name, sections in read.items() if sections.get('objective')]
-    if len(declared) > 1:
-        first, second, *_ = declared
-        raise LanguageError(
-            f"fragments '{first}' and '{second}' both set the objective. Set it in one fragment, read a sum "
-            f"under 'given: expressions:' there, and add each part to it with `adds_to:`."
-        )
-    return read[declared[0]]['objective'] if declared else None
-
-
 def override(base: Source, patches: Sequence[Source]) -> Spec:
     """*base* with each patch laid over it in turn.
 
@@ -631,7 +616,7 @@ def _incomplete(label: str, cls: type[BaseModel], entry: object) -> str:
     fields = cls.model_fields
     missing = sorted(name for name, field in fields.items() if field.is_required() and name not in _mapping(entry))
     if missing:
-        return f'{_a(label)} needs {_and_list(missing)}'
+        return f'{_a(label)} needs {listed([f"`{name}`" for name in missing], quoted=False)}'
     try:
         cls.model_validate(entry)
     except ValidationError as e:
@@ -642,14 +627,6 @@ def _incomplete(label: str, cls: type[BaseModel], entry: object) -> str:
 def _a(noun: str) -> str:
     """*noun* under the article that reads: an objective, a constraint."""
     return f'an {noun}' if noun[0] in 'aeiou' else f'a {noun}'
-
-
-def _and_list(names: Iterable[str]) -> str:
-    """``a``, ``a and b``, ``a, b and c``: the field names a message ends on."""
-    spelled = [f'`{name}`' for name in names]
-    if len(spelled) == 1:
-        return spelled[0]
-    return f'{", ".join(spelled[:-1])} and {spelled[-1]}'
 
 
 def _lay_over(base: dict[str, object], patch: dict[str, object], name: str) -> dict[str, object]:
@@ -822,12 +799,6 @@ def _field_by_field(under: object, over: object) -> object:
 #: A number is matched before a name, so the exponent of ``1e6`` is not read as one.
 _TOKEN = re.compile(rf"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|(?:{REAL})|[0-9]+|(?P<name>{NAME})""")
 
-#: What follows a keyword's name in a call: ``over=``, and not the ``==`` of a comparison.
-_KEYWORD = re.compile(r'\s*=(?!=)')
-
-_KEPT = frozenset({'description', 'one_of'})
-_LABELLED = frozenset({'cases', 'links'})
-
 
 def rename(source: Source, names: Mapping[str, str | None] | Callable[[str], str | None]) -> Spec:
     """*source* with each name that *names* changes replaced by its new name.
@@ -911,13 +882,6 @@ def _checked(names: Mapping[str, str | None], declared: Mapping[str, str], spec:
             )
             raise LanguageError(msg)
     changed = {old: new for old, new in names.items() if new is not None and new != old}
-    if (refusal := _changes_text(changed, declared, spec) or _clash(changed, declared)) is not None:
-        raise LanguageError(refusal)
-    return changed
-
-
-def _changes_text(changed: Mapping[str, str], declared: Mapping[str, str], spec: Spec) -> str | None:
-    """A new name a macro template would read as its argument, or a rename that touches a mapping's name."""
     columns = {
         name: subject
         for subject, mappings in spec.mappings.items()
@@ -926,56 +890,52 @@ def _changes_text(changed: Mapping[str, str], declared: Mapping[str, str], spec:
     }
     for old, new in changed.items():
         for macro, entry in spec.macros.items():
-            if new in (*entry.args, *entry.kwargs) and old in _names_in(entry.template):
-                return (
+            if new in (*entry.args, *entry.kwargs) and old in {m['name'] for m in _TOKEN.finditer(entry.template)}:
+                raise LanguageError(
                     f"rename gives the {declared[old]} '{old}' the name '{new}', which is an argument of the macro "
                     f"'{macro}', whose template uses '{old}'. Choose another name."
                 )
         if (column := old if old in columns else new) in columns:
-            return (
+            raise LanguageError(
                 f"rename changes '{old}' to '{new}', and '{column}' is also a mapping of '{columns[column]}'. "
                 f'Give the mapping another name in the file, or choose another name.'
             )
-    return None
-
-
-def _clash(changed: Mapping[str, str], declared: Mapping[str, str]) -> str | None:
-    """A new name that an entry left alone already has, or that two entries are given."""
     for old, new in changed.items():
         if new in declared and new not in changed:
-            return (
+            raise LanguageError(
                 f"rename gives the {declared[old]} '{old}' the name '{new}', which the {declared[new]} '{new}' "
                 f'already has. Rename that one too, or choose another name.'
             )
     for new, count in Counter(changed.values()).items():
         if count > 1:
             olds = [f"'{old}'" for old, to in changed.items() if to == new]
-            return (
+            raise LanguageError(
                 f"rename gives {', '.join(olds[:-1])} and {olds[-1]} the one name '{new}'. Give each a name of its own."
             )
-    return None
+    return changed
 
 
 def _renamed(cls: type[BaseModel], entry: object, names: Mapping[str, str]) -> object:
     """*entry*, as *cls* is written, with *names* replaced wherever the schema has a name or an expression.
 
     The annotation of a field says what it holds, so a new field is renamed
-    without a change here; prose and labels need a place in ``_KEPT`` or
-    ``_LABELLED``. A field of entries has its keys renamed, except ``cases:``
+    without a change here; prose and labels are named in it. A field of entries has its keys renamed, except ``cases:``
     and ``links:``. A non-mapping entry is a short form of one.
     """
     if not isinstance(entry, Mapping):
         return _in_text(entry, names)
     if cls is MacroSpec:
-        return _macro(entry, names)
+        formals = {*cast('list[str]', entry.get('args', [])), *cast('list[str]', entry.get('kwargs', []))}
+        outside = {old: new for old, new in names.items() if old not in formals}
+        return {field: _in_text(value, outside) if field == 'template' else value for field, value in entry.items()}
     out: dict[str, object] = {}
     for field, value in cast('Mapping[str, object]', entry).items():
         annotation = cls.model_fields[field].annotation
         model = _model_in(annotation)
-        if field in _KEPT:
+        if field in ('description', 'one_of'):
             out[field] = value
         elif (each := _entries_of(annotation)) is not None:
-            out[field] = _keyed(each, value, names, labels=field in _LABELLED)
+            out[field] = _keyed(each, value, names, labels=field in ('cases', 'links'))
         elif model is not None and isinstance(value, list):
             out[field] = [_renamed(model, item, names) for item in value]
         elif model is not None and isinstance(value, Mapping):
@@ -1003,13 +963,6 @@ def _keyed(annotation: object, value: object, names: Mapping[str, str], *, label
     return out
 
 
-def _macro(entry: Mapping[str, object], names: Mapping[str, str]) -> dict[str, object]:
-    """A macro renamed except for its arguments, which are names of the template and not names the spec declares."""
-    formals = {*cast('list[str]', entry.get('args', [])), *cast('list[str]', entry.get('kwargs', []))}
-    outside = {old: new for old, new in names.items() if old not in formals}
-    return {field: _in_text(value, outside) if field == 'template' else value for field, value in entry.items()}
-
-
 def _in_text(value: object, names: Mapping[str, str]) -> object:
     """*value* with every name token in *names* replaced: a string, or a list or mapping of strings."""
     if isinstance(value, str):
@@ -1021,15 +974,10 @@ def _in_text(value: object, names: Mapping[str, str]) -> object:
     return value
 
 
-def _names_in(text: str) -> set[str]:
-    """The name tokens of *text*, as the rename reads them."""
-    return {match['name'] for match in _TOKEN.finditer(text) if match['name']}
-
-
 def _token(match: re.Match[str], text: str, names: Mapping[str, str]) -> str:
     """One token, renamed where it is a name in *names* and not the keyword of a call, such as ``over=``."""
     name = match['name']
-    if name is None or name not in names or _KEYWORD.match(text, match.end()):
+    if name is None or name not in names or re.match(r'\s*=(?!=)', text[match.end() :]):
         return match[0]
     return names[name]
 
