@@ -190,6 +190,12 @@ expression before any tool reads it. A file declares its own macros under
 `macros:`, so a macro is the one construct a file can add
 ([macros](language/named.md#macros)).
 
+## Mapping
+
+A mapping gives every label of one dimension, its [subject](#subject), one
+label of another dimension, such as the bus of each generator. A call reads it
+as `subject[mapping]`, as in `generator[bus]` ([mappings](language/mappings.md)).
+
 ## Member
 
 A member is a dimension that another dimension lists under `over:`. A label
@@ -204,12 +210,6 @@ member, or over two dimensions that share a member
 A missing row is a coordinate for which the table of a parameter has no row. The `missing:` key of the entry sets how a tool treats that
 coordinate ([`missing` on a
 parameter](language/absence.md#missing-on-a-parameter)).
-
-## Mapping
-
-A mapping gives every label of one dimension, its [subject](#subject), one
-label of another dimension, such as the bus of each generator. A call reads it
-as `subject[mapping]`, as in `generator[bus]` ([mappings](language/mappings.md)).
 
 ## Model
 

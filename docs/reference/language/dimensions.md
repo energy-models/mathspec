@@ -122,7 +122,7 @@ constructs use the order of a dimension, and each one requires `ordered: true`:
 | [`shift(x, along=d, offset=n)`](operators.md#shift), in an expression or a condition | the label `n` positions back     |
 | [`sum_back(x, along=d, window=n)`](operators.md#sum_back)                            | the last `n` labels              |
 | [`position(d)`](expressions.md#position)                                             | where a label sits along `d`     |
-| [`piecewise:`](piecewise.md) with `over: d`                                          | which breakpoints are neighbours |
+| [`piecewise:`](piecewise.md) with `along: d`                                         | which breakpoints are neighbours |
 | a [special ordered set (`sos:`)](piecewise.md#sos) with `type: 2` and `along: d`     | which labels are consecutive     |
 
 The ramp constraint below steps back one snapshot, and `snapshot` is not
