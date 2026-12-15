@@ -83,7 +83,7 @@ def shape(node: object) -> object:
 
 
 def names_in(node: object) -> Iterator[str]:
-    """Every name *node* holds: of an entry, a callee, a keyword, a table or a column."""
+    """Every name *node* holds: of an entry, a callee, a keyword, a dimension table or a column."""
     if isinstance(node, Mapping):
         for key, value in node.items():
             yield key

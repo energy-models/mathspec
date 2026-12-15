@@ -178,7 +178,7 @@ def lower(spec: Spec) -> Program:
     for cname, cdef in spec.constraints.items():
         context = f"Constraint '{cname}'"
         where = resolve_condition_text(cdef.where, ns, context, errors, frame=cdef.dims)
-        if (sides := resolve_constraint_text(cdef.expression, ns, context, errors)) is not None:
+        if (sides := resolve_constraint_text(cdef.expression, ns, context, errors, cdef.dims)) is not None:
             lhs, sense, rhs = sides
             mask = mask_of(where)
             errors.extend(unreached_branch_refusals(context, mask, (lhs, rhs)))
@@ -253,7 +253,7 @@ def lower(spec: Spec) -> Program:
             )
             for name, ddef in spec.dimensions.items()
         },
-        tables=ns.tables,
+        dimension_tables=ns.tables,
         sos={
             name: Sos(sdef.variable, sdef.along, sos_type=sdef.type, description=sdef.description)
             for name, sdef in spec.sos.items()
@@ -409,7 +409,7 @@ def _parameter_masks(spec: Spec, ns: Namespace, errors: list[str]) -> dict[str, 
 
     A tool evaluates a parameter's mask from the data alone, before any
     variable has a value and before any mask has been applied. So a mask reads
-    dimensions, tables and unmasked parameters, and no masks can wait on
+    dimensions, dimension tables and unmasked parameters, and no masks can wait on
     one another.
     """
     masked = {name for name, pdef in spec.parameters.items() if pdef.where is not None}

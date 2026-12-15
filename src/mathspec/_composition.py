@@ -720,7 +720,7 @@ def override(base: Source, patches: Sequence[Source]) -> Spec:
         LanguageError: The base does not load; the patched spec does not
             load; a patch edits or removes an entry its base does not
             declare; a patch creates one that is not whole; a patch redeclares
-            or removes a dimension or a table; or a patch sets a whole
+            or removes a dimension or a dimension table; or a patch sets a whole
             section to ``null``.
         FileNotFoundError: A ``str`` with no newline that names no file.
         TypeError: *patches* is one path rather than a list.

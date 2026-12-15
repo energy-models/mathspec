@@ -32,6 +32,7 @@ from mathspec.program import (
     CountComparison,
     Dimension,
     DimensionComparison,
+    DimensionTable,
     Divide,
     Dual,
     Expression,
@@ -53,7 +54,6 @@ from mathspec.program import (
     QuadraticPosition,
     Region,
     Sum,
-    Table,
     Translate,
     VariableReference,
     WindowSum,
@@ -82,10 +82,10 @@ TINY = {
     'constraints': {'c': {'dims': [], 'expression': 'sum(p, over=g) >= 1'}},
 }
 
-#: The table of `g` in `SHAPES_MODEL`, and `g[h]` as `sum` joins it: joined on the key, grouped by the mapping.
-G = Table((('g', 'g'), ('h', 'h'), ('z', 'z')), ('g',))
+#: The dimension table of `g` in `SHAPES_MODEL`, and `g[h]` as `sum` joins it: joined on the key, grouped by the mapping.
+G = DimensionTable((('g', 'g'), ('h', 'h'), ('z', 'z')), ('g',))
 G_JOIN = JoinColumns('g', G, ('g',), ('h',))
-AT_BUS = Table((('g', 'g'), ('bus', 'bus')), ('g',))
+AT_BUS = DimensionTable((('g', 'g'), ('bus', 'bus')), ('g',))
 
 #: `fixtures.SMALL_MODEL` plus a second mapping and an integer
 #: offset. Which node a construct becomes is mostly a claim about the dim it
@@ -430,7 +430,7 @@ def test_a_comparison_of_expressions_lowers_to_program_expressions_on_both_sides
     assert mask is not None and isinstance(mask.root, ExpressionComparison)
     assert isinstance(mask.root.right, Add) and isinstance(mask.root.right.left, Join)
     assert mask.names_read == frozenset({'c', 'zc', 'g'}), (
-        'the table a lookup and a partition read through is data a tool attaches too'
+        'the dimension table a lookup and a partition read through is data a tool attaches too'
     )
 
 
@@ -474,7 +474,7 @@ def test_a_translated_condition_keeps_what_it_reads_in_reach():
 
 
 def test_a_condition_read_through_a_mapping_is_lowered_and_keeps_the_table_in_reach():
-    """The comparison under the read is rebuilt, and the table is data a tool attaches as well as the operand."""
+    """The comparison under the read is rebuilt, and the dimension table is data a tool attaches as well as the operand."""
     program = to_spec(
         varied(
             SHAPES_MODEL,
@@ -559,7 +559,7 @@ def test_an_assumption_refuses_in_the_words_the_file_wrote():
 
 
 def test_a_cased_side_reads_the_data_its_regions_are_decided_by():
-    """`names_read` promised every parameter and table the sides read, and dropped the
+    """`names_read` promised every parameter and dimension table the sides read, and dropped the
     `when:` of a cased entry: the walk descends a `Cases` by its values alone."""
     program = to_spec(
         varied(
@@ -577,7 +577,7 @@ def test_a_cased_side_reads_the_data_its_regions_are_decided_by():
     where = program.variables['p'].where
     assert where is not None
     assert where.names_read == frozenset({'c', 'k', 'flag', 'g'}), (
-        'the flag and the table decide which region applies, so a tool attaches them too'
+        'the flag and the dimension table decide which region applies, so a tool attaches them too'
     )
 
 
@@ -715,7 +715,7 @@ def _partition_of(row):
 
 
 def test_a_table_lowers_with_the_join_each_call_names():
-    """Every node reading a table carries its columns, its key and the join, so a tool joins on the right columns."""
+    """Every node reading a dimension table carries its columns, its key and the join, so a tool joins on the right columns."""
     program = to_spec(
         {
             'dimensions': {
@@ -751,9 +751,11 @@ def test_a_table_lowers_with_the_join_each_call_names():
     ).program
 
     members = (('generator', 'generator'), ('snapshot', 'snapshot'), ('zone', 'zone'))
-    flat = Table(members, ('generator', 'snapshot'))
-    keyed = Table((('zone_of', 'zone_of'), *members), ('zone_of',), flat=flat)
-    assert program.tables == {'zone_of': keyed}, 'the table sits once in the program, keyed by its dimension'
+    flat = DimensionTable(members, ('generator', 'snapshot'))
+    keyed = DimensionTable((('zone_of', 'zone_of'), *members), ('zone_of',), flat=flat)
+    assert program.dimension_tables == {'zone_of': keyed}, (
+        'the dimension table sits once in the program, keyed by its dimension'
+    )
     zonal = program.constraints['zonal'].lhs
     columns = JoinColumns('zone_of', flat, ('generator', 'snapshot'), ('snapshot', 'zone'))
     assert zonal == Sum(
@@ -771,7 +773,7 @@ def test_a_table_lowers_with_the_join_each_call_names():
         ('zone',),
         ('snapshot',),
     ), 'the dims a tool reads are read off the join: dropped, added, and the key columns kept'
-    assert zonal.operand.columns.table is program.tables['zone_of'].flat, (
+    assert zonal.operand.columns.table is program.dimension_tables['zone_of'].flat, (
         'the join holds the one flat view the program holds, not an equal copy built again'
     )
     assert program.constraints['history'].lhs == Sum(
@@ -798,7 +800,7 @@ def test_a_table_lowers_with_the_join_each_call_names():
     p_where = program.variables['p'].where
     assert p_where is not None
     assert [(type(a).__name__, a.dims) for a in p_where.atoms] == [
-        ('TableComparison', ('generator', 'snapshot')),
+        ('DimensionTableComparison', ('generator', 'snapshot')),
     ], 'in an entry over the members, a comparison is read at the key of the flat view'
     first_where = program.variables['first'].where
     assert first_where is not None
@@ -817,7 +819,7 @@ def test_a_divisor_under_a_join_is_still_named():
         ParameterReference('rate', dims=('component',)),
         dims=('component',),
     )
-    component_of = Table((('flow', 'flow'), ('component', 'component')), ('flow',))
+    component_of = DimensionTable((('flow', 'flow'), ('component', 'component')), ('flow',))
     looked_up = Join(quotient, JoinColumns('component_of', component_of, ('component',), ('flow',)), dims=('flow',))
 
     assert parameters_of(looked_up) == frozenset({'rate'}), 'the walk descends through `Join`'
@@ -878,7 +880,7 @@ def test_walk_is_the_node_column_of_walk_regions():
 
 
 def test_the_mappings_of_a_dimension_are_one_table():
-    """One table for each dimension with mappings, its columns and its key, and nothing nested under a dimension."""
+    """One dimension table for each dimension with mappings, its columns and its key, and nothing nested under a dimension."""
     program = to_spec(
         varied(
             TINY,
@@ -887,10 +889,10 @@ def test_the_mappings_of_a_dimension_are_one_table():
         )
     ).program
 
-    assert program.tables == {
-        'g': Table((('g', 'g'), ('bus', 'bus'), ('season', 'season')), ('g',)),
-    }, 'one table under the name of the subject, its key column first, the mappings sorted'
-    assert program.tables['g'].values == ('bus', 'season'), 'and it says what its key determines'
+    assert program.dimension_tables == {
+        'g': DimensionTable((('g', 'g'), ('bus', 'bus'), ('season', 'season')), ('g',)),
+    }, 'one dimension table under the name of the subject, its key column first, the mappings sorted'
+    assert program.dimension_tables['g'].values == ('bus', 'season'), 'and it says what its key determines'
     assert program.dimensions['g'] == Dimension(dtype='str'), 'a dimension carries its dtype and no mapping'
 
 
@@ -908,7 +910,7 @@ def test_a_program_is_built_by_keyword_so_a_field_added_later_cannot_reorder_an_
         Program({}, {}, {}, None)  # pyrefly: ignore[bad-argument-count]  the point of the test
 
 
-@pytest.mark.parametrize('group', ['parameters', 'variables', 'constraints', 'dimensions', 'tables', 'sos'])
+@pytest.mark.parametrize('group', ['parameters', 'variables', 'constraints', 'dimensions', 'dimension_tables', 'sos'])
 def test_a_program_freezes_its_entry_groups(dispatch_program, group):
     """`frozen=True` froze the fields and said nothing about what was behind them."""
     with pytest.raises(TypeError):

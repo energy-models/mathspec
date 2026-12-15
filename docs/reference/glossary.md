@@ -61,8 +61,8 @@ line](cli.md)).
 ## Column
 
 A column is one variable at one coordinate, so a variable indexed over
-`generator` has one column per generator. In a data table or in the
-[table](#table) of a dimension, a column is one named field of the table.
+`generator` has one column per generator. In a data table or in a
+[dimension table](#dimension-table), a column is one named field of the table.
 
 ## Compile
 
@@ -94,6 +94,15 @@ Before the data is attached, data preparation is the work of turning raw data
 into the tables that a spec declares as dimensions, mappings and parameters. You compute
 in data preparation anything that the mathspec language cannot state
 ([what counts as data preparation](../about/limits.md#data-preparation)).
+
+## Dimension table
+
+A dimension table has one row per label of a dimension, and a column for
+each of its [members](#member), the dimension it aliases, and its
+[mappings](#mapping). Each dimension with members, an alias or mappings has
+one. An entry over the members of a dimension, and not over the dimension,
+reads the dimension table keyed by the members, which is its flat view
+([the dimension table](language/mappings.md#the-dimension-table)).
 
 ## Entry
 
@@ -149,7 +158,7 @@ does not build](reading.md#what-a-program-does-not-build)).
 ## Group
 
 A group is the set of labels of a dimension that a column of its
-[table](#table) sends to one label. `within=<dimension>[<column>]` makes
+[dimension table](#dimension-table) sends to one label. `within=<dimension>[<column>]` makes
 `shift`, `sum_back` or `position()` work separately in each group, such as
 each season of a year ([partitions](language/mappings.md#partitions)).
 
@@ -185,7 +194,7 @@ expression before any tool reads it. A file declares its own macros under
 
 A member is a dimension that another dimension lists under `over:`. A label
 of the listing dimension combines one label of each member, and a call reads
-a member through the [table](#table) of the dimension
+a member through the [dimension table](#dimension-table) of the dimension
 ([`over`](language/dimensions.md#over)). No entry is over a dimension and its
 member, or over two dimensions that share a member
 ([two dimensions that share a member](language/dimensions.md#two-dimensions-that-share-a-member)).
@@ -254,8 +263,8 @@ program in this sense.
 ## Row
 
 A row is one constraint at one coordinate, so a constraint indexed over
-`snapshot` has one row per snapshot. In a data table or in the [table](#table)
-of a dimension, a row is one line of the table ([missing row](#missing-row)).
+`snapshot` has one row per snapshot. In a data table or in a
+[dimension table](#dimension-table), a row is one line of the table ([missing row](#missing-row)).
 
 ## Rung
 
@@ -304,15 +313,6 @@ A surface is the fragment that declares what the other fragments of a library
 share, such as the flows, the balances and the objective. Each other fragment
 is written against the surface ([the coupling
 surface](../examples/library/surface.md)).
-
-## Table
-
-The table of a dimension has one row per label of the dimension, and a column
-for each of its [members](#member), the dimension it aliases, and its
-[mappings](#mapping). Each dimension with members, an alias or mappings has
-one. An entry over the members of a dimension, and not over the dimension,
-reads the table keyed by the members, which is its flat view
-([the table of a dimension](language/mappings.md#the-table-of-a-dimension)).
 
 ## Term
 
