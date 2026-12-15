@@ -20,8 +20,7 @@ either side compares with ``==``: a where string's connectives and
 literals are the ``*Node`` classes, a comparison of either grammar is a
 ``ComparisonNode``, a column is a ``ColumnsNode`` of one column, and a call
 that reads a condition is a ``FunctionCallNode`` holding it as its one
-positional argument. A bare ``inf`` is the number wherever it stands, and
-``count`` keeps the case it was written in. The grammar itself is as it
+positional argument. ``count`` keeps the case it was written in. The grammar itself is as it
 stood. A change to what the language accepts changes this file in the same
 commit, or the fuzzer reads the change as a regression.
 """
@@ -83,16 +82,11 @@ NAME_LIST = (pp.Suppress('[') + pp.DelimitedList(pp.Regex(NAME)) + pp.Suppress('
 
 
 def _build_grammar(esc_char: str | None = None) -> tuple[pp.ParserElement, pp.ParserElement, pp.ParserElement]:
-    """The arithmetic grammar, the expression grammar that puts one comparison over it, and a column selection.
-
-    ``inf`` is a ``pp.Keyword`` rather than a ``pp.Literal``, which would
-    match the prefix of ``inflow``.
-    """
+    """The arithmetic grammar, the expression grammar that puts one comparison over it, and a column selection."""
     arith = pp.Forward()
 
-    inf_literal = (pp.Keyword('.inf') | pp.Keyword('inf')).set_parse_action(lambda: NumberNode(float('inf')))
     # pyrefly: ignore[implicit-any-lambda]
-    number = inf_literal | pp.Regex(rf'{REAL}|\d+').set_parse_action(lambda t: NumberNode(float(t[0])))
+    number = pp.Regex(rf'{REAL}|\d+').set_parse_action(lambda t: NumberNode(float(t[0])))
 
     name = pp.Regex(NAME)
 
@@ -222,7 +216,7 @@ def _build_condition_grammar() -> pp.ParserElement:
         # pyrefly: ignore[implicit-any-lambda]
     ).set_parse_action(lambda t: ComparisonNode(t[1], t[0], t[2]))
     # pyrefly: ignore[implicit-any-lambda]
-    existence = name.copy().set_parse_action(lambda t: NumberNode(float('inf')) if t[0] == 'inf' else NameNode(t[0]))
+    existence = name.copy().set_parse_action(lambda t: NameNode(t[0]))
 
     atom = (
         true_lit

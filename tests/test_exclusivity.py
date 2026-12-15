@@ -387,9 +387,9 @@ class TestSoundness:
     )
 
     #: Finer than the cells: two points inside bands the masks cannot tell
-    #: apart, both infinities, absence, and labels no mask names.
+    #: apart, absence, and labels no mask names.
     GRID: ClassVar[dict[str, list[Any]]] = {
-        'capacity': [Special.NULL, Special.NEG_INF, Special.POS_INF, -5.0, -0.5, 0.0, 0.5, 9.5, 10.0, 10.5],
+        'capacity': [Special.NULL, -1e9, -5.0, -0.5, 0.0, 0.5, 9.5, 10.0, 10.5, 1e9],
         'cyclic': [Special.NULL, True, False],
         'kind': [Special.NULL, 'battery', 'h2', 'coal', 'nuclear'],
         'storage': [0, 1, 2],
@@ -400,7 +400,7 @@ class TestSoundness:
     #: value. A value sits on a literal, between two, or past them. `absent`
     #: has no value, and under `refused` the data has the row.
     READINGS: ClassVar[dict[str, list[Any]]] = {
-        'capacity': [0.0, 7.0, 10.0, float('inf'), 'absent', 'refused'],
+        'capacity': [0.0, 7.0, 10.0, 1e9, 'absent', 'refused'],
         'cyclic': [True, False, 'absent', 'refused'],
     }
 

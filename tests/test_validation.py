@@ -866,10 +866,10 @@ class TestAWhereSideIsReadInResolution:
         for fragment in fragments:
             assert fragment in message
 
-    def test_a_signed_literal_and_inf_are_numbers_on_a_side(self):
-        """`-1` and `inf` are the expression grammar's literals, so a where reads them as it reads any number."""
-        spec = _spec(**{'variables.p.where': 'c > -1 AND c < inf'})
-        assert spec.variables['p'].where == 'c > -1 AND c < inf'
+    def test_a_signed_literal_is_a_number_on_a_side(self):
+        """`-1` is the expression grammar's literal, so a where reads it as it reads any number."""
+        spec = _spec(**{'variables.p.where': 'c > -1 AND c < 10'})
+        assert spec.variables['p'].where == 'c > -1 AND c < 10'
 
     @pytest.mark.parametrize(
         ('patch', 'where'),
@@ -2819,7 +2819,7 @@ class TestAnEntryIsNamed:
         with pytest.raises(LanguageError, match='is not a name'):
             to_spec(self._named(section, name))
 
-    @pytest.mark.parametrize('name', ['and', 'OR', 'Not', 'true', 'False', 'inf'])
+    @pytest.mark.parametrize('name', ['and', 'OR', 'Not', 'true', 'False'])
     @pytest.mark.parametrize('section', SECTIONS)
     def test_a_word_of_the_language_is_no_name(self, section: str, name: str):
         """An entry named `true`, `false` or `inf` loaded, and a read of it was the literal (#1054).
@@ -2838,8 +2838,8 @@ class TestAnEntryIsNamed:
         [
             pytest.param({'macros': {'m': {'args': ['not'], 'template': 'not * 2'}}}, "formal 'not'", id='a-formal'),
             pytest.param(
-                {'macros': {'m': {'args': ['x'], 'kwargs': ['inf'], 'template': 'x * inf'}}},
-                "formal 'inf'",
+                {'macros': {'m': {'args': ['x'], 'kwargs': ['true'], 'template': 'x * true'}}},
+                "formal 'true'",
                 id='a-keyword-formal',
             ),
             pytest.param(
@@ -3096,9 +3096,6 @@ def test_an_infinite_bound_is_refused_with_the_null_that_opens_a_side(side, valu
         pytest.param('float', 'absent', 'absent', id='absent'),
         pytest.param('str', 'absent', 'absent', id='absent-on-a-label'),
         pytest.param('float', 1, 1, id='a-number'),
-        pytest.param('float', float('inf'), float('inf'), id='yaml-dot-inf'),
-        pytest.param('float', 'inf', float('inf'), id='the-expression-spelling-of-inf'),
-        pytest.param('float', '-inf', float('-inf'), id='the-expression-spelling-of-minus-inf'),
         pytest.param('int', 2, 2, id='an-integer'),
         pytest.param('bool', True, True, id='a-flag'),
     ],
@@ -3109,15 +3106,22 @@ def test_a_parameter_says_what_a_missing_row_means(dtype, written, read):
     assert spec.program.parameters['c'].missing == read
 
 
-def test_inf_and_dot_inf_load_as_one_number():
-    """YAML reads `inf` as a string and `.inf` as a number; the expression grammar takes both."""
-    read = [
-        to_spec(parse_yaml(f'dimensions: {{g: {{}}}}\nparameters: {{c: {{dims: [g], missing: {spelling}}}}}'))
-        .program.parameters['c']
-        .missing
-        for spelling in ('inf', '.inf')
-    ]
-    assert read == [float('inf'), float('inf')], 'the string `inf` and the number `.inf` read as the same infinity'
+@pytest.mark.parametrize(
+    ('spelling', 'fragment'),
+    [
+        pytest.param('.inf', 'missing is inf, and a parameter has no infinite value. Write absent', id='dot-inf'),
+        pytest.param('-.inf', 'missing is -inf, and a parameter has no infinite value', id='minus-dot-inf'),
+        pytest.param('1.0e+999', 'missing is inf, and a parameter has no infinite value', id='past-the-largest-float'),
+        pytest.param('inf', "missing is the string 'inf'", id='the-string'),
+        pytest.param('{by: "g[h]", fill: {north: .inf}}', 'fill.north: missing is inf', id='in-a-fill'),
+    ],
+)
+def test_an_infinite_missing_is_refused_with_absent(spelling, fragment):
+    """A spec has no infinity, so a missing row with no limit is `absent` (#863)."""
+    text = f'dimensions: {{g: {{}}, h: {{one_of: [north]}}}}\nmappings: {{g: {{h: {{dim: h}}}}}}\nparameters: {{c: {{dims: [g], missing: {spelling}}}}}'
+    with pytest.raises(LanguageError) as caught:
+        to_spec(parse_yaml(text))
+    assert fragment in str(caught.value)
 
 
 @pytest.mark.parametrize(
@@ -3133,7 +3137,9 @@ def test_inf_and_dot_inf_load_as_one_number():
             'float', True, 'missing: true on a float parameter, which takes a number', id='a-flag-on-a-number'
         ),
         pytest.param('int', 1.5, 'missing: 1.5 on an int parameter, which takes an integer', id='a-fraction-on-an-int'),
-        pytest.param('int', float('inf'), 'missing: inf on an int parameter', id='an-infinity-on-an-int'),
+        pytest.param(
+            'int', float('inf'), 'missing is inf, and a parameter has no infinite value', id='an-infinity-on-an-int'
+        ),
         pytest.param('bool', 1, 'missing: 1 on a bool parameter, which takes true or false', id='a-number-on-a-flag'),
         pytest.param('str', 1, 'A label has no value to fill', id='a-number-on-a-label'),
     ],
@@ -3169,7 +3175,7 @@ def test_a_values_table_under_a_ragged_where_is_not_refused(parameter, declared)
 @pytest.mark.parametrize(
     'patch',
     [
-        pytest.param({'parameters.n': {'dims': ['g']}}, id='a-float-may-hold-inf'),
+        pytest.param({'parameters.n': {'dims': ['g']}}, id='a-float'),
         pytest.param({'parameters.n': {'dims': ['g'], 'dtype': 'bool'}}, id='a-flag-reads-its-value'),
         pytest.param({'parameters.n': {'dims': ['g'], 'dtype': 'int', 'missing': 0}}, id='an-int-under-a-value'),
         pytest.param({'parameters.n': {'dims': ['g'], 'dtype': 'str', 'missing': 'absent'}}, id='a-label-under-absent'),
@@ -3305,9 +3311,6 @@ _LABELS = {'dimensions.h.one_of': ['north', 'south']}
             {'by': 'g[h]', 'fill': {'north': 'absent'}},
             MissingBy('g', 'h', {'north': 'absent'}),
             id='otherwise-refused',
-        ),
-        pytest.param(
-            {**_BY, 'fill': {'north': 'inf'}}, MissingBy('g', 'h', {'north': float('inf')}, 1), id='inf-in-fill'
         ),
     ],
 )
@@ -3761,7 +3764,10 @@ def test_cases_with_more_regions_than_the_budget_under_the_readings_are_refused(
     names = ['p1', 'p2', 'p3']
     cases = {
         'a': {'when': ' and '.join(f'{n} > 0.5 and {n} < 1.5 and {n} != 4.5' for n in names), 'expression': 1},
-        'b': {'when': ' and '.join(f'{n} > 2.5 and {n} < 3.5 and {n} != 5.5' for n in names), 'expression': 2},
+        'b': {
+            'when': ' and '.join(f'{n} > 2.5 and {n} < 3.5 and {n} != 5.5 and {n} != 7.5' for n in names),
+            'expression': 2,
+        },
     }
     missing = {'by': 'tech[kind]', 'fill': {label: i for i, label in enumerate(labels[:-1])}, 'otherwise': 6}
     message = _refusal(
@@ -3782,7 +3788,7 @@ def test_cases_with_more_regions_than_the_budget_under_the_readings_are_refused(
 def test_a_budget_message_names_a_parameter_read_at_two_coordinates_once():
     """The message named `cap` and `cap through tech[parent]`, a parameter twice and in the form of a path."""
     labels = [f'l{i}' for i in range(8)]
-    unequal = ' and '.join(f'cap != {i}.5' for i in range(7))
+    unequal = ' and '.join(f'cap != {i}.5' for i in range(12))
     a = f'at({unequal}, by=tech[parent]) and {unequal} and q > 0'
     b = f'at({unequal} and cap > 100, by=tech[parent]) and {unequal} and cap > 100 and q < 0'
     spec = varied(

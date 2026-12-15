@@ -13,6 +13,7 @@ nothing about what it means: that a constraint holds one comparison, that
 
 from __future__ import annotations
 
+import math
 import re
 from functools import cache, lru_cache, reduce
 from typing import TYPE_CHECKING, cast, get_args
@@ -54,15 +55,12 @@ REAL = r'\d+\.\d*([eE][+-]?\d+)?|\d+[eE][+-]?\d+'
 RESERVED = ('AND', 'OR', 'NOT', 'True', 'False')
 """The words of the language. A name spelled as one of them, in any case, is the word, wherever it stands."""
 
-INFINITY = 'inf'
-"""The name the grammar reads as the number, wherever it stands but before a call's bracket."""
-
 RESERVED_WORDS = f'one of {", ".join(RESERVED[:-1])} and {RESERVED[-1]}, which the language reserves in any case'
 """How a refusal says a word is reserved."""
 
 NAME_RULE = (
     f'Start it with a letter or an underscore, then use only letters, digits or underscores. It may not be '
-    f'{RESERVED_WORDS}, or inf, which is the number infinity.'
+    f'{RESERVED_WORDS}.'
 )
 """What a refusal of a name tells the file to write instead."""
 
@@ -79,7 +77,6 @@ _GRAMMAR = rf"""
       | power
 ?power: atom (_POW unary)?
 ?atom: NUMBER -> number
-     | DOTINF -> infinity
      | NAME -> name
      | STRING -> label
      | (TRUE | FALSE) -> boolean
@@ -93,7 +90,6 @@ names: NAME (_COMMA NAME)*
 
 NAME: /{NAME}/
 NUMBER: /(?:{REAL}|\d+)(?![A-Za-z_0-9.])/
-DOTINF: /(?<![A-Za-z0-9_])\.inf(?![A-Za-z0-9_])/
 STRING: /'(?:\\.|[^'\n\r\\])*'|"(?:\\.|[^"\n\r\\])*"/
 COMPARATOR: /<=|>=|==|!=|<|>/
 ADD: /[+-]/
@@ -116,7 +112,6 @@ _WHITESPACE_ESCAPES = {'t': '\t', 'n': '\n', 'f': '\f', 'r': '\r'}
 _SPOKEN = {
     'NAME': 'a name',
     'NUMBER': 'a number',
-    'DOTINF': "'.inf'",
     'STRING': 'a quoted label',
     'ADD': "'+' or '-'",
     'MUL': "'*' or '/'",
@@ -179,14 +174,15 @@ class _Tree(Transformer[Token, ParsedNode]):
     """
 
     def number(self, token: Token) -> NumberNode:
-        return NumberNode(float(token))
+        """A number the file writes is finite, so one past the largest float is refused."""
+        value = float(token)
+        if math.isinf(value):
+            msg = f'{token} is past the largest number a float holds. Write a smaller number.'
+            raise SchemaError(msg)
+        return NumberNode(value)
 
-    def infinity(self, _: Token) -> NumberNode:
-        return NumberNode(float('inf'))
-
-    def name(self, token: Token) -> NumberNode | NameNode:
-        """A bare ``inf`` is the number; as a callee or a keyword it stays a name."""
-        return NumberNode(float('inf')) if token == INFINITY else NameNode(str(token))
+    def name(self, token: Token) -> NameNode:
+        return NameNode(str(token))
 
     def label(self, token: Token) -> KeywordNode:
         return KeywordNode(str(token))
@@ -261,7 +257,7 @@ def _parser() -> Lark:
 
 def is_lexical_name(text: str) -> bool:
     """Whether the parser reads *text* as one name, answered without the parser, so a load can check every key."""
-    return re.fullmatch(NAME, text) is not None and text.upper() not in _RESERVED_UPPER and text != INFINITY
+    return re.fullmatch(NAME, text) is not None and text.upper() not in _RESERVED_UPPER
 
 
 @lru_cache(maxsize=8192)
@@ -351,15 +347,13 @@ def _hint(error: UnexpectedInput, text: str, at: int) -> str | None:
     for habit, rewrite in _HABITS:
         if rest.startswith(habit):
             return rewrite
-    return _against_a_name(text, at, rest) or _reserved_word(text, at, rest)
+    return _against_a_name(rest) or _reserved_word(text, at, rest)
 
 
-def _against_a_name(text: str, at: int, rest: str) -> str | None:
-    """The rewrite for a number with a name directly after it, or ``.inf`` with one on either side, which is no token."""
-    if (number := re.match(rf'(?:{REAL}|\d+|\.inf)(?=[A-Za-z_])', rest)) is not None:
+def _against_a_name(rest: str) -> str | None:
+    """The rewrite for a number with a name directly after it, which is no token."""
+    if (number := re.match(rf'(?:{REAL}|\d+)(?=[A-Za-z_])', rest)) is not None:
         return f"'{number[0]}' is written against the name after it. Write a space or an operator between them."
-    if rest.startswith('.inf') and re.search(r'[A-Za-z0-9_]$', text[:at]) is not None:
-        return "'.inf' is written against the name before it. Write a space or an operator between them."
     return None
 
 

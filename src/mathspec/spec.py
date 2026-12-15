@@ -123,8 +123,7 @@ def is_name(text: str) -> bool:
 
     A name starts with a letter or an underscore, and contains only letters,
     digits and underscores after it. It is not a reserved word (``AND``,
-    ``OR``, ``NOT``, ``True`` or ``False``) in any case, and it is not
-    ``inf``, which is the number infinity. It is also not the name of an
+    ``OR``, ``NOT``, ``True`` or ``False``) in any case. It is also not the name of an
     operator, such as ``sum``, ``count`` or ``position``. Operators are
     spelled in lower case, so ``Sum`` is a name.
 
@@ -200,7 +199,6 @@ _MISSING_SCHEMA: dict[str, object] = {
         {'enum': list(get_args(LabelMissing))},
         {'type': 'boolean'},
         {'type': 'number'},
-        {'enum': ['inf', '-inf']},
     ],
 }
 
@@ -440,18 +438,22 @@ class DimensionSpec(_StrictSpec):
 
 
 def _a_reading(v: object) -> object:
-    """``inf`` is a string to YAML and a number to the expression grammar, so it is taken as the number."""
+    """The reading of a missing row: a word of ``missing:``, or a value that is not null, NaN or infinite."""
     if v is None:
         raise _missing_null(
             'a parameter', 'Write absent for a row that is not there, or leave the key out for refused.'
         )
-    if v in ('inf', '-inf'):
-        return float(cast('str', v))
     if isinstance(v, str) and v not in get_args(LabelMissing):
         msg = f'missing is the string {v!r}. It takes {_WORDS}, or a value: a number, true or false.'
         raise ValueError(msg)
     if isinstance(v, float) and math.isnan(v):
         msg = 'missing is nan, and a parameter has no nan value. Write a number, or one of ' + _WORDS + '.'
+        raise ValueError(msg)
+    if isinstance(v, float) and math.isinf(v):
+        msg = (
+            f'missing is {_as_yaml(v)}, and a parameter has no infinite value. Write absent, so that a bound is '
+            f'open and a constraint has no row where the data has none.'
+        )
         raise ValueError(msg)
     return v
 

@@ -694,12 +694,6 @@
               },
               {
                 "type": "number"
-              },
-              {
-                "enum": [
-                  "inf",
-                  "-inf"
-                ]
               }
             ]
           },
@@ -719,12 +713,6 @@
             },
             {
               "type": "number"
-            },
-            {
-              "enum": [
-                "inf",
-                "-inf"
-              ]
             }
           ],
           "default": "refused",
@@ -821,12 +809,6 @@
             },
             {
               "type": "number"
-            },
-            {
-              "enum": [
-                "inf",
-                "-inf"
-              ]
             },
             {
               "$ref": "#/$defs/MissingBySpec"

@@ -8,7 +8,7 @@ Every generator takes a seeded `random.Random`, so a failing case is
 reproduced from its seed. Most written strings are in the language, so the
 trees get compared and not only the refusals; the mutants are mostly not,
 so the refusals get compared too. The vocabulary leans on the spellings
-where a grammar decides by context: a keyword as a name, ``inf`` as a name,
+where a grammar decides by context: a keyword as a name,
 ``count``, a keyword glued to a number, quotes with escapes, and whitespace
 the language does not allow.
 """
@@ -38,14 +38,14 @@ NAMES = (
     *('True', 'TRUE', 'true', 'Truex', 'False', 'false', 'FALSE'),
 )
 
-NUMBERS = ('0', '1', '7', '12', '1.', '1.5', '2.50', '1e5', '1E-3', '3.e+2', '0.25', '.inf', 'inf', '\u0663')
+NUMBERS = ('0', '1', '7', '12', '1.', '1.5', '2.50', '1e5', '1E-3', '3.e+2', '0.25', '\u0663')
 
 SPACES = (' ', ' ', ' ', ' ', '', '  ', '\t', '\n', '\r\n')
 
 ODD = ('$', '\u017f', '\u0131', '\xa0', '\f', '\v', '\\', "'", '"', '[', ']', '=', '!', '&', '|', '~', '^', '.', ',')
 
 TOKEN = re.compile(
-    r"""\s+|[A-Za-z_][A-Za-z0-9_]*|\d+\.?\d*(?:[eE][+-]?\d+)?|\.inf|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|\*\*|<=|>=|==|!=|."""
+    r"""\s+|[A-Za-z_][A-Za-z0-9_]*|\d+\.?\d*(?:[eE][+-]?\d+)?|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|\*\*|<=|>=|==|!=|."""
 )
 
 

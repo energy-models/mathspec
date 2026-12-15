@@ -56,7 +56,7 @@ GRAMMARS: tuple[Grammar, ...] = ('expression', 'condition')
 
 NAME_FIELDS = frozenset({'name', 'table', 'columns', 'names'})
 
-NUMBER = re.compile(r'\d+\.?\d*(?:[eE][+-]?\d+)?|\.inf')
+NUMBER = re.compile(r'\d+\.?\d*(?:[eE][+-]?\d+)?')
 
 WORD = re.compile(NAME)
 
@@ -115,12 +115,9 @@ def rearranged(grammar: Grammar, text: str) -> bool:
 
 
 def against_a_name(text: str) -> bool:
-    """Whether *text* writes a number directly before a name, or ``.inf`` directly against one, by the generator's own tokens."""
+    """Whether *text* writes a number directly before a name, by the generator's own tokens."""
     tokens = TOKEN.findall(text)
-    return any(
-        (NUMBER.fullmatch(left) and WORD.fullmatch(right)) or (WORD.fullmatch(left) and right == '.inf')
-        for left, right in itertools.pairwise(tokens)
-    )
+    return any(NUMBER.fullmatch(left) and WORD.fullmatch(right) for left, right in itertools.pairwise(tokens))
 
 
 def excused(grammar: Grammar, text: str, old: object, new: object) -> bool:

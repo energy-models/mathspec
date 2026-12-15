@@ -32,7 +32,7 @@ every character a notation escapes, set as text: link\_to, 100% & \#1 costs \$5 
 / $upright("link_eff")$: `link_eff` over $cal(U) times cal(G)$, only where $(u, g) in cal(W)$, $1$ where the data has no row
 / $upright("load")$: `load` over $cal(U) times cal(T)$, where the data has no row: $0$ where `bus[zone]` is `north`, `absent` where `bus[zone]` is `south`, `refused` otherwise
 / $upright("min_up")$: `min_up` over $cal(G)$
-/ $upright("p")^(upright("max"))$: `p_max` over $cal(G)$, $infinity$ where the data has no row
+/ $upright("p")^(upright("max"))$: `p_max` over $cal(G)$, $1000$ where the data has no row
 / $upright("p")^(upright("min"))$: `p_min` over $cal(G)$
 / $upright("susceptance")$: `susceptance` over $cal(U) times cal(U)$, $0$ where the data has no row
 / $upright("tech_cap")$: `tech_cap` over $cal(U) times cal(E)$, `absent` where the data has no row
@@ -125,7 +125,6 @@ $ upright("ahead") & p_(g,t) & <= p_(g,t plus.o 1) & forall g in cal(G), t in ca
   upright("balance") & sum_(g in cal(G) colon upright("bus")(g) = u) p_(g,t) + italic("spill")_(t) - italic("slack")_(t) & = upright("load")_(u,t) & forall u in cal(U), t in cal(T) \
   upright("budgeted") & italic("spend")_(t) & <= upright("budget") & forall t in cal(T) \
   upright("capped") & p_(g,t) & <= upright("p")^(upright("max"))_(g) & forall g in cal(G), t in cal(T) colon upright("spend")^(upright("cap"))_(g) > 0 or not upright("is_flexible")_(g) \
-  upright("ceiling") & theta_(u) & <= infinity & forall u in cal(U) \
   upright("composed") & p_(g,t - 2) & <= upright("p")^(upright("max"))_(g) & forall g in cal(G), t in cal(T) \
   upright("connected") & p_(g,t) & <= upright("load")_(u,t) & forall (u, g) in cal(W), t in cal(T) \
   upright("counted") & theta_(u) & <= upright("budget") & forall u in cal(U) colon abs({e in cal(E) colon upright("tech_cap")_(u,e) > 0}) >= 2 \

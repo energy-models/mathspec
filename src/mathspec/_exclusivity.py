@@ -170,8 +170,6 @@ class Special(Enum):
     """Values a cell can hold that are not values of the subject's own type."""
 
     NULL = 'null'
-    POS_INF = '+inf'
-    NEG_INF = '-inf'
     OTHER = 'other'
 
 
@@ -494,7 +492,7 @@ def _cells_for(
     """Every region *subject*'s value can sit in — ordinary values first.
 
     The order is the order [`_witness`][] searches, so a refusal names an
-    absent value or an infinity only where nothing plainer is a witness.
+    absent value only where nothing plainer is a witness.
     """
     if subject.kind == 'rank':
         return _rank_cells(subject, {int(v) for v in _numbers(values)})
@@ -516,25 +514,22 @@ def _cells_for(
         cells = list(_dated_cells({v for v in values if isinstance(v, datetime.date)}))
     else:
         cells = _label_cells(values)
-    cells.extend(_absence_cells(subject, default, _numbers(values) if numeric else set(), numeric=numeric))
+    cells.extend(_absence_cells(subject, default, _numbers(values) if numeric else set()))
     return cells
 
 
-def _absence_cells(subject: Subject, default: Default | None, literals: set[float], *, numeric: bool) -> list[Cell]:
+def _absence_cells(subject: Subject, default: Default | None, literals: set[float]) -> list[Cell]:
     """The regions where *subject* has no ordinary value.
 
     A dimension's coordinates have no null. A mapping may give a row no
     label, so a column has one, beside the row itself, which is a subject of
-    its own. ``defined``
-    excludes an infinity, so a magnitude needs a region where every comparison
-    still reads normally and the bare name is false.
+    its own.
     """
     if subject.kind == 'dim':
         return []
     if subject.kind == 'table':
         return [Special.NULL]
-    infinities = [Special.NEG_INF, Special.POS_INF] if numeric else []
-    return [*_no_row_cells(default, literals), *infinities]
+    return _no_row_cells(default, literals)
 
 
 def _no_row_cells(default: Default | None, literals: set[float]) -> list[Cell]:
@@ -740,7 +735,7 @@ def _atom(node: TypedCondition, cell: dict[Subject, Cell], grid: _Grid, through:
         case ParameterDefined() | TableDefined():
             if isinstance(value, bool):
                 return value
-            return value not in (Special.NULL, Special.POS_INF, Special.NEG_INF)
+            return value is not Special.NULL
         case VariableDefined():
             return bool(value)
         case TablePairComparison(op=op):
@@ -791,10 +786,8 @@ def _compare(value: Cell, op: ComparisonOperator, literal: _Literal) -> bool:
         AssertionError: The cell and the literal are of different kinds, which
             the dtype rules keep apart before a mask is proved.
     """
-    if isinstance(value, Special):
-        if value is Special.OTHER:
-            return op == '!='
-        value = math.inf if value is Special.POS_INF else -math.inf
+    if value is Special.OTHER:
+        return op == '!='
     if isinstance(value, int | float) and isinstance(literal, int | float):
         return _ordered(float(value), op, float(literal))
     if isinstance(value, str) and isinstance(literal, str):
