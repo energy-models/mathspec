@@ -40,7 +40,7 @@ from mathspec._resolution import (
     resolve_constraint_text,
     resolve_expression,
     resolve_expression_text,
-    self_existence,
+    where_cycle,
 )
 from mathspec._validation import emitted_name_errors, reference_errors
 from mathspec.errors import SchemaError, did_you_mean
@@ -153,11 +153,11 @@ def lower(spec: Spec) -> Program:
     parameter_masks = _parameter_masks(spec, ns, errors)
 
     variables = {}
+    reads: dict[str, frozenset[str]] = {}
     declared: dict[str, tuple[Expression | None, Expression | None]] = {}
     for vname, vdef in spec.variables.items():
-        where = resolve_condition_text(vdef.where, ns, f"Variable '{vname}'", errors, vname, vdef.dims)
-        if where is not None and (refusal := self_existence(where, vname, f"Variable '{vname}'")) is not None:
-            errors.append(refusal)
+        where = mask_of(resolve_condition_text(vdef.where, ns, f"Variable '{vname}'", errors, vdef.dims))
+        reads[vname] = frozenset() if where is None else where.names_read & spec.variables.keys()
         context = f"Variable '{vname}' bounds"
         declared[vname] = (
             _bound(vdef.bounds.lower, ns, f'{context}.lower', errors),
@@ -168,13 +168,15 @@ def lower(spec: Spec) -> Program:
         )
         variables[vname] = Variable(
             vdef.dims,
-            where=mask_of(where),
+            where=where,
             lower=lower_bound,
             upper=upper_bound,
             domain=vdef.domain,
             missing=vdef.missing,
             description=vdef.description,
         )
+    if (refusal := where_cycle(reads)) is not None:
+        errors.append(refusal)
 
     constraints: dict[str, Constraint] = {}
     for cname, cdef in spec.constraints.items():

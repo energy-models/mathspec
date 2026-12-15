@@ -1969,7 +1969,7 @@ class TestRulesDecidedWithoutData:
             ),
             pytest.param(
                 {'variables.p.where': 'p'},
-                ('tests itself in its own where',),
+                ('circular `where:` reference: p -> p. Remove one reference.',),
                 id='a-mask-naming-its-own-variable',
             ),
             pytest.param(
