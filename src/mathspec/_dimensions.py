@@ -55,10 +55,7 @@ if TYPE_CHECKING:
 
 
 def check_node(node: Sum | Join | Translate | WindowSum, spec: Spec, context: str) -> None:
-    """The dim rule *node*'s own operator holds it to, on the dims its operand states.
-
-    Resolution calls it on each node it builds, so a tree is checked once,
-    bottom up, and no pass walks it again.
+    """The dim rule *node*'s own operator holds it to, checked once per node as resolution builds it.
 
     Raises:
         DimensionError: *node* breaks the rule.
@@ -78,11 +75,7 @@ def _not_carried(context: str, call: str, inner: frozenset[str], rewrite: str) -
 
 
 def _check_sum(node: Sum, inner: frozenset[str], spec: Spec, context: str) -> None:
-    """``sum`` reduces each dim in ``over`` away, so the operand carries every one.
-
-    The axes a join opens never reach a frame: the sum over the join closes
-    every one, and the join's own rules are the sum's.
-    """
+    """``sum`` reduces each dim in ``over`` away, so the operand carries every one; a join's axes close under the sum."""
     if isinstance(node.operand, Join) and node.operand.columns.axes:
         assert node.over == node.operand.columns.axes, 'a sum by a column closes exactly the axes its join opens'
         return
@@ -99,10 +92,9 @@ def _check_sum(node: Sum, inner: frozenset[str], spec: Spec, context: str) -> No
 def _sum_through(summed: str, node: Sum, inner: frozenset[str], spec: Spec) -> str | None:
     """The rewrite for the sum *node* over *summed*, which the operand reaches only through its members, or ``None``.
 
-    A dimension with members is one dimension in a sum, so a sum over a
-    member of a dimension the operand carries is over that dimension, and
-    groups by the members the call does not sum away. A sum over a dimension
-    whose members the operand carries is over the members.
+    A dimension with members is one dimension in a sum, so a sum over a member
+    is over that dimension, grouped by the other members, and a sum over the
+    dimension is over its members.
     """
     over, operand = {axis.dimension for axis in node.over}, spelled(node.operand)
     members = spec.dimensions[summed].members if summed in spec.dimensions else ()
@@ -125,18 +117,14 @@ def _sum_through(summed: str, node: Sum, inner: frozenset[str], spec: Spec) -> s
 def join_dims(
     columns: JoinColumns, inner: frozenset[str], context: str, operand: str, spec: Spec, read: str = '<operand>'
 ) -> frozenset[str]:
-    """The dims *inner* has once *columns* joins it, an expression's or a condition's alike.
+    """The dims *inner* has once *columns* joins it: the dims joined on go, and those grouped by arrive.
 
-    The dims joined on go and the dims grouped by arrive. A column both
-    joined on and grouped by keeps its dim. The call a refusal quotes is
-    ``at`` where each group is one row, and ``sum`` otherwise. *read* is the
-    text of the operand, which a rewrite wraps.
+    The call a refusal quotes is ``at`` where each group is one row, and
+    ``sum`` otherwise; *read* is the operand's text, which a rewrite wraps.
 
     Raises:
-        DimensionError: *operand* does not carry a dim the call joins on,
-            already carries one the call adds, or would be over dimensions
-            whose cross product pairs tuples that disagree on a member
-            ([`overlaps`][]).
+        DimensionError: *operand* lacks a dim the call joins on, already
+            carries one it adds, or would pair tuples that disagree on a member.
     """
     lookup = columns.one_row_per_group
     named = columns.dropped if lookup else columns.added
@@ -194,11 +182,9 @@ def join_dims(
 def overlaps(dims: Iterable[str], spec: Spec) -> tuple[list[tuple[list[str], list[str]]], list[tuple[str, list[str]]]]:
     """The dimensions with members in *dims* whose cross product pairs tuples that disagree on a member.
 
-    A dimension with members is opaque, so two that share a member are
-    linked. Each group of linked dimensions comes back once, with every member
-    two of them share, so that one rewrite covers the group. A dimension
-    beside its own members comes back with those members, unless it is in a
-    group, whose rewrite lists the members instead.
+    Each group of dimensions linked by a shared member comes back once, with
+    every member two of them share; a dimension beside its own members comes
+    back with them, unless it is in a group.
     """
     named = set(dims)
     declared = [d for d in sorted(named) if d in spec.dimensions and spec.dimensions[d].members]
@@ -230,11 +216,9 @@ def shared_refusal(
 ) -> str:
     """The refusal of *group*, dimensions with members in *named* that share *shared*, with two rewrites.
 
-    *subject* comes before the group and *place* after it, as in
-    ``Variable 'x' lists`` and ``' in dims:'``. *noun* is what would pair the tuples, and *rewrite* is
-    the join over the members that keeps the pairs that agree. The other
-    rewrite keeps every pair through aliases, and leaves out each member that
-    *named* lists beside the group, which the aliases would not cover.
+    *subject* and *place* frame the group (``Variable 'x' lists`` … ``' in dims:'``),
+    *noun* is what would pair the tuples, and *rewrite* is the join over the
+    members; the other rewrite keeps every pair through aliases.
     """
     first, *rest = group
     inside = sorted(set(named) & {m for d in group for m in spec.dimensions[d].members})
@@ -248,11 +232,7 @@ def shared_refusal(
 
 
 def _own_aliases(group: list[str], shared: list[str], spec: Spec) -> str:
-    """The aliases that let *group* pair every tuple: each dimension past the first that lists a shared member lists its own alias.
-
-    An alias of an alias is refused, so a member that is an alias has its
-    own alias name the dimension the member is an alias of.
-    """
+    """The aliases that let *group* pair every tuple: each dimension past the first that lists a shared member lists its own alias."""
     renamed: dict[str, dict[str, str]] = {}
     for member in shared:
         for name in [d for d in group if member in spec.dimensions[d].members][1:]:
@@ -268,21 +248,13 @@ def _own_aliases(group: list[str], shared: list[str], spec: Spec) -> str:
 
 
 def aliased(name: str, spec: Spec) -> str:
-    """The dimension *name* is an alias of, or *name* itself: what an alias a refusal suggests names.
-
-    An alias of an alias is refused. *name* may be undeclared, which another
-    refusal reports.
-    """
+    """The dimension *name* is an alias of, or *name* itself, since an alias of an alias is refused."""
     entry = spec.dimensions.get(name)
     return (entry.alias if entry is not None else None) or name
 
 
 def spreads(group: list[str], spec: Spec, operands: Iterable[Expression] = ()) -> str:
-    """An ``at`` per dimension in *group* that spreads an operand onto its members: the join over the members.
-
-    Each ``at`` names the operand in *operands* over the dimension, or
-    ``<operand>`` where the refusal has no operand to name.
-    """
+    """An ``at`` per dimension in *group* that spreads an operand onto its members, naming the operand in *operands* where one is over it."""
     calls = []
     for name in group:
         read = operand_over(operands, (name,), '') if operands else '<operand>'
@@ -330,9 +302,7 @@ def _check_joined(call: str, use: JoinColumns | Partition, inner: frozenset[str]
     """The columns a call joins on are matched at their dimensions, so the operand carries every one, each once.
 
     Two joined columns over one dimension would match the operand's one
-    coordinate twice: the ``over=`` column and an unnamed key column, or two
-    unnamed key columns. A partition joins on the key columns it does not
-    step along.
+    coordinate twice. A partition joins on the key columns it does not step along.
     """
     dims = use.joined_dims
     if missing := sorted(set(dims) - inner):
@@ -380,12 +350,7 @@ def _check_named_amount(
 def _bound_outside(
     context: str, written: str, bound: Expression, outside: frozenset[str], frame: frozenset[str], spec: Spec
 ) -> str:
-    """The refusal of a bound over dims the variable lacks, with the rewrite for where each dim comes from.
-
-    A looked-up bound gains a dim from the parameter it reads, from the key
-    of the dimension table it reads through, or from both. Each source has its own
-    rewrite, and the bound loads only once every rewrite it needs is made.
-    """
+    """The refusal of a bound over dims the variable lacks, with the rewrite for where each dim comes from."""
     if isinstance(bound, ParameterReference):
         rewrite = _member_rewrite(outside, frame, spec, (bound,)) or f"Declare '{bound.name}' over the variable's dims"
         return (
@@ -419,12 +384,7 @@ def _at_member(
     operands: Iterable[Expression] = (),
     read: str | None = None,
 ) -> str | None:
-    """The rewrite for dims in *stray* that are members of a dimension in *frame*, or ``None`` where one is not.
-
-    An operand over a member does not align with the dimension that lists the
-    member, so the file reads it at each tuple with ``at``. The rewrite names
-    *read*, or else the operand in *operands* that is over the members.
-    """
+    """The rewrite for dims in *stray* that are members of a dimension in *frame*, or ``None`` where one is not."""
     wanted = sorted(stray)
     for name in sorted(frame):
         if not set(wanted) <= set(spec.dimensions[name].members):
@@ -445,13 +405,7 @@ def _spread_over(
     operands: Iterable[Expression] = (),
     read: str | None = None,
 ) -> str | None:
-    """The rewrite where *stray* is one dimension whose members are all in *frame*, or ``None`` where it is not.
-
-    An operand over a dimension with members does not align with entries
-    over the members, so the file spreads it onto them with ``at``. A spread
-    brings the members of one dimension and nothing else, so it is no rewrite
-    where another dimension is outside *frame* too.
-    """
+    """The rewrite where *stray* is one dimension whose members are all in *frame*, or ``None`` where it is not."""
     match list(stray):
         case [name] if (members := spec.dimensions[name].members) and set(members) <= frame:
             read = read or operand_over(operands, (name,), '')
@@ -478,11 +432,9 @@ def _member_rewrite(
 def operand_over(operands: Iterable[Expression], over: Iterable[str], without: str) -> str:
     """The text of the outermost name in *operands* over every dim in *over* and not over *without*.
 
-    A named expression is a name the file wrote, so the walk takes it before
-    the body it stands for. Where no name is over them, the text is the
-    outermost operand that is, as [`spelled`][mathspec._messages.spelled]
-    writes it, so that a rewrite never prints a placeholder for an operand
-    the file wrote.
+    A named expression is taken before its body; where no name is over them,
+    the outermost operand that is, as [`spelled`][mathspec._messages.spelled]
+    writes it.
     """
     wanted, named = set(over), ParameterReference | VariableReference | ExpressionReference
     over_them = [n for n in walk(*operands) if wanted <= set(n.dims) and without not in n.dims]
@@ -495,18 +447,12 @@ def check_meeting(
 ) -> None:
     """An operand over a member never meets one over the dimension that lists it, nor two over dimensions that share one.
 
-    A dimension with members is one plain dimension, so an operand over a
-    member does not align with one over the dimension: the two would meet as
-    their cross product, which pairs each tuple with members it does not
-    contain. Two operands over dimensions that share a member meet as their
-    cross product too, which pairs tuples that disagree on the member.
-    *text* is the expression where the two meet, as the file writes it, and
-    *frame* is the dims of the entry, or ``None`` where it has none.
+    Either would meet as a cross product that pairs tuples with members they do
+    not contain. *text* is the expression where the two meet, and *frame* the
+    dims of the entry, or ``None``.
 
     Raises:
-        DimensionError: One operand carries a dimension with members, and the
-            other carries a member of it but not the dimension, or the two
-            carry dimensions that share a member.
+        DimensionError: The two operands meet that way.
     """
     for one, other in ((left, right), (right, left)):
         for name in sorted(set(one.dims) - set(other.dims)):
@@ -526,11 +472,10 @@ def check_meeting(
 def _meeting_refusal(
     context: str, name: str, stray: list[str], over_name: str, over_members: str, spec: Spec, frame: frozenset[str]
 ) -> str:
-    """The refusal of *over_name*, an operand over the dimension *name*, meeting *over_members*, one over its members *stray*.
+    """The refusal of *over_name*, over the dimension *name*, meeting *over_members*, over its members *stray*.
 
-    Which operand moves depends on the dims of the entry, so the refusal gives
-    the rewrite for an entry over *frame*, and both where *frame* is over
-    neither side, as in the objective.
+    Which operand moves depends on the dims of the entry, so the rewrite is for
+    *frame*, or both where *frame* is over neither side.
     """
     members = spec.dimensions[name].members
     at_tuple = f'at({over_members}, by={name}[{", ".join(stray)}])'
@@ -550,10 +495,7 @@ def _meeting_refusal(
 
 
 def check_spec(spec: Spec, program: Program, bounds: Mapping[str, tuple[Expression | None, Expression | None]]) -> None:
-    """Check every entry's dim rules, on the trees *program* holds for *spec*.
-
-    *bounds* holds each variable's bounds as its ``bounds:`` declares them,
-    which for a binary are not the 0 and 1 *program* holds.
+    """Check every entry's dim rules on the trees *program* holds; *bounds* are the bounds as declared, not a binary's 0 and 1.
 
     Raises:
         DimensionError: On the first entry that breaks one.
@@ -626,11 +568,7 @@ def check_spec(spec: Spec, program: Program, bounds: Mapping[str, tuple[Expressi
 
 
 def _check_value_dims(node: Expression, frame: frozenset[str], context: str, spec: Spec, noun: str) -> frozenset[str]:
-    """A named expression's body, or a region's value, carries only dims its ``dims:`` gives; those it carries come back.
-
-    A wider one would give the quantity dims its entry does not, which is
-    the second answer a ``dims:`` exists to avoid.
-    """
+    """A named expression's body, or a region's value, carries only dims its ``dims:`` gives; those it carries come back."""
     got = frozenset(node.dims)
     if stray := sorted(got - frame):
         rewrite = _member_rewrite(stray, frame, spec, (node,)) or f'Add them to dims:, or take them out of the {noun}'
@@ -641,13 +579,7 @@ def _check_value_dims(node: Expression, frame: frozenset[str], context: str, spe
 
 
 def _check_dims_are_indexed(name: str, declared: frozenset[str], indexed: frozenset[str], subject: str) -> None:
-    """A declared ``dims:`` gives only dims the expression is indexed over, so the entry stands for its expression.
-
-    A dim the expression is not indexed over would make the entry constant
-    along it, and then the entry would not be its expression:
-    ``sum(entry, over=d)`` would load where the expression summed over ``d``
-    is refused.
-    """
+    """A declared ``dims:`` gives only dims the expression is indexed over, so the entry stands for its expression."""
     if extra := sorted(declared - indexed):
         raise DimensionError(
             f"Named expression '{name}': dims: gives {extra}, but {subject} indexed over {extra}. A named "
@@ -657,11 +589,7 @@ def _check_dims_are_indexed(name: str, declared: frozenset[str], indexed: frozen
 
 
 def _check_condition_dims(mask: Mask | None, frame: frozenset[str], context: str, spec: Spec) -> None:
-    """A condition may only test dims the frame carries; reducing an outside dim to fit would fail open.
-
-    The refusal names the leaf that left the frame, reading its dims as
-    [`dims`][mathspec.program.Mask.dims] does.
-    """
+    """A condition may only test dims the frame carries, since reducing an outside dim to fit would fail open."""
     if mask is None or frame.issuperset(mask.dims):
         return
 

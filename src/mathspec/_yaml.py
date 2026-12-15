@@ -81,9 +81,7 @@ _MERGE = 'tag:yaml.org,2002:merge'
 def _check_duplicate_keys(node: yaml.Node, origin: str) -> None:
     """Reject a mapping that declares the same key twice, or a key that is not a scalar.
 
-    Checked on the node tree before construction, so a ``<<:`` merge key that
-    a mapping overrides is not a duplicate — the override is the point — and
-    two merge keys are two merges, which PyYAML accumulates.
+    Checked on the node tree, so a ``<<:`` merge key a mapping overrides is not a duplicate.
     """
     if isinstance(node, yaml.MappingNode):
         seen: dict[str, int] = {}
@@ -115,16 +113,10 @@ def read_yaml(path: Path | str) -> dict[str, object]:
 
 
 def read_spec(spec: str | Path) -> dict[str, object]:
-    """A spec from a file or from its text — a newline decides which a ``str`` is.
-
-    A [`Path`][] names a file, and so does a ``str`` with no
-    newline in it, since no path holds one; a ``str`` with a newline is the
-    YAML itself, which every file and every ``to_yaml()`` ends with. Nothing
-    else is read off the content and nothing is read off the disk to decide.
+    """A spec from a file or from its text: a ``str`` with a newline is the YAML, any other names a file.
 
     Raises:
-        FileNotFoundError: A ``str`` with no newline that names no file — a
-            one-line text is told to end with one.
+        FileNotFoundError: A ``str`` with no newline that names no file.
     """
     if isinstance(spec, str) and '\n' not in spec and not Path(spec).is_file():
         msg = f'no file named {spec!r}. End YAML text with a newline, or pass a Path for a file.'
@@ -135,12 +127,7 @@ def read_spec(spec: str | Path) -> dict[str, object]:
 
 
 def parse_yaml(text: str, origin: str = '<string>') -> dict[str, object]:
-    """Parse YAML *text* as a mapping of sections.
-
-    Args:
-        text: The YAML source.
-        origin: What a load error calls this source — a file's path, or the default for text that never was one.
-    """
+    """Parse YAML *text* as a mapping of sections; *origin* is what a load error calls the source."""
     loader = _StrictLoader(text)
     try:
         node = loader.get_single_node()
@@ -173,10 +160,8 @@ class _Dumper(yaml.SafeDumper):
     ) -> None:
         """Write a list or a mapping in block style when its one line would pass the limit.
 
-        Only the emitter knows the column the collection starts at, after its
-        key or its ``-``. The representer leaves the collection's width in its
-        flow style, and the one-line form adds a space and that width to the
-        column.
+        Only the emitter knows the column the collection starts at; the
+        representer leaves the collection's width in its flow style.
         """
         event = self.event
         if isinstance(event, yaml.CollectionStartEvent) and event.flow_style:
@@ -185,11 +170,7 @@ class _Dumper(yaml.SafeDumper):
 
     @override
     def write_folded(self, text: str) -> None:
-        """Write *text* as a folded scalar with one sentence on each line.
-
-        YAML folds a line break between two lines of text into one space, so
-        the file reads back as the single-line string it came from.
-        """
+        """Write *text* as a folded scalar with one sentence on each line, which reads back as the one-line string."""
         self.write_indicator('>' + self.determine_block_hints(text), True)
         for sentence in _SENTENCE_BREAK.split(text):
             self.write_line_break()
@@ -204,11 +185,8 @@ _WORD = re.compile(r'[\w.+-]+')
 def _one_line(value: object) -> bool:
     """Whether *value* is a list or a mapping that may be written on one line.
 
-    A list may, when it holds only one-line scalars and such lists. A mapping
-    may, when it holds only numbers, booleans, names and such lists, as
-    ``bounds`` does. An entry with a description or an expression in it
-    keeps one key on each line, so its text is never quoted to fit a flow
-    mapping. Whether the line fits is for the emitter to decide.
+    A list of one-line scalars may, and a mapping of numbers, booleans, names
+    and such lists, as ``bounds`` does; an entry with prose keeps one key a line.
     """
     if isinstance(value, list):
         return all(_one_line(item) if isinstance(item, list) else _one_line_scalar(item) for item in value)
@@ -244,9 +222,8 @@ def _string(dumper: yaml.SafeDumper, text: str) -> yaml.ScalarNode:
 def _flow_style(value: list[object] | dict[object, object]) -> int | bool:
     """The width of *value* on one line, where it may go on one line, and ``False`` where not.
 
-    PyYAML reads a flow style only as true or false, and a width is never 0,
-    so the width rides to [`_Dumper.expect_node`][mathspec._yaml._Dumper.expect_node]
-    on the event.
+    The width rides to [`_Dumper.expect_node`][mathspec._yaml._Dumper.expect_node]
+    as the flow style, which PyYAML reads only as true or false.
     """
     return _width(value) if _one_line(value) else False
 
@@ -269,12 +246,9 @@ _Dumper.add_representer(dict, _mapping)
 def dump_yaml(data: dict[str, object]) -> str:
     """*data* as YAML text, in the one layout every spec this package writes shares.
 
-    A list, and a mapping of numbers and names, is written on one line when
-    the whole line holds 100 characters or fewer, as ``dims: [day, hour]`` and
-    ``bounds: {lower: 0}``. Text of two or more sentences is a folded scalar
-    with one sentence on each line, and a multi-line string is a literal block
-    scalar. No sentence is wrapped, so an edit to one sentence changes one line
-    of a diff.
+    A list, and a mapping of numbers and names, is one line where it fits in
+    100 characters. Prose of several sentences is a folded scalar with one
+    sentence a line, so an edit to one sentence changes one line of a diff.
     """
     return yaml.dump(data, Dumper=_Dumper, sort_keys=False, allow_unicode=True, width=float('inf'))
 
@@ -292,13 +266,10 @@ _CONDITION_KEYS = ('where', 'when', 'condition', 'holds')
 
 
 def _signed(sign: Sign, node: ParsedNode) -> tuple[Sign, ParsedNode]:
-    """One term with a leading sign folded into the sign it is written under.
+    """One term with a leading sign folded into the sign it is written under, so it sorts under one spelling.
 
-    ``+ -x`` is ``- x`` and ``- -x`` is ``+ x``, so a term sorts and prints
-    under one spelling however the file wrote it. Folding is also what makes
-    the walk the inverse of [`_sum`][mathspec._yaml._sum], which writes a leading minus term as
-    the negation it is — without it a second pass would read that minus as part
-    of the term and sort by it.
+    The inverse of [`_sum`][mathspec._yaml._sum], which writes a leading minus
+    term as the negation it is.
     """
     while isinstance(node, UnaryOperatorNode):
         if node.op == '-':
@@ -310,15 +281,9 @@ def _signed(sign: Sign, node: ParsedNode) -> tuple[Sign, ParsedNode]:
 def _signed_terms(node: ParsedNode, sign: Sign = '+') -> Iterator[tuple[Sign, ParsedNode]]:
     """The sum *node* stands for under *sign*, as each term with the sign it carries.
 
-    A sum under a plus is spliced into the sum around it, on either side. A
-    group left whole here would be printed into flat text and read back as one
-    term per line, which is a different tree from the one printed — the two
-    bugs in #530 were both that.
-
-    A sum under a minus keeps its brackets and stays one term, so
-    ``a - (b - c)`` is not redistributed into ``a - b + c``. Splicing it would
-    flip every sign inside, which rewrites what the file wrote rather than
-    ordering it.
+    A sum under a plus is spliced in, since a group left whole would print flat
+    and read back as several terms (#530). A sum under a minus keeps its
+    brackets, so ``a - (b - c)`` is not redistributed.
     """
     sign, node = _signed(sign, node)
     if sign == '+' and isinstance(node, BinaryOperatorNode) and node.op in ('+', '-'):
@@ -329,12 +294,7 @@ def _signed_terms(node: ParsedNode, sign: Sign = '+') -> Iterator[tuple[Sign, Pa
 
 
 def _factors(node: ParsedNode) -> Iterator[ParsedNode]:
-    """The product *node* is, as its factors, on either side.
-
-    A division stays one factor, its own node. A product is spliced for the
-    reason a sum is: ``(a * b) * c`` and ``a * (b * c)`` print the same flat
-    text, so a group left whole here would not survive being read back.
-    """
+    """The product *node* is, as its factors, spliced for the reason a sum is; a division stays one factor."""
     if isinstance(node, BinaryOperatorNode) and node.op == '*':
         yield from _factors(node.left)
         yield from _factors(node.right)
@@ -343,11 +303,7 @@ def _factors(node: ParsedNode) -> Iterator[ParsedNode]:
 
 
 def _order(term: tuple[Sign, ParsedNode]) -> tuple[str, Sign]:
-    """The key a term of a sum sorts under: the text it prints as, then the sign it is written under.
-
-    The sign is the tie-breaker rather than part of the text, so ``a - b`` and
-    ``b - a`` order their terms alike and differ only in which one is negative.
-    """
+    """The key a term of a sum sorts under: its text, then its sign, so ``a - b`` and ``b - a`` order alike."""
     sign, node = term
     return str(node), sign
 
@@ -369,19 +325,10 @@ def _default(call: str, key: str, value: ParsedNode) -> bool:
 def normalised(node: ParsedNode) -> ParsedNode:
     """*node* with every order the math and the logic do not fix put into one order.
 
-    Sorting is by the text an operand prints as, which is a total order over
-    trees: a printed tree parses back to the tree it came from, so two
-    operands that print alike are one tree. Addition, multiplication, ``AND``
-    and ``OR`` commute and are sorted. A list of names and the columns of a
-    dimension table name a set, and are sorted too. Subtraction, division,
-    exponentiation, the sides of a comparison and a call's positional
-    arguments are not, and keep the order the file wrote.
-
-    Each term and factor is flattened *after* it is normalised as well as
-    before, because normalising reveals sums and products the written tree
-    hid — a unary plus over a product is one factor until the plus is folded
-    away. A group left whole here would print into flat text and read back as
-    several terms, which is a different tree from the one printed.
+    Operands of ``+``, ``*``, ``AND`` and ``OR``, a list of names and a table's
+    columns are sorted by the text they print as, a total order over trees;
+    everything else keeps the file's order. Each term is flattened after it is
+    normalised as well as before, since normalising reveals sums a tree hid.
     """
     if isinstance(node, FunctionCallNode):
         return FunctionCallNode(
@@ -439,17 +386,11 @@ def _chain(node: AndNode | OrNode) -> Iterator[ParsedNode]:
 
 
 def laid_out(node: ParsedNode) -> str:
-    """*node* as text, one term of its leading sum per line.
+    """*node* as text, one term of its leading sum per line, so a changed term is one line of a diff.
 
-    A term that changes is then one line of a diff rather than a rewritten
-    expression. Every line after the first opens with its own sign, and a
-    comparison's operator opens the last, which is text the grammar reads back
-    as the same tree. An expression of one term stays on one line.
-
-    Each term is bracketed the way any operand is, and the first through
-    [`_sum`][mathspec._yaml._sum], because a line is read back as part of the whole: ``- b - c``
-    under a leading ``a`` is ``a - b - c``, where the term written was
-    ``(b - c)``. An expression of one term is one line, operator and all.
+    Every line after the first opens with its sign, and a comparison's operator
+    opens the last. Each term is bracketed as an operand, since a line is read
+    back as part of the whole.
     """
     head = node.left if isinstance(node, ComparisonNode) else node
     terms = list(_signed_terms(head))
@@ -468,12 +409,7 @@ def canonical_text(text: str) -> str:
 
 
 def canonical_condition(text: str) -> str:
-    """One condition string in the normal form, parsed and printed rather than edited.
-
-    The keywords print in upper case, and a bracket only where the grammar
-    needs one, and around a comparison under ``NOT``, which a reader would
-    otherwise take for a negated name.
-    """
+    """One condition string in the normal form, parsed and printed: keywords upper case, brackets only where needed."""
     return str(normalised(parse(text)))
 
 
@@ -487,12 +423,7 @@ def _canonical_entry(entry: object) -> object:
 
 
 def _canonical_links(links: dict[str, object]) -> dict[str, object]:
-    """A piecewise entry's links by name, in the order the file wrote them.
-
-    A link in the list form carries its expression in the first position. A
-    walk is written as a mapping, whose ``expression`` is already in the normal
-    form.
-    """
+    """A piecewise entry's links by name, in the order the file wrote them; a list link's expression is its first item."""
     return {
         name: [canonical_text(cast('str', link[0])), *link[1:]] if isinstance(link, list) else link
         for name, link in links.items()
@@ -500,12 +431,7 @@ def _canonical_links(links: dict[str, object]) -> dict[str, object]:
 
 
 def _canonical_entries(section: dict[str, object], *, bare: Callable[[str], str] | None = None) -> dict[str, object]:
-    """One section's entries, each with its expressions and conditions in the normal form.
-
-    A named expression, a named condition and an assumption written on one
-    line serialise back as a bare string, which is the expression or the
-    condition itself, so *bare* normalises it too.
-    """
+    """One section's entries, each with its expressions and conditions in the normal form, a one-line entry through *bare*."""
     return {
         name: bare(entry) if bare is not None and isinstance(entry, str) else _canonical_entry(entry)
         for name, entry in section.items()
@@ -531,20 +457,10 @@ _BARE: dict[str, Callable[[str], str]] = {
 def canonical_dict(spec: Spec) -> dict[str, object]:
     """The spec as plain data, in the form two files that state the same spec share.
 
-    Every expression and every condition is printed from its parsed tree, so
-    what is left of a difference is a difference in the spec. The entries of
-    each section, the ones under each kind of ``given:`` too, a ``dims:``
-    list and each side of a dimension table, and the regions under ``cases:`` arrive
-    sorted by name, as the spec holds them. The order of a piecewise entry's
-    links is left as written.
-
-    Args:
-        spec: The loaded spec.
-
-    Returns:
-        Plain data, ready for [`canonical_yaml`][mathspec._yaml.canonical_yaml].
-        Loading it gives the same spec back, and not a `Spec` equal to *spec*:
-        an expression reprinted in the normal form is a different string.
+    Every expression and condition is printed from its parsed tree and entries
+    arrive sorted by name, so what is left of a difference is a difference in
+    the spec; a piecewise entry's links keep their order. Loading the result
+    gives the same spec back, though not an equal `Spec`.
     """
     data = spec.model_dump(exclude_defaults=True)
     built: dict[str, object] = {}

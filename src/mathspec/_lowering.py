@@ -300,11 +300,10 @@ def lower(spec: Spec) -> Program:
 
 
 def _terms(entries: Iterable[str], spec: Spec, ns: Namespace, errors: list[str]) -> list[ExpressionReference]:
-    """Every entry with ``adds_to:`` that loads as a term, with a refusal in *errors* for each other.
+    """Every entry with ``adds_to:`` that loads as a term, with a refusal for each other.
 
-    A term that reads its own sum, directly or through the sums the file's
-    other terms add to, defines that sum by itself whatever the other files
-    add, so the one file decides it.
+    A term that reads its own sum, directly or through other terms, would
+    define that sum by itself.
     """
     resolved = {
         name: (target, entry)
@@ -332,10 +331,8 @@ def _terms(entries: Iterable[str], spec: Spec, ns: Namespace, errors: list[str])
 def _term(name: str, target: str, spec: Spec, ns: Namespace, errors: list[str]) -> ExpressionReference | None:
     """Named expression *name* as the term it writes into a given expression of its file, or ``None``.
 
-    The given entry is what makes a misspelt target a refusal in the file that
-    wrote it: a term lands only on a name its own file reads. The term is
-    resolved as a use of its name, so it is held to the degree the math that
-    reads the sum admits.
+    A term lands only on a name its own file reads, so a misspelt target is
+    refused where it was written.
     """
     context = f"Named expression '{name}'"
     if target in spec.expressions:
@@ -386,10 +383,8 @@ def _zero_divisor_refusals(
 ) -> list[str]:
     """[`zero_divisor_refusals`][mathspec._expression_resolver.zero_divisor_refusals] over every expression the file declares.
 
-    Read once every variable mask is resolved, because a masked factor spares
-    a divisor wherever its mask leaves a missing row out. Only a variable that
-    is absent outside its mask spares one: a ``missing:`` number stands for it
-    there, and the quotient is read.
+    Only a variable absent outside its mask spares a divisor, so this runs
+    once every variable mask is resolved.
     """
     guards = {name: spared_by(v.where) for name, v in variables.items() if v.missing == 'absent'}
     found: list[str] = []
@@ -418,10 +413,8 @@ def _bound(value: float | str | None, ns: Namespace, context: str, errors: list[
 def _parameter_masks(spec: Spec, ns: Namespace, errors: list[str]) -> dict[str, Mask | None]:
     """Each parameter's ``where:`` typed, a refusal appended for each mask that reads what it may not.
 
-    A tool evaluates a parameter's mask from the data alone, before any
-    variable has a value and before any mask has been applied. So a mask reads
-    dimensions, dimension tables and unmasked parameters, and no masks can wait on
-    one another.
+    A tool evaluates a parameter's mask from the data alone, so it reads no
+    variable and no masked parameter.
     """
     masked = {name for name, pdef in spec.parameters.items() if pdef.where is not None}
     masks: dict[str, Mask | None] = {}
@@ -450,10 +443,8 @@ def _parameter_masks(spec: Spec, ns: Namespace, errors: list[str]) -> dict[str, 
 def _assumption(name: str, entry: AssumptionSpec, ns: Namespace, errors: list[str]) -> Assumption | None:
     """One ``assumptions:`` entry typed, or ``None`` once anything in it failed.
 
-    A condition the connectives decide is refused: one that folds to true
-    assumes nothing, and one that folds to false refuses every dataset. A
-    variable is refused too, since an assumption is about the data and a
-    variable is what the solver decides from it.
+    A condition the connectives decide is refused, and so is a variable: an
+    assumption is about the data.
     """
     context = f"Assumption '{name}'"
     found = len(errors)
@@ -483,9 +474,8 @@ def _assumed(
 ) -> tuple[Condition | None, Condition | None]:
     """The ``holds:`` and ``where:`` of *entry*, read in the frame of the dims they read, since it declares none.
 
-    The frame decides the view a dimension with members is read in, so the
-    conditions are read once without one to find it, and again only where
-    they read such a dimension.
+    Read again in that frame only where they read a dimension with members,
+    whose view the frame decides.
     """
     tried: list[str] = []
     holds = resolve_condition_text(entry.holds, ns, context, tried)
@@ -542,12 +532,9 @@ def _missing(missing: ParameterReading | MissingBySpec) -> ParameterMissing:
 def _unreached_branch_refusals(context: str, mask: Mask | None, sides: Iterable[Expression]) -> list[str]:
     """One refusal for each spread whose tuples a branch of the ``where:`` OR does not test, beside another's.
 
-    An ``at`` spread with no ``missing=`` is absent where its dimension lists
-    no tuple, and arithmetic carries that absence to the row, so a branch that
-    tests another dimension's tuples admits rows that are absent whatever the
-    data. Only an OR at the root, and a dimension-table test standing as a
-    conjunct of a branch, are read; a branch that tests no table is a plain
-    narrowing, and is left alone.
+    An ``at`` spread with no ``missing=`` is absent where its dimension lists no
+    tuple, so a branch testing another dimension's tuples admits rows absent
+    whatever the data. Only an OR at the root is read.
     """
     if mask is None or not isinstance(mask.root, Or):
         return []
@@ -566,12 +553,7 @@ def _unreached_branch_refusals(context: str, mask: Mask | None, sides: Iterable[
 
 
 def _carried(e: Expression) -> list[Join]:
-    """The unfilled spreads whose absence reaches the row of *e*.
-
-    Only arithmetic carries it there. A sum, a window, a shift and a lookup
-    read their operand elsewhere, and cases choose an operand per region, so a
-    spread under one says nothing about the tuples at the row.
-    """
+    """The unfilled spreads whose absence reaches the row of *e*: only arithmetic carries it there."""
     if isinstance(e, Join):
         return [e] if e.columns.spreads and e.fill is None else []
     if isinstance(e, Add | Multiply | Divide | Power | Negate | ExpressionReference):

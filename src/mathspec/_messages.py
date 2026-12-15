@@ -56,10 +56,8 @@ def unordered(
 ) -> str:
     """The refusal for *construct* reading the order of *dimension*, which is not declared ordered.
 
-    *alias* is the dimension that *dimension* is an alias of, if any: an alias
-    takes its order from that dimension and may not declare one, so the
-    rewrite names that dimension. A dimension with *members* cannot be
-    declared ordered, so its rewrite is the entry over the members.
+    The rewrite names the dimension *alias* is an alias of, since an alias takes
+    its order from it, and the entry over *members* where the dimension has them.
     """
     if over := sorted(members):
         return (
@@ -77,11 +75,7 @@ def unordered(
 
 
 def schema_error(exc: ValidationError) -> LanguageError:
-    """A pydantic ``ValidationError`` as one of ours.
-
-    Returns the original [`LanguageError`][] subclass where exactly one
-    error carries one, and a [`SchemaError`][] otherwise.
-    """
+    """A pydantic ``ValidationError`` as one of ours: the [`LanguageError`][] a lone error carries, else a [`SchemaError`][]."""
     errors = exc.errors()
     lines = []
     for error in errors:
@@ -103,12 +97,7 @@ def prefixed(context: str, e: ValueError) -> str:
 
 
 def case_context(name: str, label: str | None) -> str:
-    """The context an error inside one arm of a cased expression is reported under.
-
-    Args:
-        name: The named expression the arm belongs to.
-        label: The case's name, or ``None`` for the entry's ``otherwise:``.
-    """
+    """The context an error in the arm *label* of the cased expression *name* is reported under; ``None`` is ``otherwise:``."""
     where = 'otherwise' if label is None else f"case '{label}'"
     return f"Named expression '{name}', {where}"
 
@@ -121,10 +110,8 @@ def case_context(name: str, label: str | None) -> str:
 def spelled(node: Expression) -> str:
     """The text that resolves to *node*, so that a refusal prints the operand its rewrite wraps.
 
-    The text is one spelling of the tree, and not always the one the file
-    wrote: ``a - b`` comes back as written, a sum through a dimension table names every
-    dim it sums in one ``over=``, and every operand that is not a name or a
-    call is in brackets.
+    One spelling of the tree, not always the file's: every operand that is not a
+    name or a call is in brackets.
     """
     match node:
         case Constant():

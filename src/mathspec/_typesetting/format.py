@@ -105,12 +105,7 @@ OPERATOR_NAMES = frozenset(get_args(OperatorName))
 
 @dataclass(frozen=True)
 class Line:
-    """One typeset line of the spec, split where a format may align it.
-
-    ``left`` and ``right`` are the two sides of a comparison — ``right`` carries
-    the comparison sign, so a format aligns on the boundary between them
-    without having to parse anything back out.
-    """
+    """One typeset line of the spec, split where a format may align it: ``right`` carries the comparison sign."""
 
     label: str
     left: str
@@ -130,12 +125,7 @@ _CODE_SPAN = re.compile(r'`([^`]+)`')
 
 
 def escaped(prose: str, text: Callable[[str], str], mono: Callable[[str], str]) -> str:
-    """*prose* with every backtick span set by *mono* and everything between by *text*.
-
-    The split behind every format's [`Format.escape`][], so that a
-    ``description:`` means the same in all three. An unpaired backtick is a
-    character, and *text* is asked to escape it.
-    """
+    """*prose* with every backtick span set by *mono* and everything between by *text*; an unpaired backtick is text."""
     pieces = _CODE_SPAN.split(prose)
     return ''.join(mono(piece) if i % 2 else text(piece) for i, piece in enumerate(pieces))
 
@@ -178,12 +168,7 @@ class Format(Protocol):
         ...
 
     def escape(self, prose: str) -> str:
-        """Author prose — a ``description:`` — made safe for this format's text mode.
-
-        A backtick span is the one notation a description carries, and sets as
-        [`mono`][]; every other character is text. [`escaped`][] is the
-        split every format shares.
-        """
+        """Author prose, a ``description:``, made safe for this format's text mode; a backtick span sets as [`mono`][]."""
         ...
 
     def math(self, expression: str) -> str:

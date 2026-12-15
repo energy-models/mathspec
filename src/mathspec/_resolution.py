@@ -64,13 +64,11 @@ def labels_of(spec: Spec, name: str) -> DimensionSpec:
 def dimension_tables_of(spec: Spec) -> dict[str, DimensionTable]:
     """The dimension table of each dimension that has an alias, members or mappings, under the name of the dimension.
 
-    The key of a dimension table is the dimension itself. Its non-key columns are the
-    dimension it aliases or its members, each named after its dimension, and
-    its mappings, each named as the file names it. A mapping under
-    ``missing: absent`` is [`partial`][mathspec.program.DimensionTable.partial]. A
-    dimension with members also has the [`flat`][mathspec.program.DimensionTable.flat]
-    view of the same dimension table, whose key is the members. A subject that is no
-    declared dimension is left out, and the load refuses it.
+    Keyed by the dimension; its other columns are the dimension it aliases or
+    its members, and its mappings, a ``missing: absent`` one
+    [`partial`][mathspec.program.DimensionTable.partial]. A dimension with
+    members also has the [`flat`][mathspec.program.DimensionTable.flat] view,
+    keyed by the members.
     """
     tables: dict[str, DimensionTable] = {}
     for name, d in spec.dimensions.items():
@@ -155,22 +153,14 @@ class Namespace:
         return text
 
     def error(self, errors: list[str]) -> SchemaError | DimensionError:
-        """The one error that lists every refusal in *errors*.
-
-        It is a ``DimensionError`` where every fault is a dim rule's, so the
-        class says what is wrong wherever resolution met it, and a
-        ``SchemaError`` where anything else is.
-        """
+        """The one error that lists every refusal in *errors*: a ``DimensionError`` where every fault is a dim rule's."""
         faults = [e for e in errors if e not in self.follow_ons]
         if faults and all(e in self.dimension_refusals for e in faults):
             return DimensionError('\n'.join(errors))
         return SchemaError('\n'.join(errors))
 
     def named(self, name: str, context: str) -> ExpressionReference:
-        """The ``expressions:`` entry *name* as the node that stands where its name is written.
-
-        Resolved under the entry's own context the first time it is asked
-        for, and read from then on, so a fault in it is reported once.
+        """The ``expressions:`` entry *name* as the node that stands where its name is written, resolved once.
 
         Raises:
             SchemaError: The entry reads itself, or does not load.
@@ -194,10 +184,8 @@ class Namespace:
     def condition(self, name: str, context: str, frame: frozenset[str] | None = None) -> ConditionReference:
         """The ``conditions:`` entry *name* as the node that stands where its name is written in an entry over *frame*.
 
-        Resolved under the entry's own context the first time it is asked
-        for, and read from then on, so a fault in it is reported once. A
-        named condition has no frame of its own, so it reads each dimension table in
-        the view the entry that names it does.
+        Resolved once per view, since a named condition reads each dimension table
+        in the view the entry that names it does.
 
         Raises:
             SchemaError: The entry reads itself, or does not load.
@@ -220,8 +208,8 @@ class Namespace:
     ) -> tuple[ConditionReference | None, tuple[str, ...]]:
         """The ``conditions:`` entry *name* resolved for an entry over *frame*, or ``None``, with every refusal it earned.
 
-        Only the dimensions with members in *frame* change what the entry
-        reads, so it is resolved once for each set of them.
+        Resolved once for each set of dimensions with members in *frame*, the only
+        dims that change what it reads.
         """
         over = frozenset(d for d in frame or () if d in self.tables and self.tables[d].flat is not None)
         if (name, over) not in self._conditions:
@@ -235,11 +223,9 @@ class Namespace:
     def named_entry(self, name: str) -> tuple[ExpressionReference | None, tuple[str, ...]]:
         """The ``expressions:`` entry *name* resolved, or ``None``, with every refusal it earned.
 
-        The entries it reads are resolved before it, walked from a stack that
-        holds the path of reads from *name* rather than by recursing into
-        each, so a chain of entries however long costs no stack. An entry
-        that reads one on the path is a cycle, which [`named`][] refuses
-        with that path when the resolution reaches the read.
+        The entries it reads are resolved first, from an explicit stack of the path
+        of reads, so a chain however long costs no recursion; a read of an entry on
+        the path is a cycle, which [`named`][] refuses.
         """
         base = len(self._loading)
         self._loading.append(name)
@@ -259,13 +245,7 @@ class Namespace:
         return self._named[name]
 
     def _references(self, name: str) -> tuple[str, ...]:
-        """The ``expressions:`` entries the texts of entry *name* write, in first-mention order.
-
-        A text that does not parse reads nothing here: the resolution that
-        follows reports it. Nor does an entry only a macro's template
-        writes, which [`named`][] resolves when the resolution reaches the
-        read.
-        """
+        """The ``expressions:`` entries the texts of entry *name* write, in first-mention order; a text that does not parse reads none."""
         entry = self.spec.expressions[name]
         cases = (entry.cases or {}).values()
         texts = (entry.expression, *(text for case in cases for text in (case.expression, case.when)), entry.otherwise)
@@ -304,14 +284,8 @@ class Namespace:
     def unknown(self, name: str, context: str, *, allow_dims: bool, formals: Iterable[str] = ()) -> str:
         """The refusal for a *name* declared nowhere, listing what it could have been.
 
-        Args:
-            name: The name the file wrote.
-            context: The entry it was found in.
-            allow_dims: Whether a dimension would have been accepted there. It marks a
-                condition, which reads a dimension as readily as a parameter, so
-                the listing carries the dimensions too; an expression, where a
-                dimension is not a value, lists the variables instead.
-            formals: A macro's formals, listed first when there are any.
+        *allow_dims* marks a condition, whose listing carries the dimensions; an
+        expression's lists the variables. A macro's *formals* are listed first.
         """
         shown: list[tuple[str, Iterable[str]]] = [('Formals', formals)] if formals else []
         shown += (
@@ -351,11 +325,7 @@ def mask_of(node: Condition | None) -> Mask | None:
 
 
 def remainder(masks: Iterable[Mask]) -> Mask:
-    """The region left over: where not one of *masks* holds.
-
-    The ``otherwise`` arm's own mask, built rather than written. ``cases:``
-    carries at least one case, so there is no vacuous truth to spell.
-    """
+    """The region left over, where not one of *masks* holds: the ``otherwise`` arm's mask."""
     first, *rest = masks
     left = ~first
     for mask in rest:
@@ -379,13 +349,9 @@ def resolve_expression(
     """Build the program tree *node* stands for, checking every name and operator call shape on the way.
 
     Returns:
-        The tree, or ``None`` once anything failed — appending to *errors*
-        rather than raising, so a caller collecting problems across a whole
-        spec reports them together. Also ``None``, with nothing appended,
-        where a name in *formals* stands under *node*: a macro template is
-        checked by the rules a call site is before anything calls it, and
-        only the call site that binds its formals has a tree to build.
-
+        The tree, or ``None`` once anything failed, the refusals appended to
+        *errors*. Also ``None``, with nothing appended, where a name in
+        *formals* stands under *node*: only a call site has a tree to build.
     """
     before = len(errors)
     resolved = ExpressionResolver(ns, context, errors, formals=formals).build(node)
@@ -400,15 +366,11 @@ def resolve_condition(
     self_variable: str | None = None,
     frame: frozenset[str] | None = None,
 ) -> Condition | None:
-    """Read a parsed where string into typed conditions, folded as [`Mask`][] folds.
-
-    *frame* is the dims of the entry the condition is read in, or ``None``
-    where it has none.
+    """Read a parsed where string over *frame* into typed conditions, folded as [`Mask`][] folds.
 
     Returns:
-        The typed tree — a mask admitting every row or none comes back as the
-        one ``BooleanLiteral`` — or ``None`` once anything failed, with the
-        problems appended to *errors*.
+        The typed tree, a mask admitting every row or none as one
+        ``BooleanLiteral``, or ``None`` once anything failed.
     """
     resolved = ConditionResolver(ns, context, errors, self_variable, frame).build(node)
     return None if resolved is None else Mask(resolved).root
@@ -422,11 +384,7 @@ def resolve_condition_text(
     self_variable: str | None = None,
     frame: Iterable[str] | None = None,
 ) -> Condition | None:
-    """Parse and resolve one condition as [`resolve_condition`][] does, a parse failure appended to *errors*.
-
-    Returns:
-        ``None`` where there is no mask to read, and where reading it failed.
-    """
+    """Parse and resolve one condition as [`resolve_condition`][] does; ``None`` where there is none, or it failed."""
     if text is None:
         return None
     try:
@@ -443,15 +401,11 @@ def resolve_expression_text(
     """Parse, expand, resolve and degree-check one expression string that stands for a value.
 
     *ceiling* is the degree the position honours, and ``None`` for an
-    ``expressions:`` entry's body: what the math admits
-    ([`check_expression`][mathspec._expression_resolver.check_expression]) is a rule about the position
-    that *reads* it, so it fires on the expanded tree of every objective and
-    piecewise link, and not where an entry is declared. A constraint is
-    [`resolve_constraint_text`][]'s.
+    ``expressions:`` entry's body, which is held to the degree of the position
+    that reads it.
 
     Returns:
-        The typed tree, or ``None`` once anything failed, the problem appended
-        to *errors*.
+        The typed tree, or ``None`` once anything failed.
     """
     ast = _parsed(text, ns, context, errors)
     if ast is None:
@@ -470,11 +424,8 @@ def resolve_constraint_text(
 ) -> tuple[Expression, ConstraintSense, Expression] | None:
     """Parse, expand, resolve and degree-check one constraint string: exactly one comparison, a variable on a side (#1171).
 
-    *frame* is the dims of the constraint.
-
     Returns:
-        The two sides and the sense between them, or ``None`` once anything
-        failed, the problem appended to *errors*.
+        The two sides and the sense between them, or ``None`` once anything failed.
     """
     ast = _parsed(text, ns, context, errors)
     if ast is None:
@@ -544,11 +495,9 @@ def _over_the_ceiling(node: Expression, context: str, errors: list[str], *, ceil
 def _named(name: str, entry: ExpressionSpec, ns: Namespace, errors: list[str]) -> ExpressionReference | None:
     """One ``expressions:`` entry as the node every use of it holds, or ``None`` once anything in it failed.
 
-    A cased entry's arms are checked one by one, so every fault is collected
-    rather than the first, and proved apart only once all of them resolve.
-    The ``otherwise`` arm becomes the region left over, so a consumer adds
-    regions rather than working out which one is left; the language proved
-    the rest apart, so the regions are disjoint and total.
+    A cased entry's arms are each checked, so every fault is collected, and
+    proved apart once all resolve; ``otherwise`` becomes the region left over,
+    so the regions are disjoint and total.
     """
     context = f"Named expression '{name}'"
     if not entry.cases:
@@ -584,11 +533,7 @@ def _named(name: str, entry: ExpressionSpec, ns: Namespace, errors: list[str]) -
 
 
 def _valued_frame(entry: ExpressionSpec, ns: Namespace) -> frozenset[str] | None:
-    """The dims the case values of *entry* carry, which is the frame of a cased entry that declares no ``dims:``; ``None`` where one does not load.
-
-    The frame decides the view each ``when:`` reads a dimension table in, so the values
-    are read once to find it.
-    """
+    """The dims the case values of *entry* carry, the frame of a cased entry with no ``dims:``; ``None`` where one does not load."""
     assert entry.cases is not None and entry.otherwise is not None
     dims: set[str] = set()
     for text in (*(case.expression for case in entry.cases.values()), entry.otherwise):
@@ -601,11 +546,7 @@ def _valued_frame(entry: ExpressionSpec, ns: Namespace) -> frozenset[str] | None
 def _named_condition(
     name: str, entry: ConditionSpec, ns: Namespace, errors: list[str], frame: frozenset[str]
 ) -> ConditionReference | None:
-    """One ``conditions:`` entry as the node a use of it in an entry over *frame* holds, or ``None`` once anything in it failed.
-
-    A condition the connectives decide is refused, since a name for every row
-    or for none narrows nothing a `where:` could not say plainly.
-    """
+    """One ``conditions:`` entry as the node a use of it over *frame* holds, or ``None`` once anything failed; a decided one is refused."""
     context = f"Condition '{name}'"
     body = resolve_condition_text(entry.condition, ns, context, errors, frame=frame)
     if body is None:
@@ -621,12 +562,7 @@ def _named_condition(
 
 
 def self_existence(where: Condition, variable: str, context: str) -> str | None:
-    """The refusal for a variable whose own ``where:`` asks, through a named condition, whether it exists — or ``None``.
-
-    The condition resolver refuses the bare name; a named condition is resolved
-    under its own name, so the check runs again on the tree with every named
-    condition in it.
-    """
+    """The refusal for a variable whose own ``where:`` asks, through a named condition, whether it exists, or ``None``."""
     if not any(isinstance(atom, VariableDefined) and atom.name == variable for atom in Mask(where).atoms):
         return None
     return (
@@ -639,10 +575,8 @@ def self_existence(where: Condition, variable: str, context: str) -> str | None:
 def _constant_arm(context: str, *, value: bool) -> str:
     """The refusal for a case arm whose mask the connectives already decided.
 
-    Cases are proved apart rather than ranked, so an always-true arm is not
-    one that shadows the arms under it — it is one no other arm can be proved
-    apart from, and the ``otherwise`` it leaves is empty. An always-false arm
-    is the plainer half: nothing to apply to.
+    Cases are proved apart rather than ranked, so an always-true arm leaves
+    ``otherwise`` nothing, and an always-false one never applies.
     """
     if value:
         return (

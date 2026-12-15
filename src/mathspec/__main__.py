@@ -66,10 +66,7 @@ def parser() -> argparse.ArgumentParser:
 def _diff(before: str, after: str) -> int:
     """Print a unified diff of the canonical forms of *before* and *after*, and return ``diff``'s exit status.
 
-    The status is 0 when the two specs are the same, 1 when they differ, and 2
-    when the language refuses either file, so a CI job reads it as it reads
-    ``diff``. Both forms are written now, by this mathspec, so a release that
-    changes the form changes both sides alike.
+    0 when the specs are the same, 1 when they differ, 2 when either is refused.
     """
     try:
         old, new = (to_spec(path).to_yaml(canonical=True) for path in (before, after))
@@ -85,9 +82,7 @@ def _diff(before: str, after: str) -> int:
 def main(argv: list[str] | None = None) -> int:
     """Run one command; a refused file is its message on stderr and exit status 1.
 
-    Advice is not a refusal: ``check`` prints it and exits 0. ``diff`` keeps
-    ``diff``'s exit statuses, so two specs that differ exit 1 and a refused file
-    exits 2.
+    ``check`` prints advice and exits 0; ``diff`` keeps ``diff``'s exit statuses.
     """
     args = parser().parse_args(argv)
     if args.command == 'check':

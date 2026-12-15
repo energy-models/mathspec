@@ -132,12 +132,7 @@ def is_name(text: str) -> bool:
 
 
 class _StrictSpec(BaseModel):
-    """Base for every part of a spec: unknown keys are an error, not a shrug.
-
-    A misspelled optional key would otherwise be dropped and its entry
-    fall back to a default — ``boundz:`` leaves the variable unbounded,
-    ``wher:`` leaves it unmasked — loading a spec the file does not describe.
-    """
+    """Base for every part of a spec: unknown keys are an error, since a misspelt optional key would fall back to a default."""
 
     model_config = ConfigDict(extra='forbid', frozen=True)
 
@@ -145,21 +140,13 @@ class _StrictSpec(BaseModel):
 
     @model_serializer(mode='wrap')
     def _set_fields(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
-        """The fields the input set, a default it wrote out included, so a spec writes back what its file wrote.
-
-        The canonical form dumps with ``exclude_defaults``, which leaves a
-        default out whether the input set it or not.
-        """
+        """The fields the input set, a default it wrote out included, so a spec writes back what its file wrote."""
         return _as_set(self, cast('dict[str, object]', handler(self)))
 
     @model_validator(mode='before')
     @classmethod
     def _reject_unknown_keys(cls, data: object) -> object:
-        """Name the near-miss, which is what a typo actually needs.
-
-        pydantic's own ``extra='forbid'`` is the backstop; this runs first
-        only for the wording.
-        """
+        """Name the near miss; pydantic's own ``extra='forbid'`` is the backstop."""
         if not isinstance(data, dict):
             return data
         known = set(cls.model_fields)
@@ -196,11 +183,7 @@ _WORDS = ', '.join(get_args(LabelMissing))
 
 
 def _as_set(model: BaseModel, written: dict[str, object]) -> dict[str, object]:
-    """*written* cut to the fields *model*'s input set, less a null and an empty mapping, which say nothing.
-
-    An entry is a value inside a field rather than a field, so ``generator:
-    {}`` and ``generator: {description: null}`` both stay as ``{}``.
-    """
+    """*written* cut to the fields *model*'s input set, less a null and an empty mapping, which say nothing."""
     return {
         key: value
         for key, value in written.items()
@@ -233,13 +216,9 @@ def _also_written_as(
 ) -> dict[str, object]:
     """The entry's own schema, widened to a *shorthand* its before-validator takes.
 
-    A ``mode='before'`` rewrite is invisible to pydantic, which generates the
-    schema from the post-rewrite fields alone, so the shorthand has to be added
-    back by hand or an editor red-squiggles the form the file is written in.
-
-    ``handler`` returns the definition itself on most versions and a ``$ref``
-    to it on pydantic 2.10; the ref is followed, because an ``anyOf`` branch
-    pointing at its own entry is a loop with the mapping form unreachable.
+    pydantic generates the schema from the post-rewrite fields alone, so the
+    shorthand is added back. ``handler`` may return a ``$ref``, which is
+    followed, since a branch pointing at its own entry is a loop.
     """
     generated = handler(core_schema)
     if set(generated) == {'$ref'}:
@@ -400,11 +379,7 @@ class DimensionSpec(_StrictSpec):
     @field_validator('one_of', mode='before')
     @classmethod
     def _strings_listed_once(cls, v: object, info: ValidationInfo[object]) -> object:
-        """A number or a flag in YAML is not the label its text spells, so it is refused rather than read as one.
-
-        The dtype is checked first, so ``dtype: int`` with int labels is told to
-        drop one_of rather than to quote labels that would then be refused.
-        """
+        """A number or a flag in YAML is not the label its text spells, so it is refused; the dtype is checked first."""
         if v is not None and info.data.get('dtype', 'str') != 'str':
             raise ValueError(
                 f'is on a dimension of dtype {info.data["dtype"]}, and one_of takes only str labels. '
@@ -449,11 +424,7 @@ def _on_dtype(v: object, dtype: object) -> object:
 
 
 def _misfit(v: ParameterReading, dtype: ParameterDtype, key: str | None) -> str | None:
-    """Why *v* cannot fill a row of a *dtype* column, or ``None`` where it can: a label has no value to fill.
-
-    *key* is the ``fill:`` label or the ``otherwise:`` that sets *v* in a reading
-    per label, and ``None`` for a plain ``missing:``.
-    """
+    """Why *v* cannot fill a row of a *dtype* column, or ``None`` where it can; *key* is the reading per label that sets it."""
     shown = f'missing: {_as_yaml(v)}' if key is None else f'missing: {_as_yaml(v)} under {key}'
     if dtype == 'str' and not isinstance(v, str):
         return f'{shown} on a str parameter, which takes refused or absent. A label has no value to fill.'
@@ -552,11 +523,7 @@ class ParameterSpec(_StrictSpec):
     @field_validator('missing', mode='before')
     @classmethod
     def _a_mapping_is_by(cls, v: object, info: ValidationInfo[object]) -> object:
-        """A mapping is a [`MissingBySpec`][], so a refusal names the form written and not each form ``missing:`` takes.
-
-        A number on a float parameter loads as a float, in a mapping too, so ``1`` and ``1.0`` are one spec and write one
-        text.
-        """
+        """A mapping is a [`MissingBySpec`][], so a refusal names the form written; a number on a float parameter loads as a float."""
         dtype = info.data.get('dtype')
         if not isinstance(v, dict):
             return _on_dtype(_a_reading(v), dtype)
@@ -637,10 +604,9 @@ class VariableSpec(_StrictSpec):
     def _absent_or_a_number(cls, v: object, info: ValidationInfo[object]) -> object:
         """A variable has no data, so ``refused`` does not apply to it, and only a finite number can stand for it.
 
-        The number stands for the variable where its mask leaves it out, so a mask must leave something out. The number
-        lies in the variable's domain. The bounds hold only inside the mask, so the number may lie outside them. It
-        loads as a float, as a bound does, so ``0`` and ``0.0`` are one spec. The checks run on the number as written,
-        so a refusal quotes it, and skip a ``where:`` or ``domain:`` that failed to load.
+        The number stands for the variable where its mask leaves it out, so a mask
+        must leave something out, and the number lies in the variable's domain. It
+        loads as a float, as a bound does.
         """
         if v is None:
             raise _missing_null('a variable', 'Write a number, or leave the key out for absent.')
@@ -668,10 +634,8 @@ class VariableSpec(_StrictSpec):
 class _GivenEntrySpec(_StrictSpec):
     """Base for a ``given:`` entry, which writes the fields its file wrote and no more.
 
-    A reading may say less than the entry it reads, so a field left out is no
-    claim, where the same field at its default is one. Writing the default out
-    would make ``to_spec(spec.to_dict())`` read the name as saying more than
-    the file did, and [`merge`][mathspec.merge] would compare that instead.
+    A field left out is no claim, where the same field at its default is one,
+    and [`merge`][mathspec.merge] compares what the file said.
     """
 
 
@@ -826,11 +790,7 @@ class MacroSpec(_StrictSpec):
 
 
 def _number_is_an_expression(value: object) -> object:
-    """``expression: 0`` is how a file writes a constant — YAML reads it as an int.
-
-    Booleans are left to fail: ``true`` is not arithmetic, and an error naming
-    the type reads better than one naming ``'True'``.
-    """
+    """``expression: 0`` is how a file writes a constant, which YAML reads as an int; a boolean is left to fail."""
     return str(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else value
 
 
@@ -1420,12 +1380,7 @@ class Spec(_StrictSpec):
     @model_validator(mode='before')
     @classmethod
     def _members_listed(cls, data: object) -> object:
-        """A member is named after its dimension, so one dimension twice is an alias and the dimension, not two roles.
-
-        The rewrite of a mapping under ``over:`` declares an alias of what each
-        value is, since an alias of an alias is refused, so the check reads
-        every dimension the file declares.
-        """
+        """A member is named after its dimension, so one dimension twice is an alias and the dimension, not two roles."""
         dimensions = data.get('dimensions') if isinstance(data, Mapping) else None
         if not isinstance(dimensions, Mapping):
             return data
@@ -1451,13 +1406,10 @@ class Spec(_StrictSpec):
 
     @model_serializer(mode='wrap')
     def _drop_absence(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
-        """Absence is not serialised: a null, an empty mapping, a section declaring nothing, each part dropping its own.
+        """Absence is not serialised: a null, an empty mapping, a section declaring nothing.
 
-        An empty list stays, being a value rather than an absence (``dims:
-        []`` is a scalar). On the serializer so that ``model_dump``,
-        [`to_dict`][] and [`to_yaml`][] agree. ``version`` is written whether
-        the file wrote it or not, so a written file states the language it is
-        read in.
+        An empty list stays (``dims: []`` is a scalar), and ``version`` is always
+        written, so a written file states the language it is read in.
         """
         return {'version': self.version, **_as_set(self, cast('dict[str, object]', handler(self)))}
 
@@ -1526,14 +1478,7 @@ class Spec(_StrictSpec):
 
     @model_validator(mode='after')
     def _names_are_names(self) -> Spec:
-        """Every entry is keyed by something an expression could write as a name.
-
-        Read off the spec's own mappings rather than a list of sections, so a
-        section added later cannot be forgotten here — every mapping a Spec
-        carries is keyed by an entry name. ``given:`` nests its five
-        mappings one level down, so they are read off [`GivenSpec`][] the
-        same way.
-        """
+        """Every entry is keyed by something an expression could write as a name, read off the spec's own mappings."""
         sections = [*self, *((f'given: {kind}', group) for kind, group in self.given)]
         errors = [
             f'{section}: {name!r} is not a name. {NAME_RULE}'
@@ -1549,12 +1494,7 @@ class Spec(_StrictSpec):
 
     @model_validator(mode='after')
     def _lower(self) -> Spec:
-        """Every rule that reads across entries, then every expression and condition.
-
-        A fault in a curve's link is named against the link the file wrote. The
-        rows a curve states are held to the language when [`expand`][]
-        writes them out, since an expansion is a spec like any other.
-        """
+        """Every rule that reads across entries, then every expression and condition."""
         _ = self.program
         return self
 

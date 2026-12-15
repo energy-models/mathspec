@@ -78,17 +78,15 @@ def overlapping(
     """One refusal per pair of cases that could both claim a coordinate.
 
     Args:
-        cases: The ``when`` of every case, keyed by the case's name. The
-            entry's ``otherwise`` is not among them: it claims what the rest
-            leave, so it overlaps nothing by construction.
+        cases: The ``when`` of every case but ``otherwise``, which claims what
+            the rest leave, keyed by the case's name.
         dtypes: The declared dtype of every name a mask compares against.
         defaults: The value a missing row reads as, for every parameter whose
             ``missing:`` names one, and every reading of a reading per label.
 
     Yields:
-        A sentence per pair, naming both cases and either a coordinate they
-        both claim or what stopped the pair being decided. Empty where every
-        pair is proved apart.
+        A sentence per pair, naming both cases and a coordinate they both
+        claim or what stopped the pair being decided.
     """
     for (first, left), (second, right) in itertools.combinations(cases.items(), 2):
         try:
@@ -122,11 +120,8 @@ def _witness(
 def _first_shared_cell(masks: tuple[Mask, Mask], grid: _Grid) -> dict[Subject, Cell] | None:
     """The first cell in product order where both masks hold, or ``None``.
 
-    The grid holds up to ``CELL_BUDGET`` cells, and a pair is usually told
-    apart by its first few subjects. So the search fixes one subject at a time
-    and drops a branch once either mask is false on the subjects fixed so far.
-    A mask false there is false in every cell below, so no witness is lost and
-    the first one found is the first in product order.
+    Fixes one subject at a time and drops a branch once either mask is false on
+    the subjects fixed so far, since it is false in every cell below.
     """
     subjects = list(grid.domains)
     cell: dict[Subject, Cell] = {}
@@ -187,17 +182,12 @@ _Literal = float | str | datetime.date
 
 @dataclass(frozen=True)
 class Subject:
-    """What an atom talks about — the key its cells are built for.
+    """What an atom talks about, the key its cells are built for.
 
-    ``kind`` separates the namespaces that could otherwise collide: a
-    dimension's coordinates and its *rank* are two subjects over one name, and
-    a rank is further split by the ``within=`` columns it is counted within.
-    A comparison on a dimension table is split by the column it reads, because two
-    columns of one row hold two values. The dimension table's own subject, with no
-    column, is whether it has a row, and every comparison on it reads that too.
-    A comparison of two columns is split by both columns, in one order
-    whichever side each was written on. ``through`` is the rows an ``at`` read
-    through to reach the label the subject is read at, outermost first.
+    ``kind`` separates the namespaces that could collide: a dimension's
+    coordinates and its rank, the rank split by its ``within=`` columns, and a
+    dimension table split by the column it reads, its own subject being whether
+    it has a row. ``through`` is the rows an ``at`` read through, outermost first.
     """
 
     kind: Literal['param', 'expression', 'dim', 'rank', 'table', 'table_pair', 'variable']
@@ -225,11 +215,8 @@ class Subject:
 class Lookup:
     """One ``at(<condition>, by=dimension[columns])``, kept to what decides the label it reaches.
 
-    ``at`` names non-key columns and groups by the whole key, so a coordinate
-    reads one row. A spread groups by every member instead, and a tuple of
-    member labels is at most one row too, which is absent where the
-    dimension does not list the tuple. Two reads that name the same dimension table
-    and columns read that row, and so reach the same label.
+    A coordinate reads one row, so two reads naming the same table and columns
+    reach the same label.
     """
 
     table: str
@@ -254,10 +241,8 @@ class Lookup:
 class _Grid:
     """The cells to check, and what reading an atom on one of them needs.
 
-    ``subjects`` is keyed by ``id(node)``: the condition nodes are ``@dataclass``
-    with ``eq=True`` and so unhashable. One node can sit under a read through a
-    dimension table and outside it, so the key carries the rows read to reach it. The
-    memo is valid while the masks are alive.
+    ``subjects`` is keyed by ``id(node)``, since condition nodes are unhashable,
+    with the rows read to reach the node; the memo is valid while the masks live.
     """
 
     domains: dict[Subject, list[Cell]]
@@ -288,11 +273,7 @@ class _Grid:
         return math.prod(len(cells) for cells in self.domains.values())
 
     def witness(self, cell: dict[Subject, Cell]) -> str:
-        """*cell* in words. A column names a value only where its row and its labels exist, and a value says the row exists.
-
-        A comparison of two columns that is shown says both have a label, so a
-        column no literal names is not listed beside it.
-        """
+        """*cell* in words. A column names a value only where its row and its labels exist, and a value says the row exists."""
         shown = [
             subject
             for subject in cell
@@ -323,14 +304,7 @@ _FLIPPED: Mapping[ComparisonOperator, ComparisonOperator] = {
 
 
 def _expression_rewrite(node: ExpressionComparison) -> str:
-    """Why a comparison of expressions is not decided, and what to write instead.
-
-    A parameter against a literal is decided, and the same test with its sides
-    swapped is not — so that one is named as the order it is, rather than told
-    to do what it already does. Only the literal-first order needs naming: the
-    other resolves to a [`ParameterComparison`][] and
-    never reaches here, and a quoted label cannot stand on the left at all.
-    """
+    """Why a comparison of expressions is not decided, and what to write instead: a literal first is named as the swap."""
     left, right = node.left, node.right
     number = _signed_literal(left)
     if number is not None and isinstance(right, ParameterReference):
@@ -355,11 +329,7 @@ def _signed_literal(node: Expression) -> float | None:
 
 
 def _observe(node: TypedCondition, subject: Subject, values: set[_Literal]) -> None:
-    """Record what *node* says about its subject: a position, or a literal.
-
-    ``position()`` converts the dimension to an integer, so an inequality on a
-    rank is one on integers and every comparator is admitted there.
-    """
+    """Record what *node* says about its subject: a position, or a literal; a rank admits every comparator."""
     if isinstance(node, ExpressionComparison):
         raise Undecidable(_expression_rewrite(node))
     if isinstance(node, CountComparison):
@@ -399,11 +369,7 @@ def _every_atom(
 
 
 def _rows_read(node: TypedCondition) -> tuple[str, ...]:
-    """The dimension tables whose row *node* reads a column of, and so is false without.
-
-    A dimension table keyed by its dimension has a row at every label, so only a read
-    of the view keyed by the members is one.
-    """
+    """The dimension tables whose row *node* reads a column of, and so is false without: only a members-keyed view."""
     match node:
         case DimensionTableComparison(name=name, dims=dims) | DimensionTableDefined(name=name, dims=dims, column=str()):
             return () if name in dims else (name,)
@@ -432,11 +398,7 @@ def _pair_labels(subject: Subject) -> tuple[Subject, ...]:
 
 
 def _rows_holding(subject: Subject) -> tuple[Subject, ...]:
-    """The rows that hold *subject*'s value, so a cell without one of them gives it none.
-
-    That is each row an ``at`` read through to reach it, and the row of each
-    dimension table column it is.
-    """
+    """The rows that hold *subject*'s value: each row an ``at`` read through, and the row of each table column it is."""
     through = subject.through
     rows = tuple(lookup.reached(through[:depth]) for depth, lookup in enumerate(through))
     if subject.kind == 'table_pair' and subject.qualifier is not None:
@@ -489,11 +451,7 @@ def _subject_of(node: TypedCondition) -> Subject:
 def _cells_for(
     subject: Subject, values: set[_Literal], dtypes: Mapping[str, DeclaredDtype], default: Default | None
 ) -> list[Cell]:
-    """Every region *subject*'s value can sit in — ordinary values first.
-
-    The order is the order [`_witness`][] searches, so a refusal names an
-    absent value only where nothing plainer is a witness.
-    """
+    """Every region *subject*'s value can sit in, ordinary values first, so a refusal names an absent value last."""
     if subject.kind == 'rank':
         return _rank_cells(subject, {int(v) for v in _numbers(values)})
     if subject.kind in ('table_pair', 'variable'):
@@ -519,12 +477,7 @@ def _cells_for(
 
 
 def _absence_cells(subject: Subject, default: Default | None, literals: set[float]) -> list[Cell]:
-    """The regions where *subject* has no ordinary value.
-
-    A dimension's coordinates have no null. A mapping may give a row no
-    label, so a column has one, beside the row itself, which is a subject of
-    its own.
-    """
+    """The regions where *subject* has no ordinary value: a column's missing label, never a coordinate's."""
     if subject.kind == 'dim':
         return []
     if subject.kind == 'table':
@@ -535,12 +488,9 @@ def _absence_cells(subject: Subject, default: Default | None, literals: set[floa
 def _no_row_cells(default: Default | None, literals: set[float]) -> list[Cell]:
     """The regions where a parameter has no row: one null, or one per reading of a reading per label a mask tells apart.
 
-    A plain ``missing:`` keeps the one null, which a comparison reads as its
-    value. Of a reading per label, ``refused`` adds no cell, since the data
-    has that row, and ``absent`` is the null. A value is a [`NoRow`][] cell,
-    one per region of *literals*, since two values in one region compare
-    alike. A ``bool`` value reads as the cell of that value, and with no
-    literal a value reads only as no row, which the null is.
+    ``refused`` adds no cell, ``absent`` is the null, and a value is a
+    [`NoRow`][] cell per region of *literals*, since two values in one region
+    compare alike.
     """
     if not isinstance(default, tuple):
         return [Special.NULL]
@@ -575,11 +525,7 @@ def _numbers(literals: set[_Literal]) -> set[float]:
 
 
 def _numeric_cells(literals: set[float], *, discrete: bool) -> list[float]:
-    """Each number, and one representative of the gap on either side of it.
-
-    An ``int`` subject has a value between two literals only where the gap is
-    wider than one.
-    """
+    """Each number, and one representative of the gap on either side of it, where an ``int`` gap has room."""
     if not literals:
         return [0.0]
     values = sorted(literals)
@@ -597,11 +543,7 @@ def _numeric_cells(literals: set[float], *, discrete: bool) -> list[float]:
 
 
 def _dated_cells(literals: set[datetime.date]) -> list[datetime.date]:
-    """Each date, and one representative of the gap on either side of it.
-
-    A date steps by a day and a datetime by a second, and there is a value
-    between two literals only where the gap is wider than one step.
-    """
+    """Each date, and one representative of the gap on either side of it, a date stepping by a day and a datetime by a second."""
     values = sorted(literals)
     step = datetime.timedelta(seconds=1) if isinstance(values[0], datetime.datetime) else datetime.timedelta(days=1)
     cells = [values[0] - step]
@@ -619,16 +561,10 @@ def _label_cells(literals: set[_Literal]) -> list[Cell]:
 
 
 def _rank_cells(subject: Subject, positions_seen: set[int]) -> list[Cell]:
-    """Representative ranks, counted from one end — the front, or the back.
+    """Representative ranks, counted from one end, the front or the back.
 
-    ``position(dim) == 0`` and ``position(dim) == -1`` are the same row on a
-    one-member axis, and a file never says how many members an axis has: its
-    coordinates are data. So the two frames cannot be told apart, and a pair
-    mixing them is refused with the one rewrite left — split at one end.
-
-    Within one frame the cells are its own mirror image: counting from the
-    front the open end is *after* the last position named, counting from the
-    back it is *before* the first, since nothing follows -1.
+    A file never says how many members an axis has, so ``position(d) == 0``
+    and ``== -1`` may be one row, and a pair mixing the two ends is refused.
     """
     positions = sorted(positions_seen)
     if positions and positions[0] < 0 <= positions[-1]:
@@ -655,12 +591,7 @@ def _rank_cells(subject: Subject, positions_seen: set[int]) -> list[Cell]:
 
 
 def _clause(subject: Subject, value: Cell, *, named: bool = True) -> str:
-    """*subject* in one cell, in words. A null cell says the data has no row or label, never a ``missing:`` reading's name.
-
-    A column compared against no literal has only the cells "a label" and
-    "none", so where *named* is false its label is not "anything else" but
-    simply there.
-    """
+    """*subject* in one cell, in words; a null cell says the data has no row or label."""
     label = subject.kind == 'table' and subject.qualifier is not None
     if value is Special.NULL:
         if subject.kind == 'expression':
@@ -759,14 +690,7 @@ def _atom(node: TypedCondition, cell: dict[Subject, Cell], grid: _Grid, through:
 
 
 def _read(node: TypedCondition, value: Cell, grid: _Grid) -> Cell:
-    """What *node* reads in a cell where its parameter has no row: in a comparison, the value ``missing:`` names.
-
-    A bare name keeps the null. A numeric one asks whether the data has a row.
-    A ``bool`` one reads that value there, and the cell holding that value is
-    already in the grid, so the null cell adds no witness either way. A
-    [`NoRow`][] cell holds its own reading, and the null of a reading per
-    label is ``absent``.
-    """
+    """What *node* reads in a cell where its parameter has no row: in a comparison, the value ``missing:`` names."""
     if isinstance(value, NoRow):
         return value.reading if isinstance(node, ParameterComparison) else Special.NULL
     if value is Special.NULL and isinstance(node, ParameterComparison):
@@ -777,15 +701,7 @@ def _read(node: TypedCondition, value: Cell, grid: _Grid) -> Cell:
 
 
 def _compare(value: Cell, op: ComparisonOperator, literal: _Literal) -> bool:
-    """One atom's truth in one cell. Both sides are already this cell's frame.
-
-    A label none of the masks names meets only == and !=, because the loader
-    refuses an inequality on a ``str``.
-
-    Raises:
-        AssertionError: The cell and the literal are of different kinds, which
-            the dtype rules keep apart before a mask is proved.
-    """
+    """One atom's truth in one cell, both sides in this cell's frame; an unnamed label meets only == and !=."""
     if value is Special.OTHER:
         return op == '!='
     if isinstance(value, int | float) and isinstance(literal, int | float):

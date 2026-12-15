@@ -142,10 +142,9 @@ class Legend:
         return self.format.operators[name]
 
     def glossaries(self, noticed: Noticed, defined: Iterable[str]) -> list[tuple[str, list[LegendItem]]]:
-        """The given entries, sets, parameters, conditions, variables and definitions, each with its symbol, its dims and its description, then the notation.
+        """The given entries, sets, parameters, conditions, variables and definitions, each with its symbol, dims and description, then the notation.
 
-        *defined* names the expressions that print under their own symbol, so
-        a legend row stands exactly where a symbol does.
+        *defined* names the expressions that print under their own symbol.
         """
         fmt, program = self.format, self.program
         sets = [
@@ -296,11 +295,9 @@ class Legend:
         return '' if alias is None else f', an alias of {self.format.mono(alias)}'
 
     def _coords(self, dim: str, noticed: Noticed) -> str:
-        """The dimension's carried structure: the labels its ``one_of`` allows, the product of its members, each mapping from it or onto it, and each mapping that may give no label.
+        """The dimension's carried structure: its ``one_of`` labels, its members, its mappings, and each mapping that may give no label.
 
-        The dtype is named only where an equation compared the index against a
-        number, the one place "position 3" and "the coordinate 3" are both
-        readings of a line.
+        The dtype is named only where an equation compared the index against a number.
         """
         dimensions = self.program.dimensions
         carried = self._mappings(dim)
@@ -324,11 +321,7 @@ class Legend:
         return ''.join(clauses)
 
     def _notation(self, noticed: Noticed) -> list[LegendItem]:
-        """A row for each translation and position symbol printed; plain ``t-k`` needs none.
-
-        The meaning is the spec spelling the symbol stands for, so the row
-        holds no claim the language reference does not already make.
-        """
+        """A row for each translation and position symbol printed, meaning the spec spelling it stands for; plain ``t-k`` needs none."""
         fmt, dash = self.format, self.format.dash
         mapping = fmt.apply(fmt.upright('mapping'), 't')
         shifted, t = fmt.math('t-k'), fmt.math('t')

@@ -91,12 +91,7 @@ class NameListNode:
 
 @dataclass(frozen=True)
 class ColumnsNode:
-    """Columns of one dimension table — ``sum(x, over=g, by=gen_bus[bus])``, ``ends[bus0] != ends[bus1]``.
-
-    The dimension table is written once and its columns after it, so one selection
-    cannot name columns of two dimension tables. Unresolved: which columns a place
-    admits, and how many, is resolution's business.
-    """
+    """Columns of one dimension table, ``gen_bus[bus]``: the table is written once, so a selection names one."""
 
     table: str
     columns: tuple[str, ...]
@@ -126,11 +121,7 @@ class BinaryOperatorNode:
 
 @dataclass(frozen=True)
 class FunctionCallNode:
-    """An operator or macro call.
-
-    ``kwargs`` is held behind a read-only view and excluded from the hash;
-    equal nodes still hash equal on ``name`` and ``args``.
-    """
+    """An operator or macro call; ``kwargs`` is read-only and left out of the hash."""
 
     name: str
     args: tuple[ParsedNode, ...] = ()
@@ -210,14 +201,8 @@ def shown(names: tuple[str, ...]) -> str:
 def operand(node: ParsedNode) -> str:
     """One operand of an operator, bracketed where reading the text back would regroup the tree.
 
-    Whoever writes a node into a larger text — an operator, a line of a dumped
-    sum — asks this rather than restating when brackets are needed.
-
-    A leaf and a call are self-delimiting, and nothing else is. The brackets
-    go on every other operand rather than only the ones precedence would
-    regroup, because a node prints without knowing its parent: ``a + (b * c)``
-    keeps the tree where ``a + b * c`` would rely on the reader knowing which
-    binds tighter.
+    A leaf and a call are self-delimiting; every other operand is bracketed,
+    because a node prints without knowing its parent.
     """
     return _bracketed(node, (UnaryOperatorNode, BinaryOperatorNode, *_CONDITIONS))
 
@@ -227,11 +212,7 @@ def _bracketed(node: ParsedNode, kinds: tuple[type, ...]) -> str:
 
 
 def children(node: ParsedNode) -> tuple[ParsedNode, ...]:
-    """The nodes directly under *node* — the structural half of any walk.
-
-    An operator's kwargs are children too — a dimension or coordinate is an
-    ordinary node in a kwarg value, which is what lets a macro bind a formal.
-    """
+    """The nodes directly under *node*, a call's kwargs included, which is what lets a macro bind a formal there."""
     if isinstance(node, (UnaryOperatorNode, NotNode)):
         return (node.operand,)
     if isinstance(node, (BinaryOperatorNode, ComparisonNode, AndNode, OrNode)):
@@ -242,11 +223,7 @@ def children(node: ParsedNode) -> tuple[ParsedNode, ...]:
 
 
 def nodes(*roots: ParsedNode) -> Iterator[ParsedNode]:
-    """Every node under *roots*, each root itself included, parents first.
-
-    The traversal a question about a tree is a filter of, the way
-    [`mathspec.program.walk`][] is for a program.
-    """
+    """Every node under *roots*, each root itself included, parents first."""
     for root in roots:
         yield root
         yield from nodes(*children(root))
@@ -278,11 +255,7 @@ def with_children(node: ParsedNode, recurse: Callable[[ParsedNode], ParsedNode])
 
 
 def depth[T](node: T, child_of: Callable[[T], tuple[T, ...]]) -> int:
-    """How many nodes deep *node* is, walked with an explicit stack.
-
-    Iterative deliberately: this measurement is what refuses a tree too deep to
-    recurse over, so recursing to take it would be the crash it prevents.
-    """
+    """How many nodes deep *node* is, walked with an explicit stack, since a recursion would be the crash it prevents."""
     deepest, pending = 0, [(node, 1)]
     while pending:
         current, reached = pending.pop()

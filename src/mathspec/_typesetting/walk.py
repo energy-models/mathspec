@@ -107,11 +107,8 @@ _TRANSLATIONS: dict[TranslationPolicy, tuple[OperatorName, OperatorName]] = {
 class _Step:
     """One translation of an index, and what stands where it vacated.
 
-    ``fill`` is the rendered ``edge=`` value, and it rides on the operator
-    rather than in the legend because it is per call site: one spec may pad a
-    sum with ``0`` and a product with ``1``, and one legend entry cannot say
-    which term is which. It is empty for the two policies that substitute
-    nothing.
+    ``fill`` is the rendered ``edge=`` value, carried per call site, since one
+    spec may pad two operators differently; empty where nothing is substituted.
     """
 
     by: int | str
@@ -120,12 +117,7 @@ class _Step:
     within: str = ''
 
     def merged(self, other: _Step) -> _Step | None:
-        """*other* applied under this one as a single translation, or ``None`` where it is two.
-
-        Only numbers add, and only under an identical policy, fill and group:
-        a cyclic step under an acyclic one folded into ``t ⊖ 2`` claims the
-        outer step wraps when it drops.
-        """
+        """*other* applied under this one as a single translation, or ``None`` where it is two: only numbers under one policy, fill and group add."""
         if isinstance(self.by, str) or isinstance(other.by, str):
             return None
         same = (self.policy, self.fill, self.within) == (other.policy, other.fill, other.within)
@@ -135,10 +127,7 @@ class _Step:
 def _unclaimed(index: Mapping[str, str], dim: str, primes: int, enclosing: Iterable[str]) -> str:
     """The index of *dim* with *primes* primes, and more until no other dimension and no *enclosing* index prints with it.
 
-    An alias prints as its dimension's index primed, so a reduction over the
-    dimension inside an entry over the alias would take the alias's own index
-    as its dummy and read two indices as one. Priming past it can land on the
-    dummy of an enclosing reduction over the alias, so those are taken too.
+    An alias prints as its dimension's index primed, so a dummy index primes past it.
     """
     taken = {symbol for other, symbol in index.items() if other != dim} | set(enclosing)
     dummy = index[dim] + "'" * primes
@@ -151,14 +140,9 @@ def _unclaimed(index: Mapping[str, str], dim: str, primes: int, enclosing: Itera
 class _Context:
     """What a subscript means at this point in the tree.
 
-    ``offsets`` is how ``shift`` renders: it emits no operator of its own but
-    re-indexes its operand, so the translation shows at the *leaves*. Its steps
-    are outermost first, the order they apply to the index — the outer shift of
-    ``shift(shift(x, offset=a), offset=b)`` moves ``t`` to ``t - b``, and the inner one
-    reads ``x`` from there.
-
-    ``tuples`` holds, per dimension a spread read at a tuple, that tuple's
-    text and the index of each member in it.
+    ``offsets`` is how ``shift`` renders, at the leaves, outermost step first.
+    ``tuples`` holds, per dimension a spread read at a tuple, the tuple's text
+    and the index of each member in it.
     """
 
     walk: Walk
@@ -197,24 +181,13 @@ class _Context:
         return {**at, dim: self.walk.format.joined(list(members.values()), '')}
 
     def reducing(self, dim: str) -> tuple[str, _Context]:
-        """A dummy index for a reduction over *dim*, and the context its body reads under.
-
-        The plain index where nothing outside the reduction uses it; primed
-        once per enclosing use of the same dimension, so ``sum(q, over=generator, by=bus_of[bus])``
-        under ``∀ g`` sums over ``g'`` and its condition can still name ``g``.
-        """
+        """A dummy index for a reduction over *dim*, primed once per enclosing use of the dimension, and the context its body reads under."""
         dummy = _unclaimed(self.walk.symbols.index, dim, self.bound.count(dim), self.lookups.values())
         body = replace(self, lookups={**self.lookups, dim: dummy}, bound=(*self.bound, dim))
         return dummy, body
 
     def subscript(self, dim: str) -> str:
-        """The index for *dim* here: its lookup if it has one, then every translation.
-
-        A lookup is a base like any other rather than a stopping point.
-        ``at`` and ``shift`` both re-index the leaf and the leaf has one
-        subscript, so a reading that showed only whichever ran last dropped the
-        other operator out of the equation.
-        """
+        """The index for *dim* here: its lookup if it has one, then every translation, since both re-index the one subscript."""
         text = self.lookups.get(dim, self.walk.symbols.index[dim])
         translated = False
         for step in self.offsets.get(dim, ()):
@@ -246,11 +219,7 @@ def _unsigned(node: Expression) -> Expression | None:
 
 
 class Walk:
-    """Walks a program, emitting [`Line`][]s in one format.
-
-    [`equations`][] prints every section; what those sections use, the
-    legend reads off the program ([`notice`][]).
-    """
+    """Walks a program, emitting [`Line`][]s in one format; the legend reads what they use ([`notice`][])."""
 
     def __init__(
         self,
@@ -275,12 +244,7 @@ class Walk:
         return self.format.operators[name]
 
     def _translation(self, step: _Step) -> str:
-        """The operator for one translation, its fill below and its group above.
-
-        Two slots, because one subscript holding both says nothing about which
-        is the fill and which the group. A named offset is always backward,
-        since ``offset=-p`` is refused at load.
-        """
+        """The operator for one translation, its fill below and its group above; a named offset is always backward."""
         backward, forward = _TRANSLATIONS[step.policy]
         operator = self._op(backward if isinstance(step.by, str) or step.by > 0 else forward)
         if step.fill:
@@ -292,22 +256,15 @@ class Walk:
     def _table_read(self, name: str, table: DimensionTable, at: Mapping[str, str], read: str) -> str:
         """Column *read* of the dimension table of *name* as a function at the key *at* fixes: ``bus(g)`` or ``zone(u, p)``.
 
-        *table* is the view read, and *at* maps each of its key columns to the
-        index it is read at. A mapping prints as a function named after the
-        mapping, applied to the key. An alias sends each label to itself, so
-        its read is the index it is read at.
+        *table* is the view read, and *at* maps each key column to its index. An
+        alias sends each label to itself, so its read is the index.
         """
         if (dimension := self.program.dimensions.get(name)) is not None and dimension.alias == read:
             return at[name]
         return self.format.apply(self.format.upright(read), self.format.joined([at[k] for k in table.key], ''))
 
     def _table_row(self, name: str, table: DimensionTable, at: Mapping[str, str], column: str | None = None) -> str:
-        """That the dimension table of *name* has a row at the key *at* fixes, and with *column*, a label in that mapping.
-
-        A mapping is a function, so the claim is that it is defined there:
-        ``bus1(l) is defined``. Without a column the claim is that the tuple
-        is one the dimension lists: ``(u, p) ∈ C``.
-        """
+        """That the table of *name* has a row at the key *at* fixes: ``(u, p) ∈ C``, or with *column*, ``bus1(l) is defined``."""
         key = self.format.joined([at[k] for k in table.key], '')
         if column is not None:
             return f'{self.format.apply(self.format.upright(column), key)} {self.format.prose(" is defined")}'
@@ -398,14 +355,9 @@ class Walk:
     def _binary(self, node: Add | Multiply | Divide | Power, ctx: _Context) -> tuple[str, int]:
         """Render a binary operator, bracketing only where the reading demands.
 
-        A subtraction arrives as an addition of a negation and prints as the
-        subtraction it was: ``a + -b`` is ``a - b`` and ``a - -b`` is ``a + b``,
-        the sign folding until the right operand carries none. Subtraction
-        raises the requirement on its right operand by one: ``a - (b - c)``
-        and ``a - (b + c)`` need the bracket; ``a - b*c`` does not. A negated
-        factor is bracketed, since ``a · -b`` is a spelling nobody reads. A
-        power is atomic to everything but another power, a stacked
-        superscript being ambiguous.
+        An addition of a negation prints as the subtraction it was, the sign
+        folding; subtraction raises the requirement on its right operand by one; a
+        negated factor is bracketed, and a power is atomic to all but a power.
         """
         if isinstance(node, Divide):
             top = self._expression(node.numerator, ctx)
@@ -441,11 +393,7 @@ class Walk:
         return node
 
     def _sum(self, node: Sum, ctx: _Context) -> tuple[str, int]:
-        """A reduction over named dims: one dummy index per dim, sorted by name, or the group-by over a join.
-
-        The tuples of a dimension with members bind the indices of its members
-        where it narrows the variable summed.
-        """
+        """A reduction over named dims: one dummy index per dim, sorted by name, or the group-by over a join."""
         if isinstance(node.operand, Join) and node.operand.columns.axes:
             return self._grouped_sum(node.operand, ctx)
         dims = sorted({axis.dimension for axis in node.over})
@@ -457,12 +405,7 @@ class Walk:
         return self.format.summation(domain, self._reduction_body(node.operand, inner)), _PRECEDENCE['+']
 
     def _summed_sets(self, operand: Expression, dims: list[str]) -> list[DimensionTableDefined]:
-        """The dimensions with members a sum over *dims* ranges over: those narrowing a bare variable it sums.
-
-        A variable is absent outside the dimension its ``where:`` narrows it
-        to, so the sum over that dimension is the sum over the product. Any
-        other operand has no domain of its own, and its sum keeps the product.
-        """
+        """The dimensions with members a sum over *dims* ranges over: those narrowing a bare variable it sums."""
         if not isinstance(operand, VariableReference) or (entry := self.program.variables.get(operand.name)) is None:
             return []
         return self._narrowed(dims, entry.where)[0]
@@ -482,11 +425,7 @@ class Walk:
         return self.format.summation(domain, self._reduction_body(join.operand, inner)), _PRECEDENCE['+']
 
     def _join(self, node: Join, ctx: _Context) -> tuple[str, int]:
-        """``at`` emits no operator of its own: it re-indexes the operand, so the lookup shows at the leaves.
-
-        ``missing=`` prints as cases: the read where it is defined, and the
-        fill otherwise.
-        """
+        """``at`` re-indexes the operand at the leaves; ``missing=`` prints as cases, the read or the fill."""
         read = self._arithmetic(node.operand, self._looked_up(node.columns, ctx))
         if node.fill is None:
             return read
@@ -500,12 +439,7 @@ class Walk:
         ), _ATOM
 
     def _translate(self, node: Translate, ctx: _Context) -> tuple[str, int]:
-        """``shift`` emits no operator of its own: it re-indexes the operand, so the translation shows at the leaves.
-
-        ``edge='wrap'`` and a number are the two policies that print a symbol
-        of their own; absent is the bare shift, whose vacated positions are
-        absent.
-        """
+        """``shift`` re-indexes the operand at the leaves; ``edge='wrap'`` and a number print a symbol of their own."""
         fill = '' if node.fill is None else self._number(node.fill)
         step = _Step(node.offset, policy_of(node), fill, self._group(node.partition))
         return self._arithmetic(node.operand, ctx.translated(node.along, step))
@@ -538,14 +472,7 @@ class Walk:
         return ctx
 
     def _grouping(self, join: JoinColumns, dummies: Mapping[str, str], ctx: _Context) -> list[str]:
-        """The conditions a grouped sum's domain carries for one join: what it fixes of the row it joins on.
-
-        A join fixes its dimension table's key either way, so each non-key column it
-        names — joined on or grouped by, one read at the key either way — is
-        that column read there. One that fixes none of them asks only that the
-        row is there, because a non-key column it does not touch is not read,
-        and a bare dimension table has no non-key column to read at all.
-        """
+        """The conditions a grouped sum's domain carries for one join: each non-key column it names, read at the key, or that the row is there."""
         at = {
             **{r: dummies[join.dim(r)] for r in join.dropped},
             **{r: ctx.subscript(join.dim(r)) for r in join.grouped},
@@ -556,25 +483,14 @@ class Walk:
         return [f'{self._table_read(join.name, join.table, at, r)} {self._op("equal")} {at[r]}' for r in fixed]
 
     def _group(self, partition: Partition | None) -> str:
-        """A ``within=`` as the superscript its translation operator carries.
-
-        The bare index, not the subscript in force: the group is a property of
-        the row being written, and a window whose operand is itself translated
-        still asks which group *that row* is in.
-        """
+        """A ``within=`` as the superscript its operator carries, at the bare index, since the group is the written row's."""
         if partition is None:
             return ''
         at = {r: self.symbols.index[partition.dim(r)] for r in (partition.along, *partition.joined)}
         return self._tuple([self._table_read(partition.name, partition.table, at, r) for r in partition.grouped])
 
     def _width(self, width: int | str) -> str:
-        """``sum_back``'s ``window=``: a number, or a parameter's own symbol.
-
-        Unsubscripted where it is named, as a translation's named offset is:
-        the symbol identifies the parameter and the legend carries its dims,
-        where repeating them inside a summation's domain crowds out the
-        condition that domain exists to state.
-        """
+        """``sum_back``'s ``window=``: a number, or a parameter's own symbol, unsubscripted as a named offset is."""
         if isinstance(width, str):
             return self.symbols.name[width]
         return self._number(float(width))
@@ -582,11 +498,8 @@ class Walk:
     def _narrowed(self, dims: list[str], mask: Mask | None) -> tuple[list[DimensionTableDefined], list[Condition]]:
         """The dimensions with members that *mask* narrows *dims* to, and the conjuncts of *mask* left as conditions.
 
-        A dimension ranges where the test of its tuples, as
-        ``connection[port, unit]``, is a conjunct of the ``AND`` spine and
-        *dims* has all its members, so one under ``OR`` or ``NOT``
-        stays a condition. So does one that shares a member with a dimension
-        before it, because each index is bound once.
+        A dimension ranges where the test of its tuples is a conjunct of the ``AND``
+        spine and *dims* has its members, and it shares no member with one before it.
         """
         sets: list[DimensionTableDefined] = []
         rest: list[Condition] = []
@@ -636,12 +549,7 @@ class Walk:
         return f'{index or self.symbols.index[dim]} {self._op("in")} {self.symbols.set[dim]}'
 
     def _reduction_body(self, node: Expression, ctx: _Context) -> str:
-        """What sits to the right of a sum, bracketed only where it must be.
-
-        A sum binds everything up to the next ``+`` or ``-`` at its own level,
-        so an additive body needs the bracket and nothing else does — including
-        a nested reduction, which is unambiguous.
-        """
+        """What sits to the right of a sum: an additive body is bracketed, since a sum binds up to the next ``+`` or ``-``."""
         additive = isinstance(node, Negate | Add)
         return self._expression(node, ctx, need=2 if additive else 0)
 
@@ -706,11 +614,7 @@ class Walk:
         assert_never(node)
 
     def sides(self, node: AlignedComparison, ctx: _Context) -> tuple[str, str]:
-        """One comparison as its two sides, the comparison sign leading the right.
-
-        Split so that a line whose whole condition is one comparison aligns on
-        the sign, as a constraint does.
-        """
+        """One comparison as its two sides, the comparison sign leading the right, so the line aligns on it."""
         if isinstance(node, ParameterComparison):
             left, right = ctx.indexed(self.symbols.name[node.name], list(node.dims)), self._literal(node.value)
         elif isinstance(node, ExpressionComparison):
@@ -763,12 +667,7 @@ class Walk:
         return f'{self.format.cardinality(size)} {self._op("minus")} {self._number(-at)}'
 
     def _mask_condition(self, ctx: _Context, mask: Mask | None) -> str:
-        """The mask on a quantifier, printed.
-
-        A mask every row passes arrives as ``None`` — resolution folds it,
-        so this prints what a program carries — and a quantifier with no
-        condition prints none.
-        """
+        """The mask on a quantifier, printed; a mask every row passes arrives as ``None`` and prints none."""
         return '' if mask is None else self._condition(mask.root, ctx)
 
     def _quantified(self, dims: list[str], mask: Mask | None, ctx: _Context) -> str:
@@ -804,12 +703,7 @@ class Walk:
         ]
 
     def _objective(self) -> list[Line]:
-        """The objective's line.
-
-        The expression is scalar — every reduction in it is one the file wrote
-        — so it renders like any other, and the line carries no label: the
-        objective has no name, and the section heading already says what it is.
-        """
+        """The objective's line, unlabelled: the objective has no name, and the heading says what it is."""
         objective = self.program.objective
         if objective is None:
             return []
@@ -817,12 +711,7 @@ class Walk:
         return [Line(label='', left=sense, right=self._expression(objective.expression, self._context()))]
 
     def _constraints(self) -> list[Line]:
-        """Every constraint, then every set, then every curve: the order of the file's sections.
-
-        A ``sos:`` entry restricts which members of a family may be nonzero at
-        once, and a ``piecewise:`` entry what its link expressions may be
-        together. A solver holds both as constraints, so both print here.
-        """
+        """Every constraint, then every set, then every curve: the order of the file's sections, all rows to a solver."""
         return [
             *(self._constraint(name) for name in self.program.constraints),
             *(self._sos(key) for key in self.program.sos),
@@ -842,11 +731,8 @@ class Walk:
     def _definitions(self) -> list[Line]:
         """One line per named expression, sorted by name, defining it.
 
-        A use prints the symbol and the entry prints here, as a paper states a
-        quantity it names. Every declared one prints, used or not. Inlining
-        substitutes away the plain ones the math reads; a cased expression has
-        no single body to substitute, and an entry the math never reads has
-        nowhere to be substituted *into*, so both still print.
+        Every declared one prints, used or not; inlining leaves only those
+        [`defined`][] names.
         """
         return [self.definition(name) for name in self.defined()]
 
@@ -861,11 +747,8 @@ class Walk:
     def defined(self) -> list[str]:
         """The named expressions that print under their own symbol: every one, or only the unsubstitutable when inlining.
 
-        Inlining leaves a name standing only where substitution cannot reach
-        it — a cased expression, an entry the objective and constraints never
-        read, which is a quantity reported back rather than solved for, and a
-        term this file adds to a sum, which the math reads only as that sum's
-        symbol.
+        A cased expression, an entry the math never reads, and a term a file adds
+        to a sum cannot be substituted.
         """
         entries = self.program.expressions
         if not self.inline_expressions:
@@ -893,11 +776,7 @@ class Walk:
         )
 
     def condition(self, name: str) -> Line:
-        """The line defining one named condition, ``symbol ⟺ condition`` over its frame.
-
-        A named condition is true or false rather than a value, so it is defined with ⟺
-        where an expression is defined with =; every use prints the symbol.
-        """
+        """The line defining one named condition, ``symbol ⟺ condition`` over its frame."""
         entry = self.program.conditions[name]
         frame = list(entry.dims)
         ctx = self._context(frame)
@@ -911,14 +790,8 @@ class Walk:
     def line(self, name: str) -> Line:
         """The one line *name* prints as: a named expression, a named condition, a constraint, a set, a curve, an assumption, or a variable's domain.
 
-        An assumption is looked up where the document prints it from, so a
-        condition a curve's method states is a line a reader can ask for
-        before the curve is written out.
-
         Raises:
-            SchemaError: *name* is declared as none of the seven, or as two — a
-                constraint may share a variable's name, and one line prints
-                one of them.
+            SchemaError: *name* is declared as none of the seven, or as two.
         """
         program = self.program
         kinds = {
@@ -944,13 +817,7 @@ class Walk:
         return kinds[found[0]][1](name)
 
     def _arms(self, node: Cases, ctx: _Context) -> list[tuple[str, str]]:
-        """Each region as its value and the words saying where it applies.
-
-        Which region is the fallback is a fact about the math, so the *walk*
-        says "if" or "otherwise" and a Format only stacks the rows: the last
-        region is the ``otherwise``, since resolution builds it as the
-        remainder of the others, and its mask is never printed.
-        """
+        """Each region as its value and the words saying where it applies; the last is the ``otherwise``, its mask unprinted."""
         *stated, last = node.regions
         arms = [(self._expression(region.value, ctx), self._arm_condition(region.when, ctx)) for region in stated]
         return [*arms, (self._expression(last.value, ctx), self.format.prose('otherwise'))]
@@ -998,12 +865,7 @@ class Walk:
     # -- assumptions -------------------------------------------------------
 
     def _assumptions(self) -> list[Line]:
-        """What the spec assumes of its data, in the order a program carries it.
-
-        A curve's conditions stand here with the file's own, because the
-        method states them in the same language: the reader sees every
-        condition the data is held to, whoever stated it.
-        """
+        """What the spec assumes of its data, in the order a program carries it, a curve's conditions with the file's own."""
         return [self._assumption(name) for name in self.program.assumptions]
 
     def _assumption(self, name: str) -> Line:
@@ -1021,13 +883,10 @@ class Walk:
     def _piecewise(self, name: str) -> Line:
         """One ``piecewise:`` entry as the curve it states, over the ``dims:`` it states one per coordinate of.
 
-        The links' expressions are a point, and the entry says that point lies
-        on the piecewise-linear locus through the breakpoints. A bounded link
-        states one side of the locus instead. Beside one pinned link the locus
-        prints as the function of it that it is, and the bounded link's own
-        sign says which side; beside more, the point lies on the locus plus
-        the cone the signs span, ``{0}`` for a pinned coordinate and a
-        half-line for a bounded one.
+        The links' expressions are a point on the locus through the breakpoints.
+        Beside one pinned link the locus prints as a function of it, the bounded
+        link's sign saying which side; beside more, the point lies on the locus
+        plus the cone the signs span.
         """
         entry = self.program.piecewise[name]
         frame = list(entry.frame)
@@ -1049,12 +908,7 @@ class Walk:
         return Line(label=name, left=left, right=right, condition=self._quantified(frame, where, ctx))
 
     def _link(self, link: Link, ctx: _Context) -> tuple[str, str]:
-        """One link's point coordinate and its breakpoints, each a family where the link walks a dimension table.
-
-        A walked link is one coordinate per fine index that maps to the curve's
-        own, so it prints as the family over those, which is what ties them to
-        the one curve rather than to a curve each.
-        """
+        """One link's point coordinate and its breakpoints, each a family over the fine indices where the link walks a dimension table."""
         dims = list(self.program.parameters[link.values].dims)
         if not link.walks:
             return self._expression(link.expression, ctx), ctx.indexed(self.symbols.name[link.values], dims)
@@ -1067,11 +921,7 @@ class Walk:
         )
 
     def _walked(self, link: Link, ctx: _Context) -> tuple[str, _Context]:
-        """The fine indices a walked link's family runs over, and the context its members read under.
-
-        The members are every index the join adds whose row in the dimension table
-        reads the curve's own coordinate at the columns it drops.
-        """
+        """The fine indices a walked link's family runs over, and the context its members read under."""
         walk = link.walk
         assert walk is not None
         dummies: dict[str, str] = {}
@@ -1089,13 +939,8 @@ class Walk:
     def _locus(self, entry: Piecewise, values: list[str], admitted: Mask | None, ctx: _Context) -> str:
         """The set the links lie on: the curve through the breakpoints, or the hull ``convex`` relaxes it onto.
 
-        A binary gate multiplies it, which is what gating a curve does — the
-        weights sum to the gate, so the locus is the origin where the gate is 0
-        and the curve where it is 1. Under an integer gate the expansion writes
-        the same incremental rows, which start each link at the first
-        breakpoint times the gate and bound every fill by it. The product is
-        then not the locus, which is ``g·v₀ + min(g, 1)·(curve - v₀)``: the origin at 0, and
-        the curve moved by ``(g - 1)·v₀`` from 1 up.
+        A binary gate multiplies it. Under an integer gate the locus is
+        ``g·v₀ + min(g, 1)·(curve - v₀)``, as the incremental rows state.
         """
         operator = self._op('hull' if entry.method == 'convex' else 'curve')
         through = self.format.subscript(operator, [self._breakpoints(entry, admitted, ctx)])
@@ -1116,11 +961,7 @@ class Walk:
         return entry.activity is not None and self.program.variables[entry.activity.variable].domain == 'integer'
 
     def _first_point(self, entry: Piecewise, admitted: Mask | None, ctx: _Context) -> str:
-        """The links' values at the first breakpoint each curve runs through, the least one a ragged ``where:`` admits.
-
-        The incremental rows stand there, so it is the point an integer gate
-        moves the curve by.
-        """
+        """The links' values at the first breakpoint each curve runs through, the point an integer gate moves the curve by."""
         over = self.symbols.set[entry.along]
         if admitted is not None:
             over = self.format.set_of(self._membership(entry.along), self._condition(admitted.root, ctx))
@@ -1128,11 +969,7 @@ class Walk:
         return self._tuple([self._link(link, first)[1] for link in entry.links])
 
     def _breakpoints(self, entry: Piecewise, admitted: Mask | None, ctx: _Context) -> str:
-        """Which breakpoints the curve runs through: every one of the dimension, or the ones a ragged ``where:`` admits.
-
-        A ``where:`` over the frame alone prints on the quantifier instead,
-        because it says which curves exist rather than how far each runs.
-        """
+        """Which breakpoints the curve runs through: every one, or those a ragged ``where:`` admits."""
         over = self._membership(entry.along)
         if admitted is None:
             return over
@@ -1141,14 +978,9 @@ class Walk:
     def _gate(self, entry: Piecewise, ctx: _Context) -> str:
         """The factor an ``activity:`` puts on the locus, or ``''`` where the entry has none.
 
-        The gate prints as each curve reads it: the variable on the curve's
-        own frame, or read through its dimension table. Where some curve does not read
-        it, off a masked variable or where a dimension table declared
-        ``missing: absent`` has no row, the factor is the gate where it is
-        read and 1 elsewhere: the two rows the expansion writes
-        there, because a gate that is not there takes its row with it and would
-        leave the curve unstated rather than ungated. ``missing: 0`` is the
-        other reading and pins the curve off, which is the factor on its own.
+        The gate prints as each curve reads it. Where some curve does not read it,
+        the factor is the gate where read and 1 elsewhere, as the expansion's two
+        rows state; ``missing: 0`` pins the curve off.
         """
         if (gate := entry.activity) is None:
             return ''

@@ -102,13 +102,10 @@ NUMERIC_DTYPES: frozenset[ParameterDtype] = frozenset({'float', 'int'})
 class ExpressionResolver:
     """One resolution walk over an expression, and the three things every step of it reads.
 
-    A node that cannot be built comes back as ``None`` with its refusal
-    appended to ``errors``; every sibling is still read, so an entry
-    with two faults reports both. ``formals`` are a macro template's formals:
-    a formal has no kind until a call site binds it, so a node one stands
-    under is ``None`` with nothing appended. ``frame`` is the dims of the
-    entry, or ``None`` where it has none; it decides which rewrite a refusal
-    where two operands meet gives.
+    A node that cannot be built is ``None`` with its refusal appended, and every
+    sibling is still read. A node a macro formal stands under is ``None`` with
+    nothing appended. ``frame`` is the dims of the entry, and decides the
+    rewrite where two operands meet.
     """
 
     ns: Namespace
@@ -124,12 +121,8 @@ class ExpressionResolver:
     def build(self, node: ParsedNode) -> Expression | None:
         """The program tree *node* stands for, held to [`MAX_RESOLVED_DEPTH`][] before anything walks it.
 
-        Every macro call under *node* is substituted first, so nothing here
-        reads a macro, and a call may stand wherever what its template
-        expands to may. The depth is measured with every named expression
-        written in, since that is the tree every later pass recurses over,
-        and measured with an explicit stack, since a recursion would be the
-        crash it prevents.
+        Macro calls are substituted first. The depth counts every named expression
+        written in, measured with an explicit stack.
         """
         try:
             expanded = expand(node, self.ns, self.context)
@@ -147,11 +140,7 @@ class ExpressionResolver:
         return None
 
     def arith(self, node: ParsedNode) -> Expression | None:
-        """The program node *node* stands for, or ``None``.
-
-        The grammar reads a label, a list, a column selection and a condition
-        wherever a term may stand, so what is not a number is refused here.
-        """
+        """The program node *node* stands for, or ``None``: a label, a list, a selection or a condition is refused here."""
         if isinstance(node, NumberNode):
             return Constant(node.value, dims=())
         if isinstance(node, NameNode):
@@ -233,13 +222,7 @@ class ExpressionResolver:
         return False
 
     def _name(self, node: NameNode) -> Expression | None:
-        """A bare name as the variable, parameter or named expression it declares; a dimension or dimension table is not a value.
-
-        A named expression arrives as the one node [`Namespace.named`][]
-        built for it; the cast is the one place a
-        [`ExpressionReference`][mathspec.program.ExpressionReference] enters a tree typed as a program's,
-        which lowering makes true.
-        """
+        """A bare name as the variable, parameter or named expression it declares; a dimension or dimension table is not a value."""
         if node.name in self.formals:
             return None
         if node.name in self.ns.conditions or node.name in self.ns.given_conditions:
@@ -276,12 +259,7 @@ class ExpressionResolver:
                 return None
 
     def _call(self, node: FunctionCallNode) -> Expression | None:
-        """An operator call as the node it is: its shape checked, and each kwarg read by the kind the operator declares for it.
-
-        Every argument is read even after one failed, so a call with two
-        faults reports both. A formal anywhere under the call builds nothing
-        and refuses nothing.
-        """
+        """An operator call as the node it is, every kwarg read by the kind the operator declares, so two faults report both."""
         if node.name not in BUILTINS:
             self.errors.append(f'{self.context}: {unknown_operator_message(node.name)}')
             return None
@@ -338,12 +316,7 @@ class ExpressionResolver:
         return self._translation(node.name, operand, along, amounts, edge, partition)
 
     def _sum(self, operand: Expression, over: tuple[str, ...] | None, columns: ColumnsNode | None) -> Expression | None:
-        """A plain sum over the dims *over* names, or a sum through a dimension table, grouped by *columns*.
-
-        Through a dimension table, the join and the sum over the axes it opens are one
-        call, so no axis is ever left open. A name in *over* that is no column
-        of the dimension table is a dim, summed away after the group-by.
-        """
+        """A plain sum over the dims *over* names, or a sum through a dimension table grouped by *columns*, which closes every axis it opens."""
         if columns is None:
             if over is None:
                 return self._bare_sum(operand)
@@ -377,10 +350,9 @@ class ExpressionResolver:
         return node
 
     def _at(self, operand: Expression, columns: ColumnsNode, fill: float | None) -> Expression | None:
-        """``at(x, by=dimension[column], missing=fill)``: *operand* read at the value of *columns* each row of the dimension table holds.
+        """``at(x, by=dimension[column], missing=fill)``: *operand* read at the value of *columns* each row holds.
 
-        A nonzero *fill* over a variable is refused for the reason
-        [`_edge_fits`][] refuses a nonzero ``edge=``.
+        A nonzero *fill* over a variable is refused, as [`_edge_fits`][] refuses a nonzero ``edge=``.
         """
         if fill is not None and fill != 0 and carries_variable(operand):
             self.errors.append(
@@ -437,13 +409,7 @@ class ExpressionResolver:
         return self._summed(operand, tuple(Axis(d) for d in sorted(inner)))
 
     def _edge_fits(self, operand: Expression, offset: int | str, *, wrap: bool, fill: float | None) -> bool:
-        """What a ``shift``'s ``edge=`` may say, and where saying nothing is an answer.
-
-        Every rule here is decidable from the file — whether the operand
-        carries a variable, whether the offset is named, what the edge is
-        written as — so a file breaking one is refused at load rather than by
-        whoever lowers it.
-        """
+        """What a ``shift``'s ``edge=`` may say, and where saying nothing is an answer, each rule decidable from the file."""
         if wrap:
             return True
         has_var = carries_variable(operand)
@@ -462,12 +428,7 @@ class ExpressionResolver:
         return True
 
     def _amount(self, value: ParsedNode, operator: str, key: str) -> int | str | None:
-        """``offset=`` or ``window=``: a whole number in the operator's range, or the name of a parameter.
-
-        Closed so that [`mathspec._dimensions._check_named_amount`][] sees
-        every parameter an amount carries, and so that a program's
-        ``offset`` and ``width`` are the ``int | str`` they say.
-        """
+        """``offset=`` or ``window=``: a whole number in the operator's range, or the name of a parameter."""
         words = AMOUNTS[operator]
         if (literal := literal_number(value)) is not None:
             if not (literal.value.is_integer() and literal.value >= words.minimum):
@@ -562,13 +523,7 @@ class ExpressionResolver:
         return value.name
 
     def _dual(self, node: FunctionCallNode) -> Dual | None:
-        """``dual(c)`` as the leaf it is, its one argument the name of a declared constraint.
-
-        Constraints sit outside the flat namespace, so this store is consulted
-        only here — a bare name in arithmetic never reaches it. A dual standing
-        where the math is built is refused separately
-        ([`check_expression`][]); this pass only types the name.
-        """
+        """``dual(c)``, its one argument the name of a declared constraint; [`check_expression`][] refuses one where the math is built."""
         (value,) = node.args
         if self._formal(value):
             return None
@@ -585,11 +540,7 @@ class ExpressionResolver:
         return Dual(value.name, dims=sorted_dims(declared.dims))
 
     def _over(self, value: ParsedNode, operator: str, *, table: bool) -> tuple[str, ...] | None:
-        """``over=``: a dimension or a list of them, and beside ``by=`` the columns of the dimension table too, each a bare name.
-
-        Beside ``by=`` a name is read against the dimension table in [`_grouping`][],
-        so only a plain sum checks its names here.
-        """
+        """``over=``: a dimension or a list of them, each a bare name; beside ``by=``, [`_grouping`][] reads them."""
         if self._formal(value):
             return None
         if isinstance(value, ColumnsNode):
@@ -620,11 +571,7 @@ class ExpressionResolver:
         return names if len(self.errors) == found else None
 
     def columns_ref(self, value: ParsedNode, operator: str, key: str) -> ColumnsNode | None:
-        """A kwarg naming columns of one dimension table, ``dimension[column, …]``, each a column the dimension table declares.
-
-        The dimension table is written once and its columns after it, so one call
-        reads one dimension table by the grammar alone.
-        """
+        """A kwarg naming columns of one dimension table, ``dimension[column, …]``, each a column the table declares."""
         if self._formal(value):
             return None
         if not isinstance(value, ColumnsNode):
@@ -679,11 +626,9 @@ class ExpressionResolver:
     ) -> tuple[JoinColumns, tuple[str, ...]] | None:
         """How ``sum(x, over=..., by=dimension[...])`` joins the dimension table, and the dims it sums away with no column.
 
-        A name in *over* is a column of the dimension table where it has one, and a
-        dimension otherwise, summed away after the group-by. The entry
-        refuses a column named after a dimension it is not over, so the two
-        readings never disagree. Every column a call touches is written in it,
-        so a dimension table may gain a column without changing what the call means.
+        A name in *over* is a column of the table where it has one, and a dimension
+        otherwise, summed after the group-by. Every column a call touches is written
+        in it, so a table may gain a column without changing what the call means.
         """
         name, into_roles = columns.table, columns.columns
         ns, shape = self.ns, self.ns.tables[name].view(operand.dims)
@@ -749,16 +694,10 @@ class ExpressionResolver:
     ) -> JoinColumns | None:
         """How ``at`` reads the columns *columns* names, at an operand carrying *inner*.
 
-        The operand is joined on the named columns, and on each other key
-        column over a dim it carries that the named columns do not already
-        match. The rest of the key arrives. So a map into its own dimension
-        joins on the non-key column alone, and the key column arrives.
-
-        An operand over a dimension with members, and over none of them, is
-        spread onto the members instead ([`_spread`][]). An operand over a
-        member the call does not name reads the view keyed by the members
-        ([`reads_flat`][]). A refusal names *operand* in its rewrite, where the
-        call reads an expression.
+        The operand is joined on the named columns and on each other key column over
+        a dim it carries; the rest of the key arrives. An operand over a dimension
+        with members and none of them is spread onto the members ([`_spread`][]),
+        and one over an unnamed member reads the members-keyed view ([`reads_flat`][]).
         """
         name, call = columns.table, f'at(by={columns})'
         shape = self.ns.tables[name]
@@ -786,11 +725,8 @@ class ExpressionResolver:
     def reads_flat(self, columns: ColumnsNode, inner: frozenset[str]) -> bool:
         """Whether ``at`` by *columns* reads the view keyed by the members, at an operand carrying *inner*.
 
-        It does where the operand is not over the dimension, the call names
-        mappings only, and the operand carries a member that no named column
-        is over. The call then joins on that member, as a ``sum`` of the
-        operand would, and the result is over the members. A call that names a
-        member reads the operand at each tuple, so it lands on the dimension.
+        It does where the operand is not over the dimension, the call names mappings
+        only, and the operand carries a member no named column is over.
         """
         name = columns.table
         members = set(self.ns.spec.dimensions[name].members)
@@ -803,12 +739,7 @@ class ExpressionResolver:
         return columns.table in inner and not inner & members and set(columns.columns) <= members
 
     def _spread(self, columns: ColumnsNode, operand: Expression | None) -> JoinColumns | None:
-        """How ``at`` spreads an operand over the dimension *columns* names onto the members of that dimension.
-
-        The members together identify one tuple, so the call lists every one:
-        a result over some of them has several tuples at a coordinate, which is
-        a sum.
-        """
+        """How ``at`` spreads an operand over the dimension *columns* names onto its members, every one listed, since they identify one tuple."""
         name, call = columns.table, f'at(by={columns})'
         shape = self.ns.tables[name]
         members = tuple(r for r in shape.values if r in self.ns.spec.dimensions[name].members)
@@ -845,12 +776,9 @@ class ExpressionResolver:
     def partition(self, columns: ColumnsNode, operator: str, along_dim: str, inner: Iterable[str]) -> Partition | None:
         """How a partition (``shift``, ``sum_back``, ``position``) steps along the dimension table *columns* names, at an operand carrying *inner*.
 
-        It reads the view of the dimension table that *inner* selects
-        ([`view`][mathspec.program.DimensionTable.view]). It steps along the one key
-        column over *along_dim* (a key has one column per dimension), joins on
-        the other key columns and groups by the non-key columns *columns* names.
-        ``None`` where the view has no key column over that dimension, or
-        *columns* names a key column.
+        It steps along the key column over *along_dim* in the view *inner* selects,
+        joins on the other key columns and groups by the columns named. ``None``
+        where the view has no key column over that dimension, or *columns* names one.
         """
         context = self.context
         name, within_roles = columns.table, columns.columns
@@ -921,12 +849,7 @@ def _undeclared_dim(context: str, operator: str, call: str, name: str, ns: Names
 
 
 def _lookup_rewrite(name: str, columns: tuple[str, ...], plain: tuple[str, ...], operand: str) -> str:
-    """The ``at`` a sum of *operand* that groups by the whole key means, with its plain dims summed around it.
-
-    The columns the sum joins on become the columns ``at`` reads. A dim in
-    ``over=`` with no column of the dimension table is summed after the group-by, so
-    the rewrite sums it around the ``at`` too, or that dim stays in the frame.
-    """
+    """The ``at`` a sum of *operand* that groups by the whole key means, with its plain dims summed around it."""
     lookup = f'at({operand}, by={name}[{", ".join(columns)}])'
     return f'sum({lookup}, over={shown(plain)})' if plain else lookup
 
@@ -956,13 +879,7 @@ def _without_sign(value: ParsedNode) -> ParsedNode:
 
 
 def _vacates(offset: int | str) -> bool:
-    """Whether a translation leaves anything behind.
-
-    A literal zero step reaches every coordinate from itself, so there is no
-    vacated position for an ``edge=`` to answer for and the refusal has
-    nothing to refuse. A *named* offset may be zero in the data and is not
-    known here, so it vacates until proved otherwise.
-    """
+    """Whether a translation leaves anything behind: a literal zero step does not, and a named offset may."""
     return offset != 0
 
 
@@ -977,10 +894,8 @@ def condition_compared(name: str, context: str) -> str:
 def _named_offset_edge_message(name: str) -> str:
     """Why a named offset must say what the vacated positions contribute.
 
-    The absent edge propagates through a presence frame keyed by the translated
-    dimension alone, and a per-entity offset vacates a different slot for each
-    entity — which that frame cannot say. Refused rather than answered wrongly
-    (#850); the two edges that write their own answer are allowed.
+    A per-entity offset vacates a different slot for each entity, which an
+    absent edge keyed by the translated dimension alone cannot say (#850).
     """
     return (
         f'shift(offset={name}) needs an edge=, because a named offset cannot leave its vacated positions '
@@ -1008,13 +923,7 @@ def _shift_over_data_message(context: str) -> str:
 
 
 def expand(node: ParsedNode, ns: Namespace, context: str) -> ParsedNode:
-    """Expand every macro call under *node*, which keeps the kind of node it is at its top.
-
-    Args:
-        node: The parsed tree.
-        ns: Where the macros are declared.
-        context: What an error names.
-    """
+    """Expand every macro call under *node*, which keeps the kind of node it is at its top; *context* is what an error names."""
     if not ns.spec.macros:
         return node
     return _expand(node, ns, context, ())
@@ -1041,9 +950,8 @@ def parse_template(name: str, macro: MacroSpec, context: str) -> ParsedNode:
 def _expand(node: ParsedNode, ns: Namespace, context: str, stack: tuple[str, ...]) -> ParsedNode:
     """*node* with every macro call under it substituted; *stack* is the macros this walk is inside.
 
-    A name a template reads is checked against the entries being resolved
-    here, where the macros it came through are known, so a cycle closed
-    through a macro is reported with the macros in its chain.
+    A name a template reads is checked for a cycle here, where the macros it
+    came through are known, so the chain names them.
     """
     if isinstance(node, NameNode) and stack and (refusal := ns.cycle(node.name, context, stack)) is not None:
         raise SchemaError(refusal)
@@ -1112,11 +1020,7 @@ def _names(name: str, listed: NameListNode, bindings: dict[str, ParsedNode], cal
 
 
 def _substitute_columns(node: ColumnsNode, bindings: dict[str, ParsedNode], caller: str) -> ColumnsNode:
-    """``dimension[column, …]`` with each formal in it replaced by the bare name bound to it.
-
-    A selection holds names only, so a formal there takes a name and nothing
-    else: a number or an expression has no place between the brackets.
-    """
+    """``dimension[column, …]`` with each formal in it replaced by the bare name bound to it, the only thing a selection holds."""
     names: list[str] = []
     for name in (node.table, *node.columns):
         bound = bindings.get(name)
@@ -1136,19 +1040,12 @@ def _substitute_columns(node: ColumnsNode, bindings: dict[str, ParsedNode], call
 
 
 def check_binary(node: Multiply | Divide | Power, context: str, *, ceiling: int) -> None:
-    """Check that *node* stays inside the degree its position allows.
-
-    Args:
-        node: The product, quotient or power to judge.
-        context: What to name in the message — the entry being read.
-        ceiling: The highest degree this position can honour — 2 in an
-            objective or a constraint, 1 everywhere else.
+    """Check that *node* stays inside the *ceiling* its position allows: 2 in an objective or a constraint, 1 elsewhere.
 
     Raises:
-        LanguageError: A product of two variable-carrying factors where the
-            position allows only degree 1 or where both factors are sums of
-            terms, a power over anything carrying a variable, a divisor carrying
-            a variable.
+        LanguageError: A product of two variable-carrying factors above the
+            ceiling or of two sums of terms, a variable under a power, or a
+            divisor carrying a variable.
     """
     where = f'{context}: ' if context else ''
     if isinstance(node, Power):
@@ -1172,15 +1069,7 @@ def check_binary(node: Multiply | Divide | Power, context: str, *, ceiling: int)
 
 
 def _degree(node: Expression) -> int:
-    """The polynomial degree *node* stands for, counted structurally.
-
-    A product adds its factors' degrees and a division keeps the dividend's
-    ([`check_binary`][] has already refused a divisor carrying a variable);
-    everything else — a sum, a reduction, a shape operator — is the highest
-    degree beneath it. No data, so this answers at ``check`` time, which is
-    what stops a cubic from reaching a consumer to be refused by whichever one
-    happens to notice.
-    """
+    """The polynomial degree *node* stands for, counted structurally: a product adds, a division keeps the dividend's."""
     if isinstance(node, VariableReference):
         return 1
     if isinstance(node, Multiply):
@@ -1227,21 +1116,12 @@ def _check_single_term_factor(node: Multiply, where: str) -> None:
 
 
 def _multi_term(node: Expression) -> bool:
-    """Whether *node* stands for more than one variable term at a coordinate.
-
-    A reduction does, and so does an addition of two variable-carrying
-    operands; a product is multi-term exactly when one of its factors is, a
-    coefficient not multiplying the count. Structural, so it needs no data.
-    """
+    """Whether *node* stands for more than one variable term at a coordinate; a coefficient does not multiply the count."""
     return any(_joins_terms(found) for found in walk(node))
 
 
 def _joins_terms(node: Expression) -> bool:
-    """Whether *node* itself makes several terms of one: a reduction over a variable, or a sum of two variable-carrying sides.
-
-    A lookup and a translation re-index and are not reductions: they move a
-    term, leaving one term where there was one.
-    """
+    """Whether *node* itself makes several terms of one: a reduction over a variable, or a sum of two variable-carrying sides."""
     if isinstance(node, Sum | WindowSum):
         return carries_variable(node.operand)
     return isinstance(node, Add) and carries_variable(node.left) and carries_variable(node.right)
@@ -1250,9 +1130,8 @@ def _joins_terms(node: Expression) -> bool:
 def check_expression(node: Expression, context: str, *, ceiling: int = 1) -> None:
     """What the math admits at one position: no dual anywhere under *node*, then [`check_binary`][] everywhere in it.
 
-    Asked of the resolved tree, so a dual or a product reached through a
-    macro or a named expression is caught alongside one written in place.
-    What a plan node can represent is the consumer's question, not this one's.
+    Asked of the resolved tree, so a dual reached through a macro or a named
+    expression is caught too.
 
     Raises:
         LanguageError: A dual, which exists only after a solve; or what
@@ -1287,10 +1166,9 @@ def zero_divisor_refusals(
 ) -> list[str]:
     """A refusal for each ``missing: 0`` parameter or ``edge=0`` shift that can make a divisor under *expression* 0.
 
-    *guards* holds what [`spared_by`][] reads off the ``where`` mask of each
-    variable that is absent outside it, and *where* is the mask of the
-    declaration that holds *expression*. A named expression is not entered:
-    it is read over its own frame, so it is checked as its own entry.
+    *guards* holds what [`spared_by`][] reads off the mask of each variable
+    absent outside it, and *where* is the declaration's mask. A named
+    expression is checked as its own entry.
     """
     causes = dict.fromkeys(_zero_divisors(expression, parameters, guards, spared_by(where)))
     return [f'{context}: the divisor {cause}' for cause in causes]
@@ -1366,12 +1244,9 @@ def _factors(e: Expression) -> tuple[Expression, ...]:
 def _zero_in(e: Expression, parameters: Mapping[str, ParameterSpec], spared: frozenset[str]) -> str | None:
     """Why the file can make *e* 0, or ``None`` where it cannot.
 
-    The cause is a ``missing: 0`` parameter not in *spared*, or a shift
-    written ``edge=0`` or a lookup written ``missing=0``, which no guard
-    spares. A factor, the numerator of a
-    quotient, the base of a power, and the operand of a sum, a shift, a lookup
-    or a named expression make *e* 0 where they are 0; a sum of terms only
-    where every term is, so ``p + 1`` never is; a case where any region is.
+    The cause is a ``missing: 0`` parameter not in *spared*, or an ``edge=0`` or
+    ``missing=0``, which no guard spares. A sum of terms is 0 only where every
+    term is; a case where any region is.
     """
     match e:
         case ParameterReference(name=name):
@@ -1410,11 +1285,7 @@ def spared_by(mask: Mask | None) -> frozenset[str]:
 
 
 def _left_out(condition: Condition) -> frozenset[str]:
-    """The parameters *condition* is false at wherever their row is missing and reads as 0, down its ``AND`` spine.
-
-    A named condition's body was folded when the entry was read, so its spine
-    is read as it stands.
-    """
+    """The parameters *condition* is false at wherever their row is missing and reads as 0, down its ``AND`` spine."""
     match condition:
         case And(left=left, right=right):
             return _left_out(left) | _left_out(right)

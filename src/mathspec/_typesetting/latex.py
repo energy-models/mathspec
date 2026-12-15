@@ -190,13 +190,7 @@ class MarkdownFormat(LatexFormat):
 
     @override
     def equations(self, lines: list[Line], *, numbered: bool) -> str:
-        """One fenced block per equation, with the name *outside* the math.
-
-        A label is the name the file gives the line rather than a symbol, so it
-        sets as the code span prose has and math does not, and ``aligned`` has
-        nothing to line up across one-equation blocks. ``numbered`` is ignored:
-        ``aligned`` cannot carry numbers.
-        """
+        """One fenced block per equation, with the name outside the math as a code span; ``numbered`` is ignored."""
         del numbered
         blocks = []
         for line in lines:

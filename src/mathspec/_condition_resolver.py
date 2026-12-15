@@ -110,11 +110,7 @@ class _Plain(NamedTuple):
 
 
 def _any_tuple(name: str, members: tuple[str, ...], outside: list[str]) -> str:
-    """The test of the tuples of *name*, counted over the members in *outside*.
-
-    An entry short of a member cannot test a tuple at its coordinates, so the
-    rewrite asks whether any tuple matches.
-    """
+    """The test of the tuples of *name*, counted over the members in *outside*, which the entry is short of."""
     spelling = tuples_of(name, members)
     return f'count({spelling}, over={shown(tuple(sorted(outside)))}) >= 1' if outside else spelling
 
@@ -123,16 +119,10 @@ def _any_tuple(name: str, members: tuple[str, ...], outside: list[str]) -> str:
 class ConditionResolver:
     """One resolution walk over a condition, and the things every step of it reads.
 
-    A node that cannot be typed comes back as ``None`` with its refusal
-    appended to ``errors``; every sibling is still read, so a mask with two
-    faults reports both. ``self_variable`` is the variable whose own
-    ``where`` is being read, which may not ask whether it exists. ``frame`` is
-    the dims of the entry the condition is read in, or ``None`` where it has
-    none, as a named condition has. It decides the view each dimension table is read in
-    ([`view`][mathspec.program.DimensionTable.view]): keyed by its dimension where the
-    frame is over the dimension, and by its members otherwise. A side
-    that is an expression is built by an [`ExpressionResolver`][] over
-    the same namespace.
+    A node that cannot be typed is ``None`` with its refusal appended, and every
+    sibling is still read. ``self_variable`` may not ask whether it exists.
+    ``frame`` is the dims of the entry, and decides the
+    [`view`][mathspec.program.DimensionTable.view] each dimension table is read in.
     """
 
     ns: Namespace
@@ -146,13 +136,7 @@ class ConditionResolver:
         return ExpressionResolver(self.ns, self.context, self.errors, frame=self.frame)
 
     def _table(self, name: str) -> DimensionTable:
-        """The view of dimension table *name* that the frame reads.
-
-        It is the flat view where the frame is over a member of the dimension
-        and not over the dimension, or where there is no frame. A frame over
-        neither reads the dimension table keyed by its dimension, and the dim rules
-        refuse the read.
-        """
+        """The view of dimension table *name* the frame reads: flat unless the frame is over the dimension."""
         table = self.ns.tables[name]
         if table.flat is None or self.frame is None:
             return table.view(())
@@ -249,10 +233,7 @@ class ConditionResolver:
     def _operand(self, call: FunctionCallNode) -> Mask | None:
         """The one condition *call* reads, held to the keywords [`CONDITION_CALLS`][] gives the operator over a condition.
 
-        The arithmetic forms of these operators take more — an ``edge=``, a
-        ``within=`` — and each is refused rather than ignored, since a
-        condition answers the vacated coordinate itself and a grouped form
-        has nobody asking for it yet.
+        A keyword only the arithmetic form takes is refused rather than ignored.
         """
         name = call.name
         required, usage = CONDITION_CALLS[name]
@@ -279,12 +260,9 @@ class ConditionResolver:
     def _operand_frame(self, call: FunctionCallNode) -> frozenset[str] | None:
         """The frame of the condition *call* reads, or ``None`` where this walk has none.
 
-        A count is over the dimension it counts along as well. An ``at``
-        through a dimension with members gathers onto the dimension or
-        spreads from it, so its operand is over the dimension where the frame
-        is not, and the reverse. Where the frame is over the dimension, the
-        operand is also over the dimensions of the columns the ``at`` reads,
-        so a test of the tuples of another dimension finds those members.
+        A count is over the dimension it counts along too. An ``at`` through a
+        dimension with members moves its operand between the dimension and its
+        members, so a tuple test of another dimension finds those members.
         """
         if self.frame is None:
             return None
@@ -300,11 +278,7 @@ class ConditionResolver:
         return self.frame
 
     def _column_defined(self, node: ColumnsNode) -> Condition | None:
-        """``subject[mapping]`` alone: true where the row at the frame's coordinates has a label in the mapping.
-
-        ``dimension[members]`` alone, naming every member of a dimension with
-        members, is true at the tuples the dimension lists.
-        """
+        """``subject[mapping]`` alone, true where the row has a label; ``dimension[members]`` is true at the tuples it lists."""
         ns, context, name = self.ns, self.context, node.table
         members = ns.spec.dimensions[name].members if name in ns.spec.dimensions else ()
         if set(node.columns) & set(members):
@@ -340,13 +314,7 @@ class ConditionResolver:
         return DimensionTableDefined(name, tuple(sorted(shape.dim(k) for k in shape.key)), column)
 
     def _tuples_listed(self, node: ColumnsNode, members: tuple[str, ...]) -> DimensionTableDefined | None:
-        """``dimension[members]`` alone: true at the tuples the dimension lists, read at its members.
-
-        It names every member and nothing else, because a tuple is one label
-        and a condition reads the members of a dimension only through a
-        spelling that names them. In an entry over the dimension every
-        coordinate is a tuple it lists.
-        """
+        """``dimension[members]`` alone: true at the tuples the dimension lists, read at its members, every one named."""
         name = node.table
         outside = [] if self.frame is None or name in self.frame else [m for m in members if m not in self.frame]
         spelling = _any_tuple(name, members, outside)
@@ -371,11 +339,9 @@ class ConditionResolver:
         return DimensionTableDefined(name, members)
 
     def _condition_call(self, node: FunctionCallNode) -> Condition | None:
-        """``shift(<condition>, along=, offset=)`` or ``at(<condition>, by=dimension[column])`` — the two operators that read a condition and answer one.
+        """``shift(<condition>, …)`` or ``at(<condition>, …)``, the two operators that read a condition and answer one.
 
-        ``count`` answers a number, so it stands on a comparison's side and
-        [`_count`][] reads it there. Anything else naming a condition is
-        refused here rather than resolved into arithmetic it cannot be.
+        ``count`` answers a number, so [`_count`][] reads it on a comparison's side.
         """
         context = self.context
         if node.name == 'count':
@@ -420,12 +386,7 @@ class ConditionResolver:
         return TranslatedCondition(mask, along.name, int(offset.value), mask.dims)
 
     def _joined(self, node: FunctionCallNode, mask: Mask) -> Condition | None:
-        """``at(<condition>, by=dimension[column])`` — the condition read through a dimension table, as ``at`` reads an array.
-
-        The columns are read by the rules an expression's ``at`` is, so the one
-        refusal a file meets for a bad read is the same in a ``where:`` and in
-        an expression.
-        """
+        """``at(<condition>, by=dimension[column])``, its columns read by the rules an expression's ``at`` is."""
         columns = self._expressions.columns_ref(node.kwargs['by'], 'at', 'by')
         by = None if columns is None else self._expressions.lookup(columns, frozenset(mask.dims))
         if by is None:
@@ -438,13 +399,7 @@ class ConditionResolver:
         return JoinedCondition(mask, by, sorted_dims(dims))
 
     def _count(self, call: FunctionCallNode, node: ComparisonNode) -> Condition | None:
-        """``count(<condition>, over=<dims>) <op> <integer>`` — how many coordinates the condition admits.
-
-        The reduction leaves every dim but those in ``over``, so the count is
-        one number per remaining coordinate and a claim about each group needs
-        no word for the group. Over a list, it counts the combinations of their
-        labels.
-        """
+        """``count(<condition>, over=<dims>) <op> <integer>``: how many coordinates the condition admits, per remaining coordinate."""
         context = self.context
         if (mask := self._operand(call)) is None:
             return None
@@ -489,12 +444,9 @@ class ConditionResolver:
     def _comparison(self, node: ComparisonNode) -> Condition | None:
         """``side <op> side``, read for what each side is.
 
-        A ``count()`` or a ``position()`` call on the left is the form of
-        that name. A name against a literal or a second column is the plain
-        form the dtype rules are written for, unless a side names a parameter
-        or an ``expressions:`` entry against the other, which is arithmetic
-        however plain it looks. Everything else is a comparison of
-        expressions.
+        A ``count()`` or ``position()`` call on the left is that form; a name against
+        a literal or a column is the plain form; anything a value reaches is a
+        comparison of expressions.
         """
         if isinstance(node.left, FunctionCallNode) and node.left.name == 'count':
             return self._count(node.left, node)
@@ -517,12 +469,7 @@ class ConditionResolver:
         return self._plain_comparison(plain)
 
     def _plain(self, node: ComparisonNode) -> _Plain | None:
-        """The comparison as ``name <op> literal`` or ``name <op> name``, or ``None`` where the language reads it as arithmetic.
-
-        A side that is arithmetic makes it so, and so does a name that is a
-        value — a parameter or an ``expressions:`` entry — against another,
-        however plain the two look.
-        """
+        """The comparison as ``name <op> literal`` or ``name <op> name``, or ``None`` where it is arithmetic."""
         ns = self.ns
         left, right = _entry(node.left), node.right
         value: float | str | _Entry | None
@@ -543,12 +490,7 @@ class ConditionResolver:
         return _Plain(left, node.op, value)
 
     def _expression_comparison(self, node: ComparisonNode) -> ExpressionComparison | None:
-        """``expression <op> expression``: each side expanded, typed and held to what a mask may read.
-
-        A side is read as an expression is — macros and named expressions
-        expand, every operator and dim rule applies — except that it names no
-        variable and no dual, since a mask is built before either exists.
-        """
+        """``expression <op> expression``: each side read as an expression is, naming no variable and no dual."""
         ns, context = self.ns, self.context
         found = len(self.errors)
         sides: list[Expression] = []
@@ -651,11 +593,7 @@ class ConditionResolver:
         return DimensionPosition(dimension, node.op, position, partition)
 
     def _plain_comparison(self, plain: _Plain) -> Condition | None:
-        """``name <op> literal``, or the one structural form ``table <op> table``.
-
-        A bare word on the right that the file declares nowhere is the label
-        it spells, as ``tech == wind`` is.
-        """
+        """``name <op> literal``, or ``table <op> table``; a bare undeclared word on the right is the label it spells."""
         ns, context = self.ns, self.context
         left, op = plain.left, plain.op
         named = [side for side in (left, plain.value) if isinstance(side, _Entry)]
@@ -757,12 +695,7 @@ class ConditionResolver:
         return DimensionTablePairComparison(left.name, left_column, right.name, right_column, op, dims)
 
     def _table_column(self, side: _Entry, op: ComparisonOperator) -> str | None:
-        """The non-key column a where-comparison on the dimension table *side* names reads, or the refusal.
-
-        A comparison reads one label per coordinate, so the column is one the
-        key of the view determines: a mapping, or a member where the frame is
-        over the dimension.
-        """
+        """The column a comparison on the dimension table *side* reads, one the key of the view determines, or the refusal."""
         context, name, column, spelling = self.context, side.name, side.column, str(side)
         assert column is not None, 'a bare name is no table'
         shape = self._table(name)
@@ -778,12 +711,7 @@ class ConditionResolver:
         return column
 
     def _inequality_rewrite(self, left: _Entry, op: ComparisonOperator, dtype: DeclaredDtype) -> str:
-        """What to write in place of an inequality on a value whose dtype does not define one.
-
-        Only an ordered dimension has a place to select by, so only it is told
-        about ``position()``; everywhere else that hint names a construct that
-        cannot apply.
-        """
+        """What to write in place of an inequality on a value whose dtype defines none: ``position()`` on an ordered dimension."""
         if dtype == 'bool':
             return f"Test the bare name, '{left}' or 'not {left}'"
         name = left.name
@@ -794,12 +722,10 @@ class ConditionResolver:
     def _typed_literal(
         self, left: _Entry, op: ComparisonOperator, value: float | str, dtype: DeclaredDtype
     ) -> float | str | datetime.date | None:
-        """The comparison's literal, checked against the declared dtype.
+        """The comparison's literal, checked against the declared dtype, or ``None`` with the refusal recorded.
 
-        Getting it wrong is silent: polars reads a datetime column against an
-        integer as an epoch offset, so ``snapshot > 0`` drops every coordinate
-        before 1970 without a word (#460). Returns ``None`` once it has recorded
-        an error.
+        A wrong one is silent: a datetime column against an integer reads as an
+        epoch offset (#460).
         """
         context = self.context
 
@@ -893,11 +819,7 @@ def _not_a_condition(context: str, node: ParsedNode) -> str:
 
 
 def _decided_count(op: str, value: float) -> str | None:
-    """Whether comparing a count with *op* against *value* is settled by the count never being negative.
-
-    Returns ``'every'`` where the comparison always holds, ``'no'`` where it
-    never does, and ``None`` where the data decides.
-    """
+    """``'every'`` or ``'no'`` where a count is never negative settles the comparison, ``None`` where the data decides."""
     if value < 0:
         return 'every' if op in ('>', '>=', '!=') else 'no'
     if value == 0 and op in ('>=', '<'):
@@ -971,13 +893,8 @@ def _table_pair_error(
 ) -> str | None:
     """Why two dimension table columns may not be compared, or ``None`` where they may.
 
-    Each side is the entry the file wrote, the view of its dimension table and the
-    column. Both dimension tables are read at their keys, so the keys must be over the same
-    dimensions or no row carries both; and the two columns must be over one
-    dimension, or no value of one is ever a value of the other. Both wrong
-    answers are silent, and a build's data library decides which one. Two
-    columns over a dimension outside ``_INEQUALITY_DTYPES`` compare only with
-    == and !=.
+    The keys must be over the same dimensions, or no row carries both, and the
+    columns over one dimension, or no value of one is a value of the other.
     """
     (left_entry, ls, left_column), (right_entry, rs, right_column) = left, right
     comparison = f"'{left_entry} {op} {right_entry}'"

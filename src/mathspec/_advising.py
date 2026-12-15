@@ -75,10 +75,8 @@ def advice(spec: str | Path | Mapping[str, object] | Spec | Program) -> tuple[Ad
 def _given(program: Program) -> list[Advice]:
     """One note per entry the program reads and does not build.
 
-    A note rather than a refusal: the file is a spec somebody meant, and only
-    the consumer can tell whether the model it is layered onto provides the
-    name. An expression this file adds a term to is completed by `merge`
-    rather than by a host, so its note says that instead.
+    Only the consumer can tell whether the model a file is layered onto provides
+    the name. An expression the file adds a term to is completed by `merge`.
     """
     given = program.given
     written = {entry.adds_to for entry in program.expressions.values()}
@@ -117,14 +115,9 @@ def _term_note(name: str) -> str:
 def _never_an_axis(program: Program) -> list[Advice]:
     """One piece of advice per dimension nothing reaches.
 
-    A dimension a mapping is from or onto is reached: its labels are what
-    the mapping is checked against, and a ``where`` selects on them, so it is
-    in use even where nothing is indexed by it. A dimension only a given entry
-    indexes is reached too: the column exists, in another file. So is a
-    dimension with members that a ``where`` or a join reads by name, over its
-    members. Members and an
-    alias are no use of their own; a reached dimension reaches its
-    members, and a reached alias the dimension whose labels it has.
+    A dimension a mapping is from or onto is reached, and so is one only a given
+    entry indexes, or one with members that a ``where`` or a join reads by name.
+    A reached dimension reaches its members, and a reached alias its dimension.
     """
     reached: set[str] = set()
     for entry in (
@@ -161,21 +154,12 @@ def _never_an_axis(program: Program) -> list[Advice]:
 
 
 def _behind(dimension: Dimension) -> set[str]:
-    """The dimensions a label of *dimension* is made of: its members, or the dimension it aliases.
-
-    A member may be an alias, and an alias may be of a dimension with members,
-    so the caller follows these until nothing new is reached.
-    """
+    """The dimensions a label of *dimension* is made of: its members, or the dimension it aliases."""
     return {*dimension.over, *([dimension.alias] if dimension.alias is not None else [])}
 
 
 def _grouped_axes(program: Program) -> set[str]:
-    """The axes the expressions create beyond what any entry indexes.
-
-    ``sum(by=)`` groups onto its target and ``at()`` spreads onto its fine
-    dimension: either way, the dims the join groups by and did not join on,
-    and the dimension whose dimension table it reads.
-    """
+    """The axes a join creates beyond what any entry indexes: the dims it groups by, and its dimension table."""
     axes: set[str] = set()
     for node in walk(*program.roots):
         if isinstance(node, Join):
@@ -191,13 +175,11 @@ def _grouped_axes(program: Program) -> set[str]:
 def unbounded_notes(program: Program) -> list[Advice]:
     """Name every variable the objective can drive to infinity unopposed.
 
-    A variable is unbounded when no constraint names it and its bound is open
-    on the side the sign of its objective term improves toward: under
-    ``minimize`` a ``+v`` term runs down toward ``lower``. A curve's links and
-    a set's variable count as named, as the rows they expand into would. A
-    sign that is not decidable without data (a parameter coefficient, or
-    occurrences of both signs) and a bound that names a parameter claim
-    nothing, and a given column has its bounds where it is built.
+    A variable is unbounded when no constraint names it and its bound is open on
+    the side its objective term improves toward: under ``minimize`` a ``+v`` term
+    runs down toward ``lower``. A curve's links and a set's variable count as
+    named. A sign that data decides, and a bound that names a parameter, claim
+    nothing.
     """
     if program.objective is None:
         return []
@@ -244,10 +226,7 @@ def _times(sign: Sign, other: Sign) -> Sign:
 def _coefficient_sign(node: Expression) -> Sign:
     """The sign *node* scales a term by, or ``None`` unless it is a signed constant.
 
-    ``-2`` lowers to a negation over a constant, so the sign of a literal
-    coefficient is not always on the node itself, and a named one is its
-    body's. Zero is ``None`` on purpose: a term multiplied away is not in the
-    objective, so the variable it names is driven nowhere.
+    Zero is ``None``: a term multiplied away drives its variable nowhere.
     """
     if isinstance(node, Negate):
         return _flip(_coefficient_sign(node.operand))
@@ -261,12 +240,8 @@ def _coefficient_sign(node: Expression) -> Sign:
 def _record_signs(node: Expression, sign: Sign, signs: dict[str, Sign]) -> None:
     """Record the sign each variable under *node* carries into the objective.
 
-    A variable reached twice with different signs, or once with an undecidable
-    one, lands on ``None``, which claims nothing. A reduction, a re-index, a
-    window and a cases selection pass *sign* to their children unchanged; a
-    power carries no sign in either half. A Constant, Parameter or Dual is a
-    variable-free leaf and contributes nothing — the Dual arm only keeps the
-    walk exhaustive, since the loader refuses one in any objective.
+    A variable reached with two signs, or an undecidable one, lands on ``None``,
+    which claims nothing.
     """
     if isinstance(node, VariableReference):
         signs[node.name] = sign if signs.setdefault(node.name, sign) == sign else None

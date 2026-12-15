@@ -47,12 +47,10 @@ _UNGATED = '_ungated'
 def _masks(where: str | None, along: str, *, ragged: bool) -> tuple[str | None, str | None, str | None]:
     """The entry's ``where:`` as three shapes of row read it: ``(mask, frame, exists)``.
 
-    A **ragged** where reads the breakpoint dim, so it says how far each curve
-    runs: a row over the frame and that dim takes it as written (*mask*), and
-    a row over the frame alone, which cannot read that dim, takes the count of
-    breakpoints it admits (*exists*). A where over the frame alone says which
-    curves exist: every row conjoins it as written (*frame*, and *exists*),
-    and no row is ragged (*mask* is ``None``).
+    A ragged where reads the breakpoint dim: a row over it takes the where as
+    written (*mask*), and one over the frame alone takes the count of
+    breakpoints it admits (*exists*). A where over the frame alone is conjoined
+    as written (*frame*, *exists*), and *mask* is ``None``.
     """
     if ragged:
         return where, None, f'count({where}, over={along}) > 0'
@@ -62,10 +60,8 @@ def _masks(where: str | None, along: str, *, ragged: bool) -> tuple[str | None, 
 def _all_of(*clauses: str | None) -> str | None:
     """The where admitting a row only where every clause given does, or ``None`` where none of them speaks.
 
-    A lone clause passes through as it was written, so an entry with no
-    ``where:`` emits exactly the string it always did. Joined clauses are
-    parenthesised, because a disjunction inside one of them would otherwise
-    bind only its last operand to the ``AND``.
+    A lone clause passes through as written; joined clauses are parenthesised,
+    so a disjunction inside one binds whole.
     """
     kept = [clause for clause in clauses if clause]
     if len(kept) <= 1:
@@ -91,11 +87,7 @@ def _neighbours(over: str, mask: str | None) -> str:
 
 
 def _edge(over: str, mask: str | None, end: Literal['first', 'last']) -> str:
-    """The first or last breakpoint of each curve: where the mask holds and does not one step outward.
-
-    The vacated edge of a ``shift`` in a ``where`` is false, which is what
-    makes the head and the tail of the axis their own edge.
-    """
+    """The first or last breakpoint of each curve: where the mask holds and does not one step outward, a vacated shift being false."""
     if mask is None:
         return f'position({over}) == {0 if end == "first" else -1}'
     return f'{_operand(mask)} AND NOT {_shifted(over, mask, 1 if end == "first" else -1)}'
@@ -123,17 +115,10 @@ def _interior(over: str, mask: str | None) -> str:
 def _curvature_required(curve: Piecewise) -> Curvature | None:
     """The curvature *curve*'s method is only exact for, or ``None`` if any shape works.
 
-    A bounded link binds from one side, and that side is the hull boundary the
-    weights are driven onto: ``>=`` reaches the lower one, which is the curve
-    itself only where the curve is convex. ``lp`` states that boundary as its
-    segment lines and ``convex`` relaxes the weights onto it, so the two rest
-    on the same shape and read the same sign for it. The opposite bend is
-    silently wrong rather than merely loose.
-
-    With both links pinned the weights range over the whole hull, and what
-    drives them within it is the objective rather than the entry. There the
-    most a method states is ``'either'``: a mixed curve is wrong whichever way
-    the pressure runs, and a single bend is exact one of the two ways.
+    A link bounded with ``>=`` drives the weights onto the lower hull, which is
+    the curve only where it is convex, and ``lp`` and ``convex`` rest on that
+    same shape. With both links pinned, the objective drives the weights, and
+    the most a method states is ``'either'``: a single bend.
     """
     if curve.method not in ('convex', 'lp'):
         return None
@@ -145,23 +130,12 @@ def _curvature_required(curve: Piecewise) -> Curvature | None:
 def assumptions_of(name: str, curve: Piecewise, where: str | None) -> dict[str, AssumptionSpec]:
     """What entry *name* assumes of its numbers, by the name the document prints and a refusal quotes.
 
-    Every curve assumes its breakpoints are there, because a missing row does
-    not shorten a curve. Under a ragged ``where:`` its tables are not
-    ``refused``, so a breakpoint missing inside the mask would read as their
-    ``missing:`` and, under ``missing: 0``, sit the curve on the origin. A walked link's breakpoints are over
-    its own rows, so each is asked of the rows that link reads the curve at,
-    under a name of its own. A curve has an x-axis only where two links tie
-    it, so the increasing condition — and the shape it is checked with —
-    exist only there; ``lp`` alone needs a segment to state a line for; a
-    ragged ``where:`` must mark one run.
-
-    Each condition is a where string over the parameters the file declared,
-    so *where* is the entry's ``where:`` as the file wrote it — a typed mask
-    has no text — and *curve* says how each row reads it. The expansion
-    writes the conditions into ``assumptions:``, and a spec that still
-    declares the entry derives the same text at load. Each is asked only
-    where a curve runs, so the ``where:`` goes into every one of them: a
-    spec written out and read back holds the data to what the entry did.
+    Every curve assumes its breakpoints are there, since a missing row does not
+    shorten a curve, a walked link under a name of its own. A curve tied by two
+    links assumes increasing breakpoints and a shape; ``lp`` a segment; a ragged
+    ``where:`` one run. Each condition is a where string, *where* being the
+    entry's ``where:`` as written, and goes under every condition, so a spec
+    written out holds the data to what the entry did.
     """
     d = curve.along
     mask, frame, exists = _masks(where, d, ragged=curve.ragged)
@@ -245,10 +219,8 @@ def _carried(curve: Piecewise) -> frozenset[str]:
 def _walked(text: str, dims: Iterable[str], link: Link | None) -> str:
     """*text*, over *dims*, as *link*'s row reads it: through its dimension table where the walk drops one of *dims*.
 
-    A gate over fewer dims than the curve may carry none the walk drops, and
-    then reads as written on the link's row, as a where does. The read names
-    the columns over *dims* alone, because ``at`` joins on every column it
-    names and *text* carries no other.
+    The read names the columns over *dims* alone, since ``at`` joins on every
+    column it names.
     """
     if link is None or link.walk is None or not set(dims) & set(link.walk.dropped_dims):
         return text
@@ -261,11 +233,8 @@ def _walked(text: str, dims: Iterable[str], link: Link | None) -> str:
 def _on_walk(text: str | None, link: Link, curve: Piecewise) -> str | None:
     """*text* as *link*'s row reads it, admitted only where the mapping it walks gives a label.
 
-    A mapping declared ``missing: absent`` may give a row no label, and there
-    the walked read of the curve is absent, so the row would pin the link's
-    expression to an empty sum, or to the first breakpoint under
-    ``incremental``. A where read through the mapping is already false
-    there, and under ``missing: refused`` every row has a label.
+    Where a ``missing: absent`` mapping gives none, the walked read is absent,
+    and the row would pin the link to an empty sum.
     """
     if link.walk is None or link.reads or (found := labelled(link.walk)) is None:
         return through(text, link, curve)
@@ -287,11 +256,7 @@ def _quoted(names: Iterable[str]) -> str:
 
 
 def _back(parameter: str, over: str, offset: int) -> str:
-    """*parameter* read *offset* breakpoints back, the vacated row filled with zero and excluded by the ``where``.
-
-    ``edge=0`` is what the language admits over data, and the mask beside it
-    is what keeps the invented zero from ever being read.
-    """
+    """*parameter* read *offset* breakpoints back with ``edge=0``, the invented zero kept out by the mask beside it."""
     return f'shift({parameter}, along={over}, offset={offset}, edge=0)'
 
 
@@ -308,11 +273,8 @@ def _bends(
 ) -> AssumptionSpec:
     """The curve bends the way *curvature* says, as a comparison of the two slopes at each breakpoint.
 
-    The slopes are compared as a cross-product rather than as two quotients,
-    so nothing divides by a run the increasing condition is what rules out.
-    ``either`` is one bend in *some* direction, which is a claim about the
-    whole axis rather than about a breakpoint: it counts the bends that go the
-    wrong way and asks that one of the two directions has none.
+    The slopes are compared as a cross product, so nothing divides by a run.
+    ``either`` counts the bends each way and asks that one direction has none.
     """
     d = curve.along
     rise, run = f'({y} - {_back(y, d, 1)})', f'({x} - {_back(x, d, 1)})'
@@ -346,13 +308,7 @@ def _bends(
 
 @dataclass(frozen=True)
 class Emitted:
-    """Every name one entry's expansion may write, spelled once for the emitter and the collision check.
-
-    Every name is reserved whichever method the entry declares: which method
-    writes which is the method's business, and a collision is the file's
-    either way. ``set`` holds the names a method that states a set writes
-    through [`emit`][].
-    """
+    """Every name one entry's expansion may write, reserved whichever method writes it; ``set`` holds what [`emit`][] writes."""
 
     name: str
     lam: str
@@ -400,12 +356,10 @@ class Emitted:
         return self.convexity + _UNGATED
 
     def written(self, method: PiecewiseMethod, *, gated: bool, ungated: bool) -> tuple[str, ...]:
-        """The variables and constraints [`expand`][mathspec.spec.Spec.expand] declares for an entry of *method*.
+        """The variables and constraints [`expand`][mathspec.spec.Spec.expand] declares for an entry of *method*, the set included.
 
-        *gated* is whether the entry names an ``activity:``, and *ungated*
-        whether some curve does not read it, as [`leaves_ungated`][] says. The set a
-        ``sos2`` or ``adjacency`` entry states is written out too, since
-        ``expand()`` writes every set.
+        *gated* is whether the entry names an ``activity:``, and *ungated* whether
+        some curve does not read it, as [`leaves_ungated`][] says.
         """
         if method == 'lp':
             return (self.chord, self.domain_lo, self.domain_hi)
@@ -456,23 +410,15 @@ class Emitted:
 def leaves_ungated(gate: VariableSpec | Variable, walk: JoinColumns | None = None) -> bool:
     """Whether a curve gated by *gate*, read through *walk* if any, can run ungated, which takes a second row.
 
-    A masked gate is absent off its mask, and there the curve sums to 1;
-    ``missing: 0`` reads the gate as 0 there instead, which one row states.
-    A mapping declared ``missing: absent`` may give a curve no label, and
-    there the read is absent whatever the gate's ``missing:``. Under
-    ``missing: refused`` every curve has one.
+    A masked gate is absent off its mask unless ``missing: 0`` reads it as 0,
+    and a ``missing: absent`` mapping may give a curve no label at all.
     """
     absent = walk is not None and walk.table.missing_at(walk.dropped) == 'absent'
     return absent or (gate.where is not None and gate.missing != 0)
 
 
 def gate_of(text: str) -> str | None:
-    """The variable an ``activity:`` names, or ``None`` where it is neither a bare name nor ``at(<name>, by=...)``.
-
-    The gate is a variable as written, or one read through a dimension table as
-    ``at`` reads it. What the ``by=`` names is resolution's to refuse, with
-    the refusals ``at`` gives.
-    """
+    """The variable an ``activity:`` names, bare or as ``at(<name>, by=...)``, or ``None``."""
     try:
         node = parse(text)
     except SchemaError:
@@ -489,11 +435,8 @@ def gate_of(text: str) -> str | None:
 def gate_text(text: str, gate: VariableSpec | Variable, read: Expression) -> tuple[str, str | None]:
     """The gate as a curve reads it, and the where a curve reads it under, or ``None`` where every curve does.
 
-    *text* is the ``activity:`` the file wrote, and *read* the expression it
-    resolved to. Where [`leaves_ungated`][] says a curve can run ungated,
-    the where is the read itself, which exists where the gate and the row of
-    label both do. Under ``missing: 0`` a walked gate reads 0 off its
-    mask, so the mapping alone decides, and that it gives a label is the where.
+    *text* is the ``activity:`` the file wrote, and *read* what it resolved to.
+    Where a curve can run ungated, the where is where the gate and the label exist.
     """
     walk = read.columns if isinstance(read, Join) else None
     if not leaves_ungated(gate, walk):
@@ -523,9 +466,8 @@ def resolve_links(name: str, pw: PiecewiseSpec, ns: Namespace, errors: list[str]
 def resolve_walks(name: str, pw: PiecewiseSpec, ns: Namespace, errors: list[str]) -> dict[str, JoinColumns] | None:
     """Entry *name*'s walks by link key, each read as ``at(..., by=)`` reads its dimension table, or ``None`` once one failed.
 
-    The expansion writes a walked row as ``at(<entry>_lam, by=<dimension>[<column>])``,
-    so a walk is held to every rule that call is held to, and refused here on
-    the link the file wrote. Each refusal is appended to *errors*.
+    A walked row is written as ``at(<entry>_lam, by=…)``, so a walk is held to
+    that call's rules and refused on the link the file wrote.
     """
     walks: dict[str, JoinColumns] = {}
     failed = False
@@ -552,9 +494,8 @@ def resolve_walks(name: str, pw: PiecewiseSpec, ns: Namespace, errors: list[str]
 def walked_columns(by: str, resolver: ExpressionResolver) -> ColumnsNode | None:
     """A ``by:`` key as ``at(..., by=)`` reads it, or ``None`` with its refusal appended to *resolver*'s errors.
 
-    The expansion pastes *by* into an ``at`` call as text, so anything but
-    ``dimension[column, ...]`` is refused before the text is read, and the
-    columns are then held to every rule ``at`` holds them to.
+    The expansion pastes *by* into an ``at`` as text, so anything but
+    ``dimension[column, ...]`` is refused first.
     """
     if (columns := columns_of(by)) is None:
         resolver.errors.append(
@@ -568,12 +509,7 @@ def walked_columns(by: str, resolver: ExpressionResolver) -> ColumnsNode | None:
 def resolve_gate(
     name: str, pw: PiecewiseSpec, variables: Mapping[str, Variable], ns: Namespace, errors: list[str]
 ) -> Gate | None:
-    """Entry *name*'s gate typed, *variables* being the spec's as lowered, or ``None`` once it failed.
-
-    The gate is resolved as the expression the file wrote, so a walked gate
-    is held to every rule ``at(..., by=)`` is held to before anything reads
-    its dimension table. Each refusal is appended to *errors*.
-    """
+    """Entry *name*'s gate typed as the expression the file wrote, or ``None`` once it failed."""
     assert pw.activity is not None
     variable = gate_of(pw.activity)
     assert variable is not None, 'reference_errors refuses a gate of any other shape'
@@ -591,13 +527,7 @@ def resolve_gate(
 
 
 def lp_domain_refusal(name: str, pw: PiecewiseSpec, links: tuple[Expression, ...]) -> str | None:
-    """The refusal for a ``method: lp`` curve whose x-link carries no variable, or ``None``.
-
-    The method bounds the curve's domain with two rows comparing the x-link
-    against the first and the last breakpoint, and a row with no variable
-    decides nothing. Decided on the link the file wrote, rather than on the
-    row the expansion would write under a name the file never declared.
-    """
+    """The refusal for a ``method: lp`` curve whose x-link carries no variable, whose domain rows would decide nothing, or ``None``."""
     x = pw.curve[0]
     i, key = next((i, key) for i, (key, link) in enumerate(pw.links.items()) if link is x)
     if carries_variable(links[i]):
@@ -619,16 +549,10 @@ def declaration_of(
 ) -> Piecewise:
     """Entry *name* as the program carries it, with *links*, *walks*, *where* and *gate* typed, every fit rule decided.
 
-    A walk reads the curve's weights at the entry's own dims, so it drops
-    dims of ``dims:``, joins on dims of ``dims:``, and adds dims of its own.
-    Each link's row is ``dims:``, or its refinement through the link's walk;
-    its expression carries exactly that row, its values parameter varies
-    along it and the breakpoint dim and nothing else, and the ``where:``
-    tests ``dims:`` and the breakpoint dim alone. A walked row reads the where
-    through its dimension table when the mask carries a dim the walk drops. The gate
-    lands inside ``dims:``. Decided here, on the link the file wrote, rather
-    than on the rows the expansion writes, whose refusal would name
-    ``<entry>_lam``, a variable the author never wrote.
+    Each link's row is ``dims:``, or its refinement through the link's walk; its
+    expression carries exactly that row, and its values, the ``where:`` and the
+    gate stay inside the row and the breakpoint dim. Decided on the link the
+    file wrote, not on rows naming ``<entry>_lam``.
 
     Raises:
         DimensionError: A walk that does not fit ``dims:``, a link that does
@@ -665,11 +589,7 @@ def declaration_of(
 def _walk_fits(ctx: str, entry: PiecewiseSpec, walk: JoinColumns) -> None:
     """A walk reads the curve's weights, which are over ``dims:`` and the breakpoint dim, at dims of ``dims:``.
 
-    ``at`` itself admits more: a lookup at a dim the weights do not carry,
-    or into one they do, or through the breakpoint dim. Each is a row that
-    reads no curve, one curve twice, or a different curve per breakpoint, so
-    it is refused in terms of the entry, where the rewrite is an edit to
-    ``dims:`` or to the walk.
+    Any other ``at`` reads no curve, one curve twice, or a curve per breakpoint.
     """
     dropped, added = set(walk.dropped_dims), set(walk.added_dims)
     if entry.along in dropped:
@@ -695,11 +615,7 @@ def _walk_fits(ctx: str, entry: PiecewiseSpec, walk: JoinColumns) -> None:
 
 
 def _row(entry: PiecewiseSpec, walk: JoinColumns | None) -> tuple[str, ...]:
-    """The dims one link's row is built over: ``dims:``, or its refinement through the link's walk.
-
-    The added dims stand where the dropped ones did, so a walked row reads in
-    the shape of the curve it ties rather than in dimension table order.
-    """
+    """The dims one link's row is built over: ``dims:``, the dims a walk adds standing where the dropped ones did."""
     if walk is None:
         return tuple(entry.dims)
     dropped, added = set(walk.dropped_dims), sorted(set(walk.added_dims))
@@ -712,26 +628,15 @@ def _row(entry: PiecewiseSpec, walk: JoinColumns | None) -> tuple[str, ...]:
 
 
 def _reads(walk: JoinColumns | None, carried: frozenset[str]) -> bool:
-    """Whether a walked link's row reads the entry's ``where:`` through its dimension table; ``False`` for one that does not walk.
-
-    A walked row is over the dims the walk adds, where a mask over a dim it
-    drops cannot be read as written. Read through the dimension table it can, as
-    ``at`` reads it: the read joins the mask on the dims it carries and
-    brings in the rest of the key, which the row is over too (*carried* is
-    what the mask carries, the breakpoint dim aside). A mask carrying none
-    the walk drops is over dims the row keeps, and reads as written.
-    """
+    """Whether a walked link's row reads the ``where:`` through its dimension table: where the mask carries a dim the walk drops."""
     return walk is not None and bool(frozenset(walk.dropped_dims) & carried)
 
 
 def _link_fits(ctx: str, key: str, entry: PiecewiseSpec, found: frozenset[str], own: tuple[str, ...]) -> None:
-    """A link expression carries exactly its row's frame — the rule a constraint's own ``dims:`` holds to.
+    """A link expression carries exactly its row's frame, as a constraint's ``dims:`` holds it to.
 
-    Both directions are refused because both broadcast one side of the row.
-    A stray dim multiplies the rows the link builds; a missing one repeats
-    the same row across it, which pins the expression to one operating point
-    along a dimension the curve varies over. Neither is sayable another way,
-    so neither is guessed.
+    A stray dim multiplies the rows, and a missing one pins the expression to one
+    point along a dimension the curve varies over, so both are refused.
     """
     if entry.along in found:
         raise DimensionError(
@@ -762,12 +667,7 @@ def _link_fits(ctx: str, key: str, entry: PiecewiseSpec, found: frozenset[str], 
 def _values_fit(
     spec: Spec, ctx: str, key: str, entry: PiecewiseSpec, link: PiecewiseLinkSpec, own: tuple[str, ...]
 ) -> None:
-    """A values parameter varies along its own link's row and the breakpoint dim, and nothing else.
-
-    Its own link's, because a walked link's curve is read per fine
-    coordinate: ``bp_power`` is per flow where the entry's frame is per
-    converter, and comparing it against the frame would refuse it.
-    """
+    """A values parameter varies along its own link's row and the breakpoint dim, and nothing else."""
     if stray := [d for d in spec.parameters[link.values].dims if d != entry.along and d not in own]:
         rewrite = (
             f"Drop {stray} from '{link.values}', or add {stray} to dims:."
@@ -782,13 +682,7 @@ def _values_fit(
 
 
 def _where_fits(ctx: str, entry: PiecewiseSpec, where: Mask | None, walks: dict[str, JoinColumns]) -> None:
-    """An entry's ``where:`` tests ``dims:`` and the breakpoint dim, and nothing else.
-
-    A walked link's values parameter carries the link's own row, so a where
-    naming it is refused here too: raggedness is the curve's. A dim a walk
-    produces is refused without the advice to add it to ``dims:``, which the
-    walk would then refuse.
-    """
+    """An entry's ``where:`` tests ``dims:`` and the breakpoint dim, and nothing else; raggedness is the curve's."""
     dims = where.dims if where is not None else ()
     stray = sorted(set(dims) - set(entry.dims) - {entry.along})
     for key, walk in walks.items():
@@ -807,11 +701,7 @@ def _where_fits(ctx: str, entry: PiecewiseSpec, where: Mask | None, walks: dict[
 
 
 def _gate_fits(ctx: str, entry: PiecewiseSpec, gate: Gate, walks: dict[str, JoinColumns]) -> None:
-    """An entry's gate is over dims of ``dims:`` once it is looked up, and nothing else.
-
-    The advice to add a stray dim to ``dims:`` is left out where ``dims:``
-    would refuse it: the breakpoint dim, and a dim a walk adds.
-    """
+    """An entry's gate is over dims of ``dims:`` once it is looked up, and nothing else."""
     if not (stray := sorted(set(gate.read.dims) - set(entry.dims))):
         return
     unlistable = {entry.along, *(d for walk in walks.values() for d in walk.added_dims)}
@@ -839,12 +729,7 @@ def _gate_fits(ctx: str, entry: PiecewiseSpec, gate: Gate, walks: dict[str, Join
 
 
 class _Expansion:
-    """One ``piecewise:`` entry, written out into the raw spec.
-
-    Every rule the entry is held to was decided as the spec loaded, so what
-    is left is writing: the link text the file wrote, on the row the program
-    says each link builds, under the where each row reads.
-    """
+    """One ``piecewise:`` entry, written out into the raw spec: every rule was decided at load, so what is left is writing."""
 
     def __init__(self, spec: Spec, raw: dict[str, object], name: str, pw: PiecewiseSpec, curve: Piecewise) -> None:
         self.spec = spec
@@ -867,12 +752,7 @@ class _Expansion:
         self._assumptions()
 
     def _assumptions(self) -> None:
-        """What the method assumes of the numbers, written into the spec the expansion returns.
-
-        A formulation states its conditions the way it states its rows, so a
-        spec that has been written out carries them as language rather than
-        as something a consumer has to know to ask for.
-        """
+        """What the method assumes of the numbers, written into the spec the expansion returns, as language."""
         assumptions = section(self.raw, 'assumptions')
         for name, assumed in assumptions_of(self.name, self.curve, self.pw.where).items():
             assumptions[name] = assumed.model_dump()
@@ -915,13 +795,10 @@ class _Expansion:
     def _increments(self) -> None:
         """The incremental form: a fill fraction per segment, filled in order, and a row per link.
 
-        ``linopy``'s ``_add_incremental`` under its names. A segment sits at
-        its lower breakpoint, so ``delta`` exists where the next breakpoint
-        does too. Each link is its value at the curve's first breakpoint, times
-        the gate, plus every filled fraction of each segment's rise; the row
-        stands at that first breakpoint, where the value is read. A gate that
-        does not exist everywhere splits each link row in two, as it splits
-        the convexity row of the weights.
+        ``linopy``'s ``_add_incremental`` under its names. ``delta`` sits at a
+        segment's lower breakpoint; each link is its first value, times the gate,
+        plus every filled rise. A gate that does not exist everywhere splits each
+        link row in two.
         """
         pw, emitted, d = self.pw, self.emitted, self.pw.along
         dims = [*self.frame, d]
@@ -957,12 +834,7 @@ class _Expansion:
                 )
 
     def _weights_read(self, link: Link) -> str:
-        """How one link reads the curve's weights: by name, or through the dimension table that refines its frame.
-
-        The walk is an ``at``, so the weights stay on the curve's own frame and
-        the spec never names them — which is the whole reason the entry emits
-        the row rather than the file writing it.
-        """
+        """How one link reads the curve's weights: by name, or through the dimension table that refines its frame."""
         if not link.walks:
             return self.emitted.lam
         return f'at({self.emitted.lam}, by={link.by})'
@@ -970,21 +842,10 @@ class _Expansion:
     def _gate_rows(self, link: Link | None = None) -> tuple[tuple[str, str | None, str | None], ...]:
         """What the weights sum to, as ``(name suffix, where, gate)``, the gate ``None`` where they sum to 1.
 
-        One row where the gate exists at every coordinate the entry builds a curve
-        for, and **two** where it does not. A gate is a variable, so a masked one
-        has coordinates where it does not exist — and there the entry is ungated,
-        which is the ``1`` an entry with no ``activity:`` gets. Written as a single
-        row it would instead be *no row*: absence does not spread out of a
-        reduction, so the right-hand side would take the row with it and leave the
-        weights without the convexity that makes them a curve at all (#1158).
-
-        ``missing: 0`` is the other reading and stays one row — the gate is 0
-        where it does not exist, so the curve is pinned off there. A gate read
-        through a dimension table declared ``missing: absent`` takes two whatever its
-        ``missing:``, since the dimension table may have no row for a curve.
-
-        *link* reads the gate and its where as its row does: through its
-        dimension table where either carries a dim the walk drops.
+        Two rows where the gate does not exist everywhere: there the entry is
+        ungated, and one row would be no row, since absence does not spread out of
+        a reduction (#1158). ``missing: 0`` pins the curve off there in one row.
+        *link* reads the gate and its where as its row does.
         """
         gate, activity = self.curve.activity, self.pw.activity
         if gate is None or activity is None:
@@ -1000,17 +861,11 @@ class _Expansion:
     def _segment_lines(self) -> None:
         """The segment-line form: a row per segment, and the two domain rows.
 
-        The chord sits at the later breakpoint, so the first has none and its
-        ``where:`` and ``edge=0`` travel together — without the exclusion the
-        vacated position is a spurious line through the origin; under a mask the
-        first breakpoint is the curve's own. The row is multiplied through by the
-        run rather than dividing, which keeps its sense only because the
-        breakpoints are strictly monotone. The domain rows are ``linopy``'s
-        ``_add_lp`` rows under its names, each sitting on the edge of the curve
-        the mask marks, which is why the mask has to be one run. Every row here
-        is written from the link expressions and the breakpoint values, none of
-        which the entry masks, so a ``where`` over the frame alone is conjoined
-        onto each rather than inherited as the weight rows inherit it.
+        The chord sits at the later breakpoint, so the first has none, and its
+        ``where:`` and ``edge=0`` travel together. The row is multiplied through by
+        the run, which keeps its sense since the breakpoints are strictly monotone.
+        The domain rows are ``linopy``'s ``_add_lp``. A where over the frame alone
+        is conjoined onto each row.
         """
         pw, emitted, d = self.pw, self.emitted, self.pw.along
         x_link, y_link = pw.curve
@@ -1032,12 +887,7 @@ class _Expansion:
 
 
 def refused_under_where(program: Program, spec: Spec) -> Iterator[str]:
-    """A refusal for each values parameter of a curve with a ragged ``where:`` that reads a missing row as ``refused``.
-
-    A ragged ``where:`` says the curve stops short of the breakpoint dim, so
-    its tables have no row past the mask by design. ``refused`` says every
-    row is there: the curve never runs short.
-    """
+    """A refusal for each values parameter of a curve with a ragged ``where:`` that reads a missing row as ``refused``."""
     for entry_name, curve in program.piecewise.items():
         if not curve.ragged:
             continue
@@ -1064,13 +914,11 @@ def refused_under_where(program: Program, spec: Spec) -> Iterator[str]:
 
 
 def expand_piecewise(spec: Spec) -> Spec:
-    """*spec* with every ``piecewise:`` entry written out — *spec* itself where it declares none.
+    """*spec* with every ``piecewise:`` entry written out, *spec* itself where it declares none.
 
-    A ``method: adjacency`` entry states its restriction as the set
-    ``method: sos2`` states, and then that set is written out here too: the
-    binaries are what the method *is*, so the spec that comes back carries no
-    set of its own ([`emit`][] is where they are spelled).
-    Each entry's rows and names are read off the program *spec* lowered to.
+    The set a ``method: adjacency`` entry states is written out too, so the
+    result carries no set of its own. Each entry's rows are read off the
+    program *spec* lowered to.
     """
     if not spec.piecewise:
         return spec
@@ -1098,14 +946,8 @@ Coefficients = tuple[float | str | None, float | str | None]
 def coefficients(domain: str, lower: float | str | None, upper: float | str | None) -> Coefficients:
     """What an element's two linking rows multiply its binary by, ``None`` on a side the spec leaves open.
 
-    The 0 and 1 a binary's domain fixes, which no ``bounds:`` carries;
-    otherwise the element's own declared bounds, each a number, the name of a
-    parameter, or its lookup through a dimension table. A parameter is a coefficient
-    like any other: it is what the row multiplies by, and no rewrite needs to
-    know its value. Nothing else is a
-    coefficient: a number below the bound would cap a picked element the set
-    does not cap, and one above it is a looser row than the bound already
-    states.
+    The 0 and 1 of a binary's domain, else the element's own declared bounds; a
+    parameter is a coefficient like any other.
     """
     if domain == 'binary':
         return 0.0, 1.0
@@ -1114,13 +956,7 @@ def coefficients(domain: str, lower: float | str | None, upper: float | str | No
 
 @dataclass(frozen=True)
 class EmittedSet:
-    """Every name one set's expansion writes, spelled once for the emitter and the collision check.
-
-    The linking row is named after what it says, which the two orders do not
-    share: order 2 admits an element in either half of one segment, and order 1
-    admits it alone. ``below`` is the same row from underneath, written only
-    where the element may be nonzero below zero.
-    """
+    """Every name one set's expansion writes; ``below`` is the linking row from underneath."""
 
     seg: str
     pick: str
@@ -1164,13 +1000,7 @@ def expand_sets(spec: Spec) -> Spec:
 
 
 def emit(raw: dict[str, object], name: str) -> None:
-    """Write what the set *name* states as entries of *raw*, and drop the entry.
-
-    Args:
-        raw: A spec as data, mid-expansion, declaring the set and the variable
-            it runs over.
-        name: Which set to lower.
-    """
+    """Write what the set *name* states as entries of *raw*, a spec as data mid-expansion, and drop the entry."""
     sets = section(raw, 'sos')
     entry = sets.pop(name)
     assert isinstance(entry, dict), 'a validated spec carries each set as a mapping'
@@ -1199,12 +1029,7 @@ def emit(raw: dict[str, object], name: str) -> None:
 
 
 def _scaled(factor: float | str, picked: str) -> str:
-    """The binaries an element is admitted by, times *factor*.
-
-    A coefficient of 1 is left out. It is the common one — a weight and a binary
-    are both bounded by 1 — and ``x <= 1 * (seg)`` is a factor every reader of
-    the row has to work out means nothing.
-    """
+    """The binaries an element is admitted by, times *factor*, a coefficient of 1 left out."""
     return f'({picked})' if factor == 1.0 else f'{factor} * ({picked})'
 
 

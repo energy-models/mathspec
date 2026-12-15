@@ -124,11 +124,7 @@ def merge(fragments: Sequence[Source], description: str | None = None) -> Spec:
 
 
 def _labelled(sources: Sequence[Source], noun: str) -> dict[str, Source]:
-    """*sources* under what a refusal calls each: a path as the list gives it, and anything else its place.
-
-    A lone string is a sequence of letters, and each letter would be read as
-    the path of a file, so it is refused with the list it was meant to be.
-    """
+    """*sources* under what a refusal calls each: a path as the list gives it, and anything else its place; a lone string is refused."""
     if isinstance(sources, str | Path):
         msg = f'the {noun} are a list, and this is one path: pass [{str(sources)!r}].'
         raise TypeError(msg)
@@ -192,11 +188,7 @@ def _read(owner: type[BaseModel], section: str, entry: object) -> BaseModel:
 
 
 def _by_read(mappings: object) -> dict[str, object]:
-    """A ``mappings:`` section with each mapping under ``subject[mapping]``, as a file reads it, and a subject set to ``null`` under its own name.
-
-    The mappings of one subject are joined entry by entry, so the section is
-    composed as one level of entries, which [`_by_subject`][] nests again.
-    """
+    """A ``mappings:`` section with each mapping under ``subject[mapping]``, so the section composes as one level of entries."""
     flat: dict[str, object] = {}
     for subject, declared in _mapping(mappings).items():
         if declared is None:
@@ -215,11 +207,7 @@ def _by_subject(flat: Mapping[str, object]) -> dict[str, dict[str, object]]:
 
 
 def _same(owner: type[BaseModel], section: str, a: object, b: object, *, aside: frozenset[str]) -> bool:
-    """Whether *a* and *b* say the same, field by field as the schema reads them, each field in *aside* apart.
-
-    A field left out reads as its default. A ``dims:`` list needs no sorting
-    here, because the spec sorts it as it loads.
-    """
+    """Whether *a* and *b* say the same, field by field as the schema reads them, each field in *aside* apart."""
     x, y = _read(owner, section, a), _read(owner, section, b)
     return all(getattr(x, f) == getattr(y, f) for f in type(x).model_fields if f not in aside)
 
@@ -227,10 +215,8 @@ def _same(owner: type[BaseModel], section: str, a: object, b: object, *, aside: 
 def _restates(section: str, declared: object, restated: dict[str, object], *, aside: frozenset[str]) -> bool:
     """Whether a patch's *restated* fields declare an entry as *declared* does, each field in *aside* apart.
 
-    A restatement the schema refuses on its own, such as a mapping with no
-    ``dim:``, does not say what the base says, so the patch's refusal names
-    the rewrite. A key the schema does not know stays a schema error, which
-    names the near-miss.
+    A restatement the schema refuses on its own does not say what the base
+    says, so the patch's refusal names the rewrite.
     """
     known = restated.keys() <= _entry_class(Spec, section).model_fields.keys()
     try:
@@ -251,13 +237,9 @@ def _agreed(
 ) -> dict[str, object]:
     """One section every fragment may declare, peers that say the same thing folded together.
 
-    Equality of the claims rather than "the same or less": between peers
-    neither entry is the one being restated, so a field only one of them
-    sets to something other than its default is a difference nothing settles.
-    *owner* is the schema class the section belongs to, which reads each
-    entry. A description is text about the entry rather than part of it, so
-    the first one given is carried. A dimension's ``ordered`` folds by
-    [`_ordered`][], and every other field has to agree.
+    Between peers neither entry restates the other, so every field must be
+    equal: the first description is carried, and ``ordered`` folds by
+    [`_ordered`][]. *owner* is the schema class that reads each entry.
     """
     merged: dict[str, object] = {}
     for name, sections in read.items():
@@ -279,13 +261,7 @@ def _agreed(
 
 
 def _ordered(section: str, kept: object, entry: object) -> object:
-    """*kept*, ordered where *entry* says it is.
-
-    A dimension's ``ordered`` is a claim about the space, not the space: it
-    lets a construct read the order the data gives, and the coordinates are
-    the same either way. So one entry that makes the claim joins one
-    that does not, and the two are one ordered dimension.
-    """
+    """*kept*, ordered where *entry* says it is: ``ordered`` is a claim about the space, so one claim orders both."""
     if section == 'dimensions' and cast('DimensionSpec', _read(Spec, section, entry)).ordered:
         return {**_mapping(kept), 'ordered': True}
     return kept
@@ -340,13 +316,10 @@ def _summed(
     readings: Mapping[str, object],
     read: Mapping[str, dict[str, object]],
 ) -> dict[str, object]:
-    """Every name a fragment adds a term to, its body the definer's followed by every term by name.
+    """Every name a fragment adds a term to, its body the definer's followed by every term with a plain ``+``.
 
-    The terms join with a plain ``+``, the loosest operator there is, so a
-    sum composed in two merges reads as the one composed in one. Where no
-    fragment defines the name, the terms are the body, indexed over each dim
-    the readers state that a term is indexed over; the
-    composed load holds every reader to those dims, as it does to a definer's.
+    Where no fragment defines the name, the terms are the body, indexed over each
+    dim the readers state a term is indexed over.
     """
     summed: dict[str, object] = {}
     defined = _mapping(merged.get('expressions'))
@@ -375,12 +348,7 @@ def _summed(
 
 
 def _undeclared(read: Mapping[str, dict[str, object]], merged: Mapping[str, object], key: str, adder: str) -> None:
-    """Refuse a term on a name a fragment declares as something a term cannot follow, naming what declares it.
-
-    A named expression of that name is what the term adds to, whatever else
-    shares the name: a constraint, an assumption, a set or a curve sits outside the
-    flat namespace.
-    """
+    """Refuse a term on a name a fragment declares as something a term cannot follow, naming what declares it."""
     defined = _mapping(merged.get('expressions'))
     if key in defined:
         if not _as_mapping(defined[key]).get('cases'):
@@ -402,13 +370,7 @@ def _undeclared(read: Mapping[str, dict[str, object]], merged: Mapping[str, obje
 
 
 def _acyclic(loaded: Mapping[str, Spec], terms: Mapping[str, list[tuple[str, str]]]) -> None:
-    """Refuse a term that reads its own sum through a name another fragment defines.
-
-    Each fragment refuses a term that reads its sum through its own names at
-    load. A loop across fragments shows only once they compose, where the
-    composed load would name the loop and no fragment, so it is refused here
-    with the fragments that close it.
-    """
+    """Refuse a term that reads its own sum through a name another fragment defines, naming the fragments that close the loop."""
     reads: dict[str, frozenset[str]] = {}
     owner: dict[str, str] = {}
     for name, spec in loaded.items():
@@ -449,12 +411,8 @@ def _path(reads: Mapping[str, frozenset[str]], start: str, goal: str) -> list[st
 def _read_elsewhere(loaded: Mapping[str, Spec], key: str, contributors: list[str]) -> None:
     """Refuse terms that write into a name nothing but the terms reads.
 
-    A fragment reads the name for more than adding to it where it reads it
-    under ``given:`` and adds nothing, or uses it in its math. A name only
-    its terms read, or only one fragment reads, is what a misspelt ``given:``
-    entry looks like, since the file that uses the sum reads it under the
-    right spelling, so the refusal names the near miss among the names the
-    fragments read.
+    A name only its terms read, or only one fragment reads, is what a misspelt
+    ``given:`` entry looks like, so the refusal names the near miss.
     """
     readers = {name: spec for name, spec in loaded.items() if key in spec.program.given.expressions}
     if len(readers) > 1 and any(name not in contributors or _uses(spec.program, key) for name, spec in readers.items()):
@@ -474,12 +432,7 @@ def _read_elsewhere(loaded: Mapping[str, Spec], key: str, contributors: list[str
 
 
 def _uses(program: Program, key: str) -> bool:
-    """Whether *program*'s math reads the given expression *key*, which it reads as a column.
-
-    A reported expression builds no row, so a read there is not a read in the
-    math, and a fragment whose only use of the name is to report it is still
-    one that may have misspelt it.
-    """
+    """Whether *program*'s math reads the given expression *key*; a reported expression builds no row, so is no read."""
     trees = [
         *program.roots,
         *(e.expression for e in program.expressions.values() if e.in_math),
@@ -504,13 +457,9 @@ def _folded(
     loaded: Mapping[str, Spec],
     readings: Mapping[str, dict[str, object]],
 ) -> dict[str, object]:
-    """The ``given:`` section the composition still carries, once every reading a sibling introduces is spent.
+    """The ``given:`` section the composition still carries, once every reading a sibling introduces is checked and spent.
 
-    A given entry is what a fragment expects of a name a sibling owns.
-    Where the sibling is in the composition the expectation is checked and
-    then dropped, so the composed spec declares the name once. A reader's
-    description fills an entry its owner left undescribed, and yields to
-    one the owner wrote.
+    A reader's description fills an entry its owner left undescribed.
     """
     left: dict[str, object] = {}
     for kind, agreed in readings.items():
@@ -544,11 +493,8 @@ def _fits(
 ) -> None:
     """Refuse a reading that says more than the entry it folds into.
 
-    A reading states the frame its introducer declares, and every other field
-    it writes is the introducer's. A named condition declares no frame, so its reader
-    states the dims the condition reads. A given expression is the one kind
-    whose frame may be wider than the composed body: a body over fewer
-    dimensions broadcasts, and the composed load refuses a row it would repeat.
+    A reading states its introducer's frame, a named condition's being the dims
+    it reads; a given expression's frame may be wider than the body, which broadcasts.
     """
     stated = set(cast('list[str]', _mapping(reading)['dims']))
     if kind == 'expressions':
@@ -605,12 +551,7 @@ def _same_kind(read: Mapping[str, dict[str, object]], merged: Mapping[str, objec
 
 
 def _one_objective(read: Mapping[str, dict[str, object]]) -> object | None:
-    """The objective the one fragment that sets it wrote, or ``None`` where none sets one.
-
-    A composed spec has one objective, so a second is a collision like a name
-    two fragments declare. Several files add to it through a sum that the
-    fragment setting the objective reads.
-    """
+    """The objective the one fragment that sets it wrote, or ``None``; a second is a collision."""
     declared = [name for name, sections in read.items() if sections.get('objective')]
     if len(declared) > 1:
         first, second, *_ = declared
@@ -652,11 +593,7 @@ def override(base: Source, patches: Sequence[Source]) -> Spec:
 
 
 def _entries(source: Source) -> dict[str, object]:
-    """A patch as the mapping it declares, whatever shape it arrived in.
-
-    Deliberately not [`to_spec`][mathspec.to_spec]: a patch carrying a
-    ``null`` or naming only the field it changes is not a spec.
-    """
+    """A patch as the mapping it declares, whatever shape it arrived in; a patch is not a spec, so not [`to_spec`][mathspec.to_spec]."""
     if isinstance(source, Spec):
         return source.to_dict()
     if isinstance(source, Mapping):
@@ -665,11 +602,7 @@ def _entries(source: Source) -> dict[str, object]:
 
 
 def _mapping(value: object) -> dict[str, object]:
-    """*value* as the mapping a section or an entry is, an absent one read as empty.
-
-    A file is read before it is validated, so nothing here has checked the
-    shape; the closed schema refuses any other shape when the result loads.
-    """
+    """*value* as the mapping a section or an entry is, an absent one read as empty; the schema checks the shape at load."""
     return cast('dict[str, object]', value or {})
 
 
@@ -679,11 +612,7 @@ def _singular(section: str) -> str:
 
 
 def _entry_class(owner: type[BaseModel], field: str) -> type[BaseModel]:
-    """The schema's own class for one entry under *field* of *owner*.
-
-    Read off the annotation rather than listed here, so a section added to the
-    schema cannot be laid over by a rule that does not know what it is made of.
-    """
+    """The schema's own class for one entry under *field* of *owner*, read off the annotation."""
     annotation = owner.model_fields[field].annotation
     while inner := [arg for arg in get_args(annotation) if arg is not type(None)]:
         annotation = inner[0] if get_origin(annotation) is Annotated else inner[-1]
@@ -753,22 +682,12 @@ def _lay_over(base: dict[str, object], patch: dict[str, object], name: str) -> d
 
 
 def _body(over: object) -> object:
-    """A patch's edit to a named expression, the one-line form read as a new body that keeps the entry's other fields.
-
-    The one-line form writes a body and nothing else, so laid over an entry
-    it replaces the body, whether an ``expression:`` or ``cases:``, and keeps
-    what the entry says beside it, such as what a term ``adds_to:``.
-    """
+    """A patch's edit to a named expression: the one-line form replaces the body and keeps the entry's other fields."""
     return {'expression': over, 'cases': None, 'otherwise': None} if isinstance(over, str) else over
 
 
 def _section(value: object, where: str, name: str) -> dict[str, object]:
-    """The entries a patch writes under one section, a ``null`` section being refused rather than read as empty.
-
-    A section is not an entry, so the removal marker does not reach it. An
-    empty mapping laid over a base says nothing either, and this is the spelling
-    a writer reaches for when they mean to empty the section.
-    """
+    """The entries a patch writes under one section; a ``null`` section is refused rather than read as empty."""
     if value is None:
         raise LanguageError(
             f"patch '{name}' sets '{where}' to null, which removes nothing. "
@@ -779,11 +698,7 @@ def _section(value: object, where: str, name: str) -> dict[str, object]:
 
 
 def _given(declared: dict[str, object], patch: dict[str, object], name: str) -> dict[str, object]:
-    """The ``given:`` section, one kind laid over at a time, so naming the columns keeps the row families.
-
-    A kind the section does not have is carried as written, and the closed
-    schema refuses it at load.
-    """
+    """The ``given:`` section, one kind laid over at a time; a kind it does not have is carried for the schema to refuse."""
     out = dict(declared)
     for kind, written in patch.items():
         if kind in GIVEN_KINDS:
@@ -798,12 +713,9 @@ def _given(declared: dict[str, object], patch: dict[str, object], name: str) -> 
 def _shared(declared: dict[str, object], patch: dict[str, object], section: str, name: str) -> dict[str, object]:
     """One ``dimensions`` section, or the mappings of every subject: a patch adds one or restates one, never changes or drops it.
 
-    A patch may change the description and the [`SETTINGS`][] of one its
-    base declares, and ``null`` puts back the default. A dimension may gain
-    ``ordered: true`` and may not lose it, because a construct in the base
-    may step along it. An entry that writes any other field, or no field,
-    declares the whole entry again: it has to say what the base says, a
-    field it leaves out reading as its default.
+    A patch may change the description and the [`SETTINGS`][] of one its base
+    declares, and may add ``ordered: true`` but not drop it. Any other field
+    restates the whole entry, which must say what the base says.
     """
     out = dict(declared)
     singular = _singular(section)
@@ -903,12 +815,7 @@ def _objective(laid: dict[str, object], patch: object, name: str) -> dict[str, o
 
 
 def _field_by_field(under: object, over: object) -> object:
-    """*over* laid on *under*: mappings merge, ``None`` drops the field, and everything else replaces.
-
-    A dropped field takes the schema's default when the result loads, which
-    is what makes ``upper: null`` an open bound and ``domain: null`` a
-    continuous variable, whatever the schema lets a file write there.
-    """
+    """*over* laid on *under*: mappings merge, ``None`` drops the field to its default, and everything else replaces."""
     if isinstance(under, dict) and isinstance(over, dict):
         merged = dict(under)
         for key, value in over.items():
@@ -1007,9 +914,8 @@ def _checked(names: Mapping[str, str | None], declared: Mapping[str, str], spec:
     """The names that change, after refusing a map that would change the meaning of *spec* or not load.
 
     A token in text is renamed wherever it has the spelling, so a new name that
-    is the argument of a macro whose template uses the old name, or a name that
-    is a mapping named after something else, would change an
-    expression without a refusal.
+    is a macro argument, or a mapping named after something else, would change
+    an expression silently.
     """
     for old in names:
         if old not in declared:
@@ -1059,16 +965,10 @@ def _checked(names: Mapping[str, str | None], declared: Mapping[str, str], spec:
 def _renamed(cls: type[BaseModel], entry: object, names: Mapping[str, str]) -> object:
     """*entry*, as *cls* is written, with *names* replaced wherever the schema has a name or an expression.
 
-    The annotation of a field sets what the field contains, so a new field
-    with a name or an expression is renamed without a change here. A new field
-    with prose or labels needs a place in ``_KEPT`` or ``_LABELLED``. A description, the labels
-    of ``one_of:`` and a fixed choice (a ``Literal``, such as a dtype) are
-    kept, unless the field holds an entry, such as the mapping form of a
-    parameter's ``missing:``. A field of entries has its keys renamed, except ``cases:`` and
-    ``links:``, whose keys are labels of rows, and ``mappings:`` holds entries by
-    subject and then by mapping. Every other string is text that
-    may contain names. An entry that is not a mapping is a short form of one:
-    an expression on one line, or a piecewise link written as a list.
+    The annotation of a field says what it holds, so a new field is renamed
+    without a change here; prose and labels need a place in ``_KEPT`` or
+    ``_LABELLED``. A field of entries has its keys renamed, except ``cases:``
+    and ``links:``. A non-mapping entry is a short form of one.
     """
     if not isinstance(entry, Mapping):
         return _in_text(entry, names)

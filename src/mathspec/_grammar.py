@@ -151,12 +151,7 @@ _HABITS = (
 
 
 def _unquoted(token: Token) -> Token:
-    r"""A quoted label as the text it stands for.
-
-    ``\t``, ``\n``, ``\f`` and ``\r`` are the whitespace character, and a
-    backslash before any other character is that character, so ``'it\'s'``
-    is ``it's``.
-    """
+    r"""A quoted label as the text it stands for: ``\t``, ``\n``, ``\f``, ``\r`` are whitespace, and ``\x`` is ``x``."""
     return Token.new_borrow_pos('STRING', re.sub(r'\\(.)', _escaped, token[1:-1]), token)
 
 
@@ -176,10 +171,9 @@ def _reserved(token: Token) -> Token:
 class _Tree(Transformer[Token, ParsedNode]):
     """The node each rule of the grammar builds, called as the parser reduces the rule.
 
-    No tree stands between the text and the nodes, and nothing here recurses,
-    so text nested however deep builds without touching the interpreter's
-    stack. A rule holding one operand alone builds nothing: the operand is
-    its node, which is how parentheses leave no trace in the tree.
+    Nothing here recurses, so text nested however deep builds without touching
+    the interpreter's stack. A rule holding one operand alone is that operand,
+    which is how parentheses leave no trace in the tree.
     """
 
     def number(self, token: Token) -> NumberNode:
@@ -275,11 +269,9 @@ def parse(text: str) -> ParsedNode:
 
     Raises:
         SchemaError: If *text* is not written in the grammar, or nests past
-            [`MAX_DEPTH`][mathspec._syntax.MAX_DEPTH]. A predictable mistake
-            — a chained comparison, a lone ``=``, ``^`` for power, ``&``,
-            ``|``, ``~`` or ``!`` for a connective, a reserved word as a
-            name — is named with its rewrite before the grammar's own
-            complaint.
+            [`MAX_DEPTH`][mathspec._syntax.MAX_DEPTH]. A predictable mistake,
+            such as a chained comparison or ``^`` for power, is named with its
+            rewrite before the grammar's own complaint.
     """
     try:
         node = cast('ParsedNode', _parser().parse(text))
@@ -337,13 +329,10 @@ def _complaint(text: str, at: int, expected: Iterable[str]) -> str:
 def _hint(error: UnexpectedInput, text: str, at: int) -> str | None:
     """The rewrite for a predictable mistake at the token where the parser gave up, or ``None``.
 
-    A comparator there is tested first, since ``==`` and ``!=`` begin with a
-    character that is the habit of another language alone. It is a chained
-    comparison where the parser stood after a whole one, which is where it
-    would have taken no name. A number against a name is no token, so the
-    parser stops at the number. A reserved word written as a name stops the
-    parser at the word, or, for ``NOT``, ``True`` and ``False``, at what
-    follows it.
+    A comparator is tested first, since ``==`` and ``!=`` begin with a character
+    that is another language's habit alone. A reserved word written as a name
+    stops the parser at the word, or, for ``NOT``, ``True`` and ``False``, at
+    what follows it.
     """
     rest = text[at:].lstrip()
     if (found := next((c for c in get_args(ComparisonOperator) if rest.startswith(c)), None)) is not None:
@@ -387,21 +376,13 @@ def _reserved_word(text: str, at: int, rest: str) -> str | None:
 class Builtin:
     """The call shape of one built-in operator.
 
-    Keyword arguments come in five kinds, and the kind decides what resolution
-    turns the value into: ``dimension_kwargs`` name a dimension or a list of
-    them (``sum(x, over=generator)``); ``column_kwargs`` name columns of one
-    dimension table, written ``dimension[column, …]`` (``sum(x, over=generator,
-    by=gen_bus[bus])``), and beside one a ``dimension_kwargs`` name is a
-    column of that dimension table where it has one; ``edge_kwargs`` take a closed
-    keyword or a number; ``missing_kwargs`` take the quoted keyword
-    ``'absent'`` or a number;
-    ``required_value_kwargs`` are ordinary values that must be present — a
-    number, never a name to resolve (``shift(..., offset=1)``).
-
-    Every operator takes one positional argument, the expression; every
-    dimension or column it names arrives in a kwarg *value*, which is what
-    lets a macro pass one as a formal. ``usage`` is the wording every refusal
-    quotes back.
+    The kind of a keyword decides what resolution turns its value into:
+    ``dimension_kwargs`` name dimensions, ``column_kwargs`` name columns of one
+    dimension table as ``dimension[column, …]``, ``edge_kwargs`` take a keyword
+    or a number, ``missing_kwargs`` take ``'absent'`` or a number, and
+    ``required_value_kwargs`` take a number. Every dimension or column arrives
+    in a kwarg value, which is what lets a macro pass one as a formal.
+    ``usage`` is the wording every refusal quotes back.
     """
 
     usage: str

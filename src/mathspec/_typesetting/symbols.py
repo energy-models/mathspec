@@ -42,10 +42,8 @@ _GREEK = frozenset(
 def _word(name: str, fmt: Format, *, upright: bool) -> str:
     r"""One name as one symbol: *upright* where the data supplies it, italic where chosen.
 
-    A Greek name is set as the letter only where chosen. Upright lower-case
-    Greek needs ``upgreek``, which the two-package preamble and GitHub's
-    MathJax both lack, so an upright ``eta`` prints as ``\mathrm{eta}``; a table
-    entry is how an author who loads ``upgreek`` writes ``\upeta``.
+    A Greek name is set as the letter only where chosen: upright lower-case Greek
+    needs ``upgreek``, which neither the two-package preamble nor GitHub's MathJax loads.
     """
     if upright:
         return fmt.upright(name)
@@ -57,10 +55,8 @@ def _word(name: str, fmt: Format, *, upright: bool) -> str:
 def _derive_name_symbol(name: str, declared: frozenset[str], fmt: Format, *, upright: bool = False) -> str:
     r"""``p`` → ``p``; ``load`` → ``\mathit{load}``; ``p_max`` → ``p^{\mathrm{max}}``.
 
-    An underscore is a qualifier, landing in the superscript, only where its
-    head is a symbol in its own right — a single letter, a Greek letter, or a
-    declared parameter or variable. A dimension is not a head: ``zone_cap`` is
-    a capacity *indexed by* zone. Anywhere else the name prints as written.
+    An underscore is a qualifier only where its head is a symbol in its own
+    right: a single letter, a Greek letter, or a declared parameter or variable.
     """
     head, _, tail = name.partition('_')
     if tail and (len(head) == 1 or head in _GREEK or head in declared):
@@ -69,14 +65,10 @@ def _derive_name_symbol(name: str, declared: frozenset[str], fmt: Format, *, upr
 
 
 def chosen_expressions(program: Program) -> frozenset[str]:
-    """The named expressions the solver decides, rather than is handed.
+    """The named expressions the solver decides, rather than is handed: those a variable's or a dual's value reaches.
 
-    A ``when`` does not move one: a variable there asks whether the variable
-    *exists*, which the model settles when it is built. Only a value reaching a
-    variable does — through another named expression too, since a use of one
-    stands where the name was written.
-    A ``dual`` moves one for the same reason a variable does: the solve settles
-    it, and no data hands it over.
+    A variable in a ``when`` asks whether it exists, which the model settles as
+    it is built, so it moves nothing.
     """
     return frozenset(
         name
@@ -176,11 +168,7 @@ def resolve(program: Program, fmt: Format, table: SymbolTable) -> Symbols:
 
 
 def _primed(aliases: dict[str, str]) -> dict[str, str]:
-    """Each alias's primes: one for the first alias of a dimension by name, two for the second, and so on.
-
-    An alias is the same set under a second index, so it prints as the index
-    of the dimension it aliases, primed, and over the same set symbol.
-    """
+    """Each alias's primes: one for the first alias of a dimension by name, two for the second, and so on."""
     counts: dict[str, int] = {}
     primed: dict[str, str] = {}
     for dim in sorted(aliases):
@@ -332,7 +320,7 @@ def _emitted(program: Program) -> set[str]:
 
 
 def _section(raw: Mapping[str, object], name: str) -> Mapping[str, object]:
-    """The *name* section of a symbol table as the mapping it has to be, empty where it is absent or null.
+    """The *name* section of a symbol table as a mapping, empty where it is absent or null.
 
     Raises:
         SchemaError: The section is something else, such as a list.
