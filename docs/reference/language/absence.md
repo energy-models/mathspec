@@ -126,8 +126,30 @@ row. Under `absent` and under a value, the result depends on the position:
 Under `missing: 0`, a `shift(x, …)` with a missing `offset=` amount is `x`
 itself. A `sum_back` with a missing `window=` amount is a sum of no terms.
 
-Four declarations set a bound only where the data has one: `missing: absent`,
-`missing: .inf` or `-.inf` on the parameter, `missing: absent` on the mapping
+A missing row under `absent` often stands for a limit that does not apply,
+such as a cap that a generator does not have. A comparison with it is false,
+so `where: capacity_max > 100` leaves out a generator with no cap. To keep
+that generator, test the row too:
+
+```yaml
+dimensions:
+  generator: {}
+parameters:
+  capacity_max: { dims: [generator], missing: absent }
+variables:
+  capacity: { dims: [generator], bounds: { lower: 0, upper: capacity_max } }
+constraints:
+  min_build:
+    dims: [generator]
+    where: NOT capacity_max OR capacity_max > 100
+    expression: capacity >= 100
+```
+
+`NOT capacity_max` is true where the data has no row of `capacity_max`, so
+`min_build` has a row at each generator with no cap or a cap above 100.
+
+Three declarations set a bound only where the data has one: `missing: absent`
+on the parameter, `missing: absent` on the mapping
 that a [looked-up bound](parameters-variables-constraints.md#a-bound-looked-up-through-a-mapping)
 reads through, or a `where:` on the variable. Elsewhere, that side of the
 variable is open.

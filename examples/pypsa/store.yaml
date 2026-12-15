@@ -79,8 +79,9 @@ parameters:
     description: least nominal capacity an extendable store may be built at
     dims: [scenario, store]
   Store_e_nom_max:
-    description: most nominal capacity an extendable store may be built at
+    description: most nominal capacity an extendable store may be built at. One without a cap has no row here
     dims: [scenario, store]
+    missing: absent
   Store_capital_cost:
     description: >-
       cost of one unit of nominal capacity for the modelled horizon (PyPSA's
@@ -218,11 +219,13 @@ parameters:
     dims: [scenario, store]
     dtype: bool
   Store_e_sum_min:
-    description: least energy of its net dispatch over the horizon. It is minus infinity where no floor is meant
+    description: least energy of its net dispatch over the horizon. One without a floor has no row here
     dims: [scenario, store]
+    missing: absent
   Store_e_sum_max:
-    description: most energy of its net dispatch over the horizon. It is infinity where no cap is meant
+    description: most energy of its net dispatch over the horizon. One without a cap has no row here
     dims: [scenario, store]
+    missing: absent
   Store_cycles_max:
     description: >-
       most equivalent full cycles over the horizon: discharge divided by
@@ -405,12 +408,12 @@ expressions:
 
 constraints:
   Store_e_sum_min:
-    description: "`Store-e_sum_min` — net energy delivered over the horizon, each period weighted by its years, is at least its floor. A floor of minus infinity is no row, and so is a store active in no snapshot"
+    description: "`Store-e_sum_min` — net energy delivered over the horizon, each period weighted by its years, is at least its floor. One without a floor has no row, and nor has a store active in no snapshot"
     dims: [scenario, store]
     where: Store_e_sum_min AND count(Store_active, over=snapshot) > 0
     expression: sum(Store_p * energy_limit_weight, over=snapshot) >= Store_e_sum_min
   Store_e_sum_max:
-    description: "`Store-e_sum_max` — net energy delivered over the horizon, each period weighted by its years, is at most its budget. A budget of infinity is no row, and so is a store active in no snapshot"
+    description: "`Store-e_sum_max` — net energy delivered over the horizon, each period weighted by its years, is at most its budget. One without a budget has no row, and nor has a store active in no snapshot"
     dims: [scenario, store]
     where: Store_e_sum_max AND count(Store_active, over=snapshot) > 0
     expression: sum(Store_p * energy_limit_weight, over=snapshot) <= Store_e_sum_max
@@ -440,7 +443,7 @@ constraints:
     where: Store_e_nom_extendable AND Store_active_asset
     expression: Store_e_nom_ext >= Store_e_nom_min
   Store_ext_e_nom_upper:
-    description: "`Store-ext-e_nom-upper` — the chosen build is at most its cap in every scenario. A cap of infinity is no row"
+    description: "`Store-ext-e_nom-upper` — the chosen build is at most its cap in every scenario. One without a cap has no row"
     dims: [scenario, store]
     where: Store_e_nom_extendable AND Store_active_asset AND Store_e_nom_max
     expression: Store_e_nom_ext <= Store_e_nom_max

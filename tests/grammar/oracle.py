@@ -14,14 +14,14 @@ states rather than by pyparsing's ``QuotedString``:
 - a backslash before any other character is that character, in every
   label of either grammar (#1042);
 - a tab is a tab, where ``parse_string`` expanded it to spaces (#1044).
+- a number past the largest float is refused, where it read as infinity (#1102).
 
 The parse actions build the package's one syntax tree, so a tree from
 either side compares with ``==``: a where string's connectives and
 literals are the ``*Node`` classes, a comparison of either grammar is a
 ``ComparisonNode``, a column is a ``ColumnsNode`` of one column, and a call
 that reads a condition is a ``FunctionCallNode`` holding it as its one
-positional argument. A bare ``inf`` is the number wherever it stands, and
-``count`` keeps the case it was written in. The grammar itself is as it
+positional argument. ``count`` keeps the case it was written in. The grammar itself is as it
 stood. A change to what the language accepts changes this file in the same
 commit, or the fuzzer reads the change as a regression.
 """
@@ -30,6 +30,7 @@ commit, or the fuzzer reads the change as a regression.
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, cast, get_args
@@ -82,17 +83,20 @@ NAME_LIST = (pp.Suppress('[') + pp.DelimitedList(pp.Regex(NAME)) + pp.Suppress('
 )
 
 
-def _build_grammar(esc_char: str | None = None) -> tuple[pp.ParserElement, pp.ParserElement, pp.ParserElement]:
-    """The arithmetic grammar, the expression grammar that puts one comparison over it, and a column selection.
+def _finite_number(tokens: pp.ParseResults) -> NumberNode:
+    """A number past the largest float is refused, as the package refuses it (#1102)."""
+    value = float(tokens[0])
+    if math.isinf(value):
+        msg = f'{tokens[0]} is past the largest float'
+        raise SchemaError(msg)
+    return NumberNode(value)
 
-    ``inf`` is a ``pp.Keyword`` rather than a ``pp.Literal``, which would
-    match the prefix of ``inflow``.
-    """
+
+def _build_grammar(esc_char: str | None = None) -> tuple[pp.ParserElement, pp.ParserElement, pp.ParserElement]:
+    """The arithmetic grammar, the expression grammar that puts one comparison over it, and a column selection."""
     arith = pp.Forward()
 
-    inf_literal = (pp.Keyword('.inf') | pp.Keyword('inf')).set_parse_action(lambda: NumberNode(float('inf')))
-    # pyrefly: ignore[implicit-any-lambda]
-    number = inf_literal | pp.Regex(rf'{REAL}|\d+').set_parse_action(lambda t: NumberNode(float(t[0])))
+    number = pp.Regex(rf'{REAL}|\d+').set_parse_action(_finite_number)
 
     name = pp.Regex(NAME)
 
@@ -222,7 +226,7 @@ def _build_condition_grammar() -> pp.ParserElement:
         # pyrefly: ignore[implicit-any-lambda]
     ).set_parse_action(lambda t: ComparisonNode(t[1], t[0], t[2]))
     # pyrefly: ignore[implicit-any-lambda]
-    existence = name.copy().set_parse_action(lambda t: NumberNode(float('inf')) if t[0] == 'inf' else NameNode(t[0]))
+    existence = name.copy().set_parse_action(lambda t: NameNode(t[0]))
 
     atom = (
         true_lit

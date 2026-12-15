@@ -108,7 +108,6 @@ FAMILIES: dict[str, dict[str, str]] = {
     'Arithmetic and literals': {
         'arithmetic': 'Signs, division and number literals',
         'efficiency': 'Greek parameter name',
-        'ceiling': 'Infinity literal',
     },
     'Named expressions': {
         'budgeted': 'Plain expression in a constraint',

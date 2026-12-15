@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-import math
 from typing import TYPE_CHECKING
 
 import pytest
@@ -103,10 +102,10 @@ DEFAULTED = varied(
     **{
         'dimensions.bus': {'dtype': 'str'},
         'mappings.generator.bus': {'dim': 'bus', 'missing': 'absent'},
-        'parameters.p_max.missing': 'inf',
+        'parameters.p_max.missing': 1000,
         'parameters.cost.missing': 1,
         'parameters.load.missing': 0,
-        'parameters.floor': {'dims': [], 'missing': '-inf'},
+        'parameters.floor': {'dims': [], 'missing': -1},
         'parameters.online': {'dims': ['generator'], 'dtype': 'bool', 'missing': True},
         'parameters.p_set': {'dims': ['generator'], 'missing': 'absent'},
         'parameters.ramp': {'dims': ['generator']},
@@ -119,8 +118,8 @@ def test_the_legend_prints_what_a_missing_row_means(name: FormatName, fmt: Forma
     """The legend printed a value and left out a reading, so `absent`, `0` and a partial map looked complete."""
     out = typeset(DEFAULTED, name)
     for shown in (
-        fmt.math(number(math.inf, fmt)),
-        fmt.math(number(-math.inf, fmt)),
+        fmt.math(number(1000, fmt)),
+        fmt.math(number(-1, fmt)),
         fmt.math('1'),
         fmt.mono('true'),
         fmt.math(number(0, fmt)),

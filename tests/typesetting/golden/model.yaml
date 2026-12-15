@@ -40,7 +40,7 @@ mappings:
     zone: { dim: zone }
 
 parameters:
-  p_max: { dims: [generator], missing: .inf } # a value: the legend says what a missing row reads as
+  p_max: { dims: [generator], missing: 1000 } # a value: the legend says what a missing row reads as
   p_min: { dims: [generator] }
   cost: { dims: [generator], missing: 0 } # a reading: the legend names it
   load: { dims: [snapshot, bus], missing: { by: "bus[zone]", fill: { north: 0, south: absent } } } # a reading per label of a mapping column: the legend lists each, then otherwise
@@ -354,9 +354,6 @@ constraints:
   efficiency: # a Greek-named parameter, which is given — so the convention wins and it prints as the word
     dims: [snapshot, generator]
     expression: p <= eta * p_max
-  ceiling: # the infinity literal, which is the one way infinity prints
-    dims: [bus]
-    expression: theta <= inf
   always: # a mask that is only the constant true, which the language says is no mask at all — so none prints
     dims: [snapshot]
     where: "true"

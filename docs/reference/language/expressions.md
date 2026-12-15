@@ -72,7 +72,6 @@ factor      ::= ("+" | "-") factor
               | power
 power       ::= atom ("**" factor)?
 atom        ::= NUMBER
-              | ".inf"
               | NAME
               | QUOTED
               | ("True" | "False")
@@ -87,7 +86,7 @@ NAME       ::= [a-zA-Z_] [a-zA-Z0-9_]*
 NUMBER     ::= ([0-9]+ "." [0-9]* ([eE] [-+]? [0-9]+)? | [0-9]+ [eE] [-+]? [0-9]+ | [0-9]+)
 QUOTED     ::= "'" ("\" [^#xA] | [^'#xA#xD#x5C])* "'" | '"' ("\" [^#xA] | [^"#xA#xD#x5C])* '"'
 COMPARATOR ::= "<=" | ">=" | "==" | "!=" | "<" | ">"
-/* [0-9] is a decimal digit of any script. In a where string, AND, OR, NOT, True and False match in any case, and NAME is none of them. In an expression, they are names. A NUMBER or ".inf" is not written against a NAME. */
+/* [0-9] is a decimal digit of any script. In a where string, AND, OR, NOT, True and False match in any case, and NAME is none of them. In an expression, they are names. A NUMBER is not written against a NAME. */
 ```
 
 <!-- grammar:end -->
@@ -317,15 +316,15 @@ mathspec suggests the rewrite: a new name for the macro.
 
 The name of an entry, of an argument of a macro and of a [mapping](mappings.md) is
 one `NAME` of the grammar. So it is none of `and`, `or`, `not`, `true` and
-`false`, in any case, which the language reserves, and it is not `inf`,
-which is the number infinity. For a parameter called `true`, mathspec prints:
+`false`, in any case, which the language reserves. For a parameter called
+`true`, mathspec prints:
 
 ```text
-parameters: 'true' is not a name. Start it with a letter or an underscore, then use only letters, digits or underscores. It may not be one of AND, OR, NOT, True and False, which the language reserves in any case, or inf, which is the number infinity.
+parameters: 'true' is not a name. Start it with a letter or an underscore, then use only letters, digits or underscores. It may not be one of AND, OR, NOT, True and False, which the language reserves in any case.
 ```
 
 mathspec suggests the rewrite: a name of letters, digits and underscores that
-is none of the six.
+is none of the five.
 
 The place of a name in a string sets which kinds of name it may be:
 

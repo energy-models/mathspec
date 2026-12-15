@@ -292,9 +292,12 @@ With data attached, a tool requires the column to match the `dtype`:
 | `bool`  | a boolean column                  | a column of `1` and `0` is not a boolean column |
 | `str`   | a string column                   |                                                 |
 
-When the data is attached, a tool **refuses** a null value or a not-a-number
-value (NaN), so a coordinate with no value has no row. `inf` and `-inf` are
-values.
+When the data is attached, a tool **refuses** a null value, a not-a-number
+value (NaN), `inf` and `-inf`, so a coordinate with no value has no row. A
+spec and its data contain no infinite value. Where a value would be infinite,
+such as a cap that does not apply, the data has no row. Under
+[`missing: absent`](#missing), that side of a bound is then open, and a
+constraint has no row there.
 
 Only a `float` or an `int` parameter is a number. A `str` parameter is a label
 and a `bool` parameter is a condition, and each one selects rows in a
@@ -327,7 +330,7 @@ parameters:
   start_up_cost: { dims: [generator], missing: 0 } # no row means no cost
   p_set: { dims: [generator], missing: absent } # no row, no fixing row
   efficiency: { dims: [generator], missing: 1 }
-  p_nom_max: { dims: [generator], missing: .inf }
+  p_nom_max: { dims: [generator], missing: absent } # no row, no cap
   active: { dims: [generator], dtype: bool, missing: true }
 variables:
   p: { dims: [generator], where: active, bounds: { lower: 0, upper: p_nom_max } }
@@ -344,8 +347,8 @@ objective:
   expression: sum(p * cost) + sum(start * start_up_cost)
 ```
 
-`cost` takes the default, `refused`. `p_set` takes `absent`, and
-`start_up_cost`, `efficiency`, `p_nom_max` and `active` each take a value.
+`cost` takes the default, `refused`. `p_set` and `p_nom_max` take `absent`,
+and `start_up_cost`, `efficiency` and `active` each take a value.
 [`missing` on a parameter](absence.md#missing-on-a-parameter) lists what a
 missing row means in each position of an expression. An
 [assumption](absence.md#required-rows-in-an-absent-table) can require a row of
@@ -354,9 +357,7 @@ an `absent` parameter wherever its `where:` is true.
 A condition treats a missing row in one of three ways:
 
 - Whatever the `missing:`, a bare numeric name is true where the data has a
-  row. A bare `float` name is true only where its value is also
-  finite. So
-  `where: p_nom_max` selects the rows that the data contains. Unless the
+  row. So `where: p_nom_max` selects the rows that the data contains. Unless the
   parameter has a [`where:`](#where), mathspec refuses a bare `int` or `str`
   name under `refused` at load, because the condition would be true everywhere.
 - A comparison uses the value. So `where: efficiency <= 1` is true at a
@@ -367,12 +368,21 @@ A condition treats a missing row in one of three ways:
 
 A value has the `dtype` of the parameter:
 
-| `dtype` | A value                                                 |
-| ------- | ------------------------------------------------------- |
-| `float` | a number. `.inf`, `inf`, `-.inf` and `-inf` are numbers |
-| `int`   | an integer. An integer column has no `inf`              |
-| `bool`  | `true` or `false`                                       |
-| `str`   | none. A label has no value to fill                      |
+| `dtype` | A value                            |
+| ------- | ---------------------------------- |
+| `float` | a finite number                    |
+| `int`   | an integer                         |
+| `bool`  | `true` or `false`                  |
+| `str`   | none. A label has no value to fill |
+
+mathspec refuses `missing: .inf` and `-.inf` at load. For `p_nom_max` above
+with `missing: .inf`, mathspec prints:
+
+```text
+parameters.p_nom_max.missing: missing is inf, and a parameter has no infinite value. Write absent, so that a bound is open and a constraint has no row where the data has none.
+```
+
+mathspec suggests the rewrite: `missing: absent`.
 
 #### A reading per label
 

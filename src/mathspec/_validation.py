@@ -431,6 +431,12 @@ def _bound_names(spec: Spec) -> Iterator[str]:
             val = getattr(vdef.bounds, side)
             if not isinstance(val, str):
                 continue
+            if val.strip().lstrip('+-').strip() == 'inf' and 'inf' not in parameters:
+                yield (
+                    f"Variable '{vname}' bounds.{side}: {val} is no number, and no parameter is named inf. The "
+                    f'language has no infinite value. For an open side, write {side}: null or leave it out.'
+                )
+                continue
             try:
                 name = _bound_parameter(val)
             except SchemaError as error:

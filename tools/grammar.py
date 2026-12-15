@@ -221,7 +221,7 @@ def printed(grammar: str, top: str) -> str:
     words = _listed(list(RESERVED))
     comment = (
         f'/* [0-9] is a decimal digit of any script. In a where string, {words} match in any case, '
-        f'and NAME is none of them. In an expression, they are names. A NUMBER or ".inf" is not written against a NAME. */'
+        f'and NAME is none of them. In an expression, they are names. A NUMBER is not written against a NAME. */'
     )
     fence = '\n'.join(['```text', body, *(f'{name:<{width}} ::= {definitions[name]}' for name in used), comment, '```'])
     return f'\n{fence}\n'

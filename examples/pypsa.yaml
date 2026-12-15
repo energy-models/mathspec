@@ -537,17 +537,20 @@ parameters:
     dims: [scenario, snapshot, process]
     missing: absent
   Process_e_sum_min:
-    description: least energy of its internal power over the horizon. It is minus infinity where no floor is meant
+    description: least energy of its internal power over the horizon. One without a floor has no row here
     dims: [scenario, process]
+    missing: absent
   Process_e_sum_max:
-    description: most energy of its internal power over the horizon. It is infinity where no cap is meant
+    description: most energy of its internal power over the horizon. One without a cap has no row here
     dims: [scenario, process]
+    missing: absent
   Process_p_nom_min:
     description: least nominal power an extendable process may be built at
     dims: [scenario, process]
   Process_p_nom_max:
-    description: most nominal power an extendable process may be built at
+    description: most nominal power an extendable process may be built at. One without a cap has no row here
     dims: [scenario, process]
+    missing: absent
   Process_capital_cost:
     description: >-
       cost of one unit of nominal power for the modelled horizon (PyPSA's
@@ -885,11 +888,13 @@ parameters:
     dims: [scenario, snapshot, link]
     missing: absent
   Link_e_sum_min:
-    description: least energy of its flow at `bus0`, the withdrawal there, over the horizon. It is minus infinity where no floor is meant
+    description: least energy of its flow at `bus0`, the withdrawal there, over the horizon. One without a floor has no row here
     dims: [scenario, link]
+    missing: absent
   Link_e_sum_max:
-    description: most energy of its flow at `bus0`, the withdrawal there, over the horizon. It is infinity where no cap is meant
+    description: most energy of its flow at `bus0`, the withdrawal there, over the horizon. One without a cap has no row here
     dims: [scenario, link]
+    missing: absent
   snapshot_weightings_stores:
     description: PyPSA's `snapshot_weightings.stores` — hours a snapshot weighs in a storage balance
     dims: [snapshot]
@@ -900,8 +905,9 @@ parameters:
     description: least nominal power an extendable generator may be built at
     dims: [scenario, generator]
   Generator_p_nom_max:
-    description: most nominal power an extendable generator may be built at
+    description: most nominal power an extendable generator may be built at. One without a cap has no row here
     dims: [scenario, generator]
+    missing: absent
   Generator_capital_cost:
     description: >-
       cost of one unit of nominal power for the modelled horizon (PyPSA's
@@ -915,17 +921,20 @@ parameters:
     dims: [generator]
     missing: absent
   Generator_e_sum_min:
-    description: least energy over the horizon. It is minus infinity where no floor is meant
+    description: least energy over the horizon. One without a floor has no row here
     dims: [scenario, generator]
+    missing: absent
   Generator_e_sum_max:
-    description: "most energy over the horizon: a fuel or emission budget in energy terms. It is infinity where no cap is meant"
+    description: "most energy over the horizon: a fuel or emission budget in energy terms. One without a cap has no row here"
     dims: [scenario, generator]
+    missing: absent
   Link_p_nom_min:
     description: least nominal power an extendable link may be built at
     dims: [scenario, link]
   Link_p_nom_max:
-    description: most nominal power an extendable link may be built at
+    description: most nominal power an extendable link may be built at. One without a cap has no row here
     dims: [scenario, link]
+    missing: absent
   Link_capital_cost:
     description: >-
       cost of one unit of nominal power for the modelled horizon (PyPSA's
@@ -942,8 +951,9 @@ parameters:
     description: least nominal power an extendable storage unit may be built at
     dims: [scenario, storage_unit]
   StorageUnit_p_nom_max:
-    description: most nominal power an extendable storage unit may be built at
+    description: most nominal power an extendable storage unit may be built at. One without a cap has no row here
     dims: [scenario, storage_unit]
+    missing: absent
   StorageUnit_capital_cost:
     description: >-
       cost of one unit of nominal power for the modelled horizon (PyPSA's
@@ -960,8 +970,9 @@ parameters:
     description: least nominal capacity an extendable store may be built at
     dims: [scenario, store]
   Store_e_nom_max:
-    description: most nominal capacity an extendable store may be built at
+    description: most nominal capacity an extendable store may be built at. One without a cap has no row here
     dims: [scenario, store]
+    missing: absent
   Store_capital_cost:
     description: >-
       cost of one unit of nominal capacity for the modelled horizon (PyPSA's
@@ -1202,11 +1213,13 @@ parameters:
     dims: [scenario, store]
     dtype: bool
   Store_e_sum_min:
-    description: least energy of its net dispatch over the horizon. It is minus infinity where no floor is meant
+    description: least energy of its net dispatch over the horizon. One without a floor has no row here
     dims: [scenario, store]
+    missing: absent
   Store_e_sum_max:
-    description: most energy of its net dispatch over the horizon. It is infinity where no cap is meant
+    description: most energy of its net dispatch over the horizon. One without a cap has no row here
     dims: [scenario, store]
+    missing: absent
   Store_cycles_max:
     description: >-
       most equivalent full cycles over the horizon: discharge divided by
@@ -1231,8 +1244,9 @@ parameters:
     description: least nominal apparent power an extendable line may be built at
     dims: [scenario, line]
   Line_s_nom_max:
-    description: most nominal apparent power an extendable line may be built at
+    description: most nominal apparent power an extendable line may be built at. One without a cap has no row here
     dims: [scenario, line]
+    missing: absent
   Line_capital_cost:
     description: >-
       cost of one unit of nominal apparent power for the modelled horizon
@@ -1334,8 +1348,9 @@ parameters:
     description: least nominal apparent power an extendable transformer may be built at
     dims: [scenario, transformer]
   Transformer_s_nom_max:
-    description: most nominal apparent power an extendable transformer may be built at
+    description: most nominal apparent power an extendable transformer may be built at. One without a cap has no row here
     dims: [scenario, transformer]
+    missing: absent
   Transformer_capital_cost:
     description: >-
       cost of one unit of nominal apparent power for the modelled horizon
@@ -1404,14 +1419,16 @@ parameters:
       the least a varying transformer's phase shift may take, in degrees. It
       is PyPSA's `phase_shift_min`. Where it is below `phase_shift_max` the
       shift is a decision, otherwise the transformer keeps its fixed
-      `phase_shift`
+      `phase_shift`. A transformer without a lower limit has no row here
     dims: [scenario, transformer]
+    missing: absent
   Transformer_phase_shift_max:
     description: >-
       the most a varying transformer's phase shift may take, in degrees. It is
       PyPSA's `phase_shift_max`. Equal to `phase_shift_min` for a fixed
-      transformer
+      transformer. A transformer without an upper limit has no row here
     dims: [scenario, transformer]
+    missing: absent
   Transformer_phase_shift_fixed:
     description: >-
       a fixed transformer's phase shift at each snapshot, in degrees. It is
@@ -3289,7 +3306,7 @@ constraints:
     where: Generator_p_nom_extendable AND Generator_active_asset
     expression: Generator_p_nom_ext >= Generator_p_nom_min
   Generator_ext_p_nom_upper:
-    description: "`Generator-ext-p_nom-upper` — the chosen build is at most its cap in every scenario. A cap of infinity is no row"
+    description: "`Generator-ext-p_nom-upper` — the chosen build is at most its cap in every scenario. One without a cap has no row"
     dims: [scenario, generator]
     where: Generator_p_nom_extendable AND Generator_active_asset AND Generator_p_nom_max
     expression: Generator_p_nom_ext <= Generator_p_nom_max
@@ -3299,42 +3316,42 @@ constraints:
     where: Generator_p_nom_extendable AND Generator_active_asset AND Generator_p_nom_set
     expression: Generator_p_nom_ext == Generator_p_nom_set
   Generator_e_sum_min:
-    description: "`Generator-e_sum_min` — energy over the horizon, each period weighted by its years, is at least its floor. A floor of minus infinity is no row, and so is a generator active in no snapshot"
+    description: "`Generator-e_sum_min` — energy over the horizon, each period weighted by its years, is at least its floor. One without a floor has no row, and nor has a generator active in no snapshot"
     dims: [scenario, generator]
     where: Generator_e_sum_min AND count(Generator_active, over=snapshot) > 0
     expression: sum(Generator_p * energy_limit_weight, over=snapshot) >= Generator_e_sum_min
   Generator_e_sum_max:
-    description: "`Generator-e_sum_max` — energy over the horizon, each period weighted by its years, is at most its budget. A budget of infinity is no row, and so is a generator active in no snapshot"
+    description: "`Generator-e_sum_max` — energy over the horizon, each period weighted by its years, is at most its budget. One without a budget has no row, and nor has a generator active in no snapshot"
     dims: [scenario, generator]
     where: Generator_e_sum_max AND count(Generator_active, over=snapshot) > 0
     expression: sum(Generator_p * energy_limit_weight, over=snapshot) <= Generator_e_sum_max
   Link_e_sum_min:
-    description: "`Link-e_sum_min` — energy withdrawn at `bus0` over the horizon, each period weighted by its years, is at least its floor. A floor of minus infinity is no row, and so is a link active in no snapshot"
+    description: "`Link-e_sum_min` — energy withdrawn at `bus0` over the horizon, each period weighted by its years, is at least its floor. One without a floor has no row, and nor has a link active in no snapshot"
     dims: [scenario, link]
     where: Link_e_sum_min AND count(Link_active, over=snapshot) > 0
     expression: sum(Link_p * energy_limit_weight, over=snapshot) >= Link_e_sum_min
   Link_e_sum_max:
-    description: "`Link-e_sum_max` — energy withdrawn at `bus0` over the horizon, each period weighted by its years, is at most its budget. A budget of infinity is no row, and so is a link active in no snapshot"
+    description: "`Link-e_sum_max` — energy withdrawn at `bus0` over the horizon, each period weighted by its years, is at most its budget. One without a budget has no row, and nor has a link active in no snapshot"
     dims: [scenario, link]
     where: Link_e_sum_max AND count(Link_active, over=snapshot) > 0
     expression: sum(Link_p * energy_limit_weight, over=snapshot) <= Link_e_sum_max
   Process_e_sum_min:
-    description: "`Process-e_sum_min` — energy of the internal power over the horizon, each period weighted by its years, is at least its floor. A floor of minus infinity is no row, and so is a process active in no snapshot"
+    description: "`Process-e_sum_min` — energy of the internal power over the horizon, each period weighted by its years, is at least its floor. One without a floor has no row, and nor has a process active in no snapshot"
     dims: [scenario, process]
     where: Process_e_sum_min AND count(Process_active, over=snapshot) > 0
     expression: sum(Process_p * energy_limit_weight, over=snapshot) >= Process_e_sum_min
   Process_e_sum_max:
-    description: "`Process-e_sum_max` — energy of the internal power over the horizon, each period weighted by its years, is at most its budget. A budget of infinity is no row, and so is a process active in no snapshot"
+    description: "`Process-e_sum_max` — energy of the internal power over the horizon, each period weighted by its years, is at most its budget. One without a budget has no row, and nor has a process active in no snapshot"
     dims: [scenario, process]
     where: Process_e_sum_max AND count(Process_active, over=snapshot) > 0
     expression: sum(Process_p * energy_limit_weight, over=snapshot) <= Process_e_sum_max
   Store_e_sum_min:
-    description: "`Store-e_sum_min` — net energy delivered over the horizon, each period weighted by its years, is at least its floor. A floor of minus infinity is no row, and so is a store active in no snapshot"
+    description: "`Store-e_sum_min` — net energy delivered over the horizon, each period weighted by its years, is at least its floor. One without a floor has no row, and nor has a store active in no snapshot"
     dims: [scenario, store]
     where: Store_e_sum_min AND count(Store_active, over=snapshot) > 0
     expression: sum(Store_p * energy_limit_weight, over=snapshot) >= Store_e_sum_min
   Store_e_sum_max:
-    description: "`Store-e_sum_max` — net energy delivered over the horizon, each period weighted by its years, is at most its budget. A budget of infinity is no row, and so is a store active in no snapshot"
+    description: "`Store-e_sum_max` — net energy delivered over the horizon, each period weighted by its years, is at most its budget. One without a budget has no row, and nor has a store active in no snapshot"
     dims: [scenario, store]
     where: Store_e_sum_max AND count(Store_active, over=snapshot) > 0
     expression: sum(Store_p * energy_limit_weight, over=snapshot) <= Store_e_sum_max
@@ -3354,7 +3371,7 @@ constraints:
     where: Link_p_nom_extendable AND Link_active_asset
     expression: Link_p_nom_ext >= Link_p_nom_min
   Link_ext_p_nom_upper:
-    description: "`Link-ext-p_nom-upper` — the chosen build is at most its cap in every scenario. A cap of infinity is no row"
+    description: "`Link-ext-p_nom-upper` — the chosen build is at most its cap in every scenario. One without a cap has no row"
     dims: [scenario, link]
     where: Link_p_nom_extendable AND Link_active_asset AND Link_p_nom_max
     expression: Link_p_nom_ext <= Link_p_nom_max
@@ -3389,7 +3406,7 @@ constraints:
     where: Process_p_nom_extendable AND Process_active_asset
     expression: Process_p_nom_ext >= Process_p_nom_min
   Process_ext_p_nom_upper:
-    description: "`Process-ext-p_nom-upper` — the chosen build is at most its cap in every scenario. A cap of infinity is no row"
+    description: "`Process-ext-p_nom-upper` — the chosen build is at most its cap in every scenario. One without a cap has no row"
     dims: [scenario, process]
     where: Process_p_nom_extendable AND Process_active_asset AND Process_p_nom_max
     expression: Process_p_nom_ext <= Process_p_nom_max
@@ -4218,7 +4235,7 @@ constraints:
     where: Line_s_nom_extendable AND Line_active_asset
     expression: Line_s_nom_ext >= Line_s_nom_min
   Line_ext_s_nom_upper:
-    description: "`Line-ext-s_nom-upper` — the chosen build is at most its cap in every scenario. A cap of infinity is no row"
+    description: "`Line-ext-s_nom-upper` — the chosen build is at most its cap in every scenario. One without a cap has no row"
     dims: [scenario, line]
     where: Line_s_nom_extendable AND Line_active_asset AND Line_s_nom_max
     expression: Line_s_nom_ext <= Line_s_nom_max
@@ -4299,7 +4316,7 @@ constraints:
     where: Transformer_s_nom_extendable AND Transformer_active_asset
     expression: Transformer_s_nom_ext >= Transformer_s_nom_min
   Transformer_ext_s_nom_upper:
-    description: "`Transformer-ext-s_nom-upper` — the chosen build is at most its cap in every scenario. A cap of infinity is no row"
+    description: "`Transformer-ext-s_nom-upper` — the chosen build is at most its cap in every scenario. One without a cap has no row"
     dims: [scenario, transformer]
     where: Transformer_s_nom_extendable AND Transformer_active_asset AND Transformer_s_nom_max
     expression: Transformer_s_nom_ext <= Transformer_s_nom_max
@@ -4612,7 +4629,7 @@ constraints:
     where: StorageUnit_p_nom_extendable AND StorageUnit_active_asset
     expression: StorageUnit_p_nom_ext >= StorageUnit_p_nom_min
   StorageUnit_ext_p_nom_upper:
-    description: "`StorageUnit-ext-p_nom-upper` — the chosen build is at most its cap in every scenario. A cap of infinity is no row"
+    description: "`StorageUnit-ext-p_nom-upper` — the chosen build is at most its cap in every scenario. One without a cap has no row"
     dims: [scenario, storage_unit]
     where: StorageUnit_p_nom_extendable AND StorageUnit_active_asset AND StorageUnit_p_nom_max
     expression: StorageUnit_p_nom_ext <= StorageUnit_p_nom_max
@@ -4665,7 +4682,7 @@ constraints:
     where: Store_e_nom_extendable AND Store_active_asset
     expression: Store_e_nom_ext >= Store_e_nom_min
   Store_ext_e_nom_upper:
-    description: "`Store-ext-e_nom-upper` — the chosen build is at most its cap in every scenario. A cap of infinity is no row"
+    description: "`Store-ext-e_nom-upper` — the chosen build is at most its cap in every scenario. One without a cap has no row"
     dims: [scenario, store]
     where: Store_e_nom_extendable AND Store_active_asset AND Store_e_nom_max
     expression: Store_e_nom_ext <= Store_e_nom_max
@@ -4934,7 +4951,7 @@ constraints:
 
 assumptions:
   Generator_marginal_cost_curve_on_a_fixed_build:
-    holds: "NOT Generator_p_nom_extendable AND Generator_p_nom > 0 AND Generator_p_nom < inf"
+    holds: "NOT Generator_p_nom_extendable AND Generator_p_nom > 0"
     where: "Generator_marginal_cost_curve"
     description: >-
       a generator's cost curve is given per unit of a fixed, positive, finite
@@ -4988,12 +5005,12 @@ assumptions:
       the events together longer than the horizon, in generator weightings,
       cannot all be scheduled. PyPSA refuses it (`consistency.py:1564`)
   Generator_maintenance_build_cap_is_finite:
-    holds: "Generator_p_nom_max < inf"
+    holds: "Generator_p_nom_max"
     where: "Generator_maintainable AND Generator_p_nom_extendable"
     description: >-
       the `maintcap` rows bound the chosen build in maintenance by
-      `p_nom_max`, so an infinite cap is an infinite coefficient. PyPSA
-      refuses it (`consistency.py:1576`)
+      `p_nom_max`, so the build has a cap. PyPSA refuses an infinite
+      one (`consistency.py:1576`)
   Link_maintenance_events_positive:
     holds: "Link_maintenance_events > 0"
     where: "Link_maintainable"
@@ -5020,12 +5037,12 @@ assumptions:
       the events together longer than the horizon, in generator weightings,
       cannot all be scheduled. PyPSA refuses it (`consistency.py:1564`)
   Link_maintenance_build_cap_is_finite:
-    holds: "Link_p_nom_max < inf"
+    holds: "Link_p_nom_max"
     where: "Link_maintainable AND Link_p_nom_extendable"
     description: >-
       the `maintcap` rows bound the chosen build in maintenance by
-      `p_nom_max`, so an infinite cap is an infinite coefficient. PyPSA
-      refuses it (`consistency.py:1576`)
+      `p_nom_max`, so the build has a cap. PyPSA refuses an infinite
+      one (`consistency.py:1576`)
   Process_maintenance_events_positive:
     holds: "Process_maintenance_events > 0"
     where: "Process_maintainable"
@@ -5052,12 +5069,12 @@ assumptions:
       the events together longer than the horizon, in generator weightings,
       cannot all be scheduled. PyPSA refuses it (`consistency.py:1564`)
   Process_maintenance_build_cap_is_finite:
-    holds: "Process_p_nom_max < inf"
+    holds: "Process_p_nom_max"
     where: "Process_maintainable AND Process_p_nom_extendable"
     description: >-
       the `maintcap` rows bound the chosen build in maintenance by
-      `p_nom_max`, so an infinite cap is an infinite coefficient. PyPSA
-      refuses it (`consistency.py:1576`)
+      `p_nom_max`, so the build has a cap. PyPSA refuses an infinite
+      one (`consistency.py:1576`)
   Link_output_delay_under_uniform_weighting:
     holds: "snapshot_weightings_generators == shift(snapshot_weightings_generators, along=snapshot, offset=1, edge='wrap')"
     where: "Link_output_delay > 0"

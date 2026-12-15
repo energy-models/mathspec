@@ -118,17 +118,20 @@ parameters:
     dims: [scenario, snapshot, process]
     missing: absent
   Process_e_sum_min:
-    description: least energy of its internal power over the horizon. It is minus infinity where no floor is meant
+    description: least energy of its internal power over the horizon. One without a floor has no row here
     dims: [scenario, process]
+    missing: absent
   Process_e_sum_max:
-    description: most energy of its internal power over the horizon. It is infinity where no cap is meant
+    description: most energy of its internal power over the horizon. One without a cap has no row here
     dims: [scenario, process]
+    missing: absent
   Process_p_nom_min:
     description: least nominal power an extendable process may be built at
     dims: [scenario, process]
   Process_p_nom_max:
-    description: most nominal power an extendable process may be built at
+    description: most nominal power an extendable process may be built at. One without a cap has no row here
     dims: [scenario, process]
+    missing: absent
   Process_capital_cost:
     description: >-
       cost of one unit of nominal power for the modelled horizon (PyPSA's
@@ -279,12 +282,12 @@ conditions:
 
 constraints:
   Process_e_sum_min:
-    description: "`Process-e_sum_min` — energy of the internal power over the horizon, each period weighted by its years, is at least its floor. A floor of minus infinity is no row, and so is a process active in no snapshot"
+    description: "`Process-e_sum_min` — energy of the internal power over the horizon, each period weighted by its years, is at least its floor. One without a floor has no row, and nor has a process active in no snapshot"
     dims: [scenario, process]
     where: Process_e_sum_min AND count(Process_active, over=snapshot) > 0
     expression: sum(Process_p * energy_limit_weight, over=snapshot) >= Process_e_sum_min
   Process_e_sum_max:
-    description: "`Process-e_sum_max` — energy of the internal power over the horizon, each period weighted by its years, is at most its budget. A budget of infinity is no row, and so is a process active in no snapshot"
+    description: "`Process-e_sum_max` — energy of the internal power over the horizon, each period weighted by its years, is at most its budget. One without a budget has no row, and nor has a process active in no snapshot"
     dims: [scenario, process]
     where: Process_e_sum_max AND count(Process_active, over=snapshot) > 0
     expression: sum(Process_p * energy_limit_weight, over=snapshot) <= Process_e_sum_max
@@ -314,7 +317,7 @@ constraints:
     where: Process_p_nom_extendable AND Process_active_asset
     expression: Process_p_nom_ext >= Process_p_nom_min
   Process_ext_p_nom_upper:
-    description: "`Process-ext-p_nom-upper` — the chosen build is at most its cap in every scenario. A cap of infinity is no row"
+    description: "`Process-ext-p_nom-upper` — the chosen build is at most its cap in every scenario. One without a cap has no row"
     dims: [scenario, process]
     where: Process_p_nom_extendable AND Process_active_asset AND Process_p_nom_max
     expression: Process_p_nom_ext <= Process_p_nom_max

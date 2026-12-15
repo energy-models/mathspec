@@ -137,8 +137,9 @@ parameters:
     description: least nominal power an extendable generator may be built at
     dims: [scenario, generator]
   Generator_p_nom_max:
-    description: most nominal power an extendable generator may be built at
+    description: most nominal power an extendable generator may be built at. One without a cap has no row here
     dims: [scenario, generator]
+    missing: absent
   Generator_capital_cost:
     description: >-
       cost of one unit of nominal power for the modelled horizon (PyPSA's
@@ -152,11 +153,13 @@ parameters:
     dims: [generator]
     missing: absent
   Generator_e_sum_min:
-    description: least energy over the horizon. It is minus infinity where no floor is meant
+    description: least energy over the horizon. One without a floor has no row here
     dims: [scenario, generator]
+    missing: absent
   Generator_e_sum_max:
-    description: "most energy over the horizon: a fuel or emission budget in energy terms. It is infinity where no cap is meant"
+    description: "most energy over the horizon: a fuel or emission budget in energy terms. One without a cap has no row here"
     dims: [scenario, generator]
+    missing: absent
   Generator_primary_energy_weight:
     description: >-
       the constrained attribute per unit of energy at the bus: the carrier's
@@ -327,7 +330,7 @@ constraints:
     where: Generator_p_nom_extendable AND Generator_active_asset
     expression: Generator_p_nom_ext >= Generator_p_nom_min
   Generator_ext_p_nom_upper:
-    description: "`Generator-ext-p_nom-upper` — the chosen build is at most its cap in every scenario. A cap of infinity is no row"
+    description: "`Generator-ext-p_nom-upper` — the chosen build is at most its cap in every scenario. One without a cap has no row"
     dims: [scenario, generator]
     where: Generator_p_nom_extendable AND Generator_active_asset AND Generator_p_nom_max
     expression: Generator_p_nom_ext <= Generator_p_nom_max
@@ -337,12 +340,12 @@ constraints:
     where: Generator_p_nom_extendable AND Generator_active_asset AND Generator_p_nom_set
     expression: Generator_p_nom_ext == Generator_p_nom_set
   Generator_e_sum_min:
-    description: "`Generator-e_sum_min` — energy over the horizon, each period weighted by its years, is at least its floor. A floor of minus infinity is no row, and so is a generator active in no snapshot"
+    description: "`Generator-e_sum_min` — energy over the horizon, each period weighted by its years, is at least its floor. One without a floor has no row, and nor has a generator active in no snapshot"
     dims: [scenario, generator]
     where: Generator_e_sum_min AND count(Generator_active, over=snapshot) > 0
     expression: sum(Generator_p * energy_limit_weight, over=snapshot) >= Generator_e_sum_min
   Generator_e_sum_max:
-    description: "`Generator-e_sum_max` — energy over the horizon, each period weighted by its years, is at most its budget. A budget of infinity is no row, and so is a generator active in no snapshot"
+    description: "`Generator-e_sum_max` — energy over the horizon, each period weighted by its years, is at most its budget. One without a budget has no row, and nor has a generator active in no snapshot"
     dims: [scenario, generator]
     where: Generator_e_sum_max AND count(Generator_active, over=snapshot) > 0
     expression: sum(Generator_p * energy_limit_weight, over=snapshot) <= Generator_e_sum_max
@@ -359,7 +362,7 @@ constraints:
 
 assumptions:
   Generator_marginal_cost_curve_on_a_fixed_build:
-    holds: "NOT Generator_p_nom_extendable AND Generator_p_nom > 0 AND Generator_p_nom < inf"
+    holds: "NOT Generator_p_nom_extendable AND Generator_p_nom > 0"
     where: "Generator_marginal_cost_curve"
     description: >-
       a generator's cost curve is given per unit of a fixed, positive, finite
