@@ -301,15 +301,7 @@ class ExpressionResolver:
             if join is None or (read := self._joined(operand, join)) is None:
                 return None
             return read if kwargs.fill is None else replace(read, fill=kwargs.fill)
-        assert kwargs.along is not None, 'the call shape requires along='
-        partition = None
-        columns = kwargs.columns
-        if (
-            columns is not None
-            and (partition := self.partition(columns, node.name, kwargs.along, operand.dims)) is None
-        ):
-            return None
-        return self._translation(node.name, operand, kwargs, partition)
+        return self._translation(node.name, operand, kwargs)
 
     def _kwargs(self, node: FunctionCallNode) -> _Kwargs:
         """Every kwarg of *node*, each read by the kind its operator declares."""
@@ -385,11 +377,13 @@ class ExpressionResolver:
         operator: str,
         operand: Expression,
         kwargs: _Kwargs,
-        partition: Partition | None,
     ) -> Expression | None:
-        """``shift`` or ``sum_back`` from its read arguments, or ``None`` with the refusal appended."""
-        along, amounts, edge = kwargs.along, kwargs.amounts, kwargs.edge
+        """``shift`` or ``sum_back`` from its read arguments, within the groups ``within=`` names, or ``None`` with the refusal appended."""
+        along, amounts, edge, columns = kwargs.along, kwargs.amounts, kwargs.edge, kwargs.columns
         assert along is not None, 'the call shape requires along='
+        partition = None
+        if columns is not None and (partition := self.partition(columns, operator, along, operand.dims)) is None:
+            return None
         if refusal := unordered(self.context, f'{operator}(along={along})', along, self.ns.spec):
             self.errors.append(refusal)
             return None
@@ -652,7 +646,7 @@ class ExpressionResolver:
         shape = self.ns.tables[columns.table].view(operand.dims)
         from_roles = tuple(n for n in over if n in shape.roles)
         plain = tuple(n for n in over if n not in shape.roles)
-        if (refusal := self._ungrouped(columns, over, operand, shape, from_roles)) is not None:
+        if (refusal := self._ungrouped(columns, over, operand, shape, from_roles, plain)) is not None:
             self.errors.append(refusal)
             return None
         join = self._checked_join(columns.table, shape, f'sum(by={columns})', from_roles, columns.columns)
@@ -681,10 +675,10 @@ class ExpressionResolver:
         operand: Expression,
         shape: DimensionTable,
         from_roles: tuple[str, ...],
+        plain: tuple[str, ...],
     ) -> str | None:
-        """Why *over* reads no column of the table, or names a member of a table that is one dimension here."""
+        """Why *over*, split into the columns of the table and the *plain* rest, reads no column of the table, or names a member of a table that is one dimension here."""
         name, ns, call = columns.table, self.ns, f'sum(by={columns})'
-        plain = tuple(n for n in over if n not in shape.roles)
         if unknown := [n for n in plain if n not in ns.dimensions]:
             return (
                 f"{self.context}: {call}: over={unknown[0]} names no column of '{name}', whose columns are "
@@ -698,8 +692,11 @@ class ExpressionResolver:
                 for r in shape.roles
                 if n in ns.spec.dimensions[shape.dim(r)].members
             ]
-            by_dim = {d: [r for r in shape.roles if shape.dim(r) == d] for d in plain}
-            named = [f'the columns over {d!r} are {roles}' for d, roles in by_dim.items() if roles]
+            named = [
+                f'the columns over {d!r} are {roles}'
+                for d in plain
+                if (roles := [r for r in shape.roles if shape.dim(r) == d])
+            ]
             listing.append(
                 ', '.join(named) if named else f'its columns are {list(shape.roles)}, over {list(shape.dims)}'
             )
@@ -1222,14 +1219,15 @@ def _zero_in(e: Expression, parameters: Mapping[str, ParameterSpec], spared: fro
             )
         case Sum(operand=operand) | WindowSum(operand=operand) | Translate(operand=operand) | Join(operand=operand):
             return _zero_in(operand, parameters, frozenset())
-        case Negate(operand=operand) | ExpressionReference(body=operand):
+        case (
+            Negate(operand=operand)
+            | ExpressionReference(body=operand)
+            | Divide(numerator=operand)
+            | Power(base=operand)
+        ):
             return _zero_in(operand, parameters, spared)
         case Multiply(left=left, right=right):
             return _zero_in(left, parameters, spared) or _zero_in(right, parameters, spared)
-        case Divide(numerator=numerator):
-            return _zero_in(numerator, parameters, spared)
-        case Power(base=base):
-            return _zero_in(base, parameters, spared)
         case Add(left=left, right=right):
             cause = _zero_in(left, parameters, spared)
             return cause if cause is not None and _zero_in(right, parameters, spared) is not None else None
