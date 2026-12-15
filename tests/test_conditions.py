@@ -4,7 +4,7 @@
 
 """A named condition is written once under ``conditions:`` and read by name in any other condition (#803).
 
-A use stands as a `ConditionReference` with the condition under it, so every question
+A use stands as an `ExpressionReference` with the condition under it, so every question
 asked of the name is asked of the condition, and the typesetter still prints the
 name. Another file reads a named condition under ``given: conditions:`` as the boolean
 data it is to that file, and `merge` folds the reading into the definition.
@@ -20,7 +20,7 @@ import pytest
 from mathspec import advice, merge, override, to_spec, typeset, typeset_line
 from mathspec._typesetting import FORMATS
 from mathspec.errors import LanguageError
-from mathspec.program import ConditionReference, Mask, ParameterDefined, VariableDefined
+from mathspec.program import Defined, ExpressionReference, Mask, ParameterReference, VariableReference
 from tests.fixtures import SMALL_MODEL, varied
 
 #: A unit stands in a period between its build year and its retirement, and
@@ -60,7 +60,7 @@ RAMPING: dict[str, Any] = {
 def test_a_named_condition_stands_where_its_name_is_written_with_its_condition_under_it():
     program = to_spec(CORE).program
     where = program.constraints['cap'].where
-    assert where is not None and isinstance(where.root, ConditionReference), 'the use keeps the name the file wrote'
+    assert where is not None and isinstance(where.root, ExpressionReference), 'the use keeps the name the file wrote'
     assert where.root.body == program.conditions['stands'].condition.root, (
         'and carries the condition the entry declares'
     )
@@ -137,7 +137,7 @@ def test_a_variable_that_asks_through_a_named_condition_whether_it_exists_is_ref
 def test_a_named_condition_may_ask_whether_another_variable_exists():
     spec = to_spec(varied(CORE, **{'conditions.dispatched': 'p', 'constraints.cap.where': 'dispatched'}))
     where = spec.program.constraints['cap'].where
-    assert where is not None and VariableDefined('p', ('generator', 'period')) in where.atoms
+    assert where is not None and Defined(VariableReference('p', dims=('generator', 'period'))) in where.atoms
 
 
 @pytest.mark.parametrize(
@@ -204,9 +204,8 @@ def test_a_fragment_reads_another_file_s_named_condition_as_boolean_data():
     """#803's ramp read `active == 1` under `given: expressions:`, which a where may not read."""
     program = to_spec(RAMPING).program
     where = program.constraints['ramp_up'].where
-    assert where is not None and ParameterDefined('stands', ('generator', 'period')) in where.atoms, (
-        'alone, the reading is data the host provides'
-    )
+    reading = ParameterReference('stands', dims=('generator', 'period'), dtype='bool')
+    assert where is not None and reading in where.atoms, 'alone, the reading is data the host provides'
     assert sorted(program.given.conditions) == ['stands']
 
 
@@ -227,7 +226,7 @@ def test_merge_folds_the_reading_into_the_named_condition_another_fragment_defin
     program = merge(fragments).program
     assert not program.given, 'the reading is spent once the definer is in the composition'
     where = program.constraints['ramp_up'].where
-    assert where is not None and isinstance(where.conjuncts[0], ConditionReference), (
+    assert where is not None and isinstance(where.conjuncts[0], ExpressionReference), (
         'the composed row reads the mask by name'
     )
 

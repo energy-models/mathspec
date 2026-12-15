@@ -1,0 +1,135 @@
+# SPDX-FileCopyrightText: mathspec Contributors
+#
+# SPDX-License-Identifier: MIT
+
+"""Macro calls, substituted into the syntax tree before an expression resolves.
+
+A call is by value: its arguments are expanded first, then its template, with
+each formal replaced by the subtree bound to it.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from mathspec._grammar import parse
+from mathspec._syntax import (
+    ColumnsNode,
+    ComparisonNode,
+    FunctionCallNode,
+    NameListNode,
+    NameNode,
+    ParsedNode,
+    with_children,
+)
+from mathspec.errors import SchemaError
+
+if TYPE_CHECKING:
+    from mathspec._resolution import Namespace
+    from mathspec.spec import MacroSpec
+
+
+def expand(node: ParsedNode, ns: Namespace, context: str) -> ParsedNode:
+    """Expand every macro call under *node*, which keeps the kind of node it is at its top; *context* is what an error names."""
+    if not ns.spec.macros:
+        return node
+    return _expand(node, ns, context, ())
+
+
+def parse_template(name: str, macro: MacroSpec, context: str) -> ParsedNode:
+    """Parse a macro template, rejecting comparisons."""
+    body = parse(macro.template)
+    if isinstance(body, ComparisonNode):
+        msg = (
+            f"{context}: macro '{name}' template {macro.template!r} holds a comparison. "
+            f'Move the comparison into the constraint that calls the macro.'
+        )
+        raise SchemaError(msg)
+    return body
+
+
+def _expand(node: ParsedNode, ns: Namespace, context: str, stack: tuple[str, ...]) -> ParsedNode:
+    """*node* with every macro call under it substituted; *stack* is the macros this walk is inside.
+
+    A name a template reads is checked for a cycle here, where the macros it
+    came through are known, so the chain names them.
+    """
+    if isinstance(node, NameNode) and stack and (refusal := ns.cycle(node.name, context, stack)) is not None:
+        raise SchemaError(refusal)
+    if isinstance(node, FunctionCallNode) and node.name in ns.spec.macros:
+        if node.name in stack:
+            msg = (
+                f"{context}: macro '{node.name}' calls itself through {' -> '.join([*stack, node.name])}. "
+                f'Remove one of the calls in that chain.'
+            )
+            raise SchemaError(msg)
+        return _expand_macro(node, ns, context, stack)
+    return with_children(node, lambda child: _expand(child, ns, context, stack))
+
+
+def _expand_macro(call: FunctionCallNode, ns: Namespace, context: str, stack: tuple[str, ...]) -> ParsedNode:
+    """Call-by-value: arguments are expanded before substitution, and the substituted body is expanded again."""
+    macro = ns.spec.macros[call.name]
+    signature = f'{call.name}({", ".join([*macro.args, *(f"{k}=..." for k in macro.kwargs)])})'
+    if len(call.args) != len(macro.args):
+        msg = (
+            f"{context}: macro '{call.name}' expects {len(macro.args)} "
+            f'positional argument(s), and the call passes {len(call.args)}. Call it as {signature}.'
+        )
+        raise SchemaError(msg)
+    if set(call.kwargs) != set(macro.kwargs):
+        msg = (
+            f"{context}: macro '{call.name}' expects the keyword argument(s) "
+            f'{sorted(macro.kwargs)}, and the call passes {sorted(call.kwargs)}. Call it as {signature}.'
+        )
+        raise SchemaError(msg)
+
+    bindings = {
+        **{formal: _expand(arg, ns, context, stack) for formal, arg in zip(macro.args, call.args, strict=True)},
+        **{formal: _expand(call.kwargs[formal], ns, context, stack) for formal in macro.kwargs},
+    }
+    body = parse_template(call.name, macro, context)
+    substituted = _substitute(body, bindings, f"{context}: macro '{call.name}'")
+    return _expand(substituted, ns, context, (*stack, call.name))
+
+
+def _substitute(node: ParsedNode, bindings: dict[str, ParsedNode], caller: str) -> ParsedNode:
+    """Replace formal-name NameNodes in *node* with their bound subtrees, and formals in a list or a column selection with the names bound to them."""
+    if isinstance(node, NameNode) and node.name in bindings:
+        return bindings[node.name]
+    if isinstance(node, NameListNode):
+        return NameListNode(tuple(bound for name in node.names for bound in _names(name, node, bindings, caller)))
+    if isinstance(node, ColumnsNode):
+        return _substitute_columns(node, bindings, caller)
+    return with_children(node, lambda child: _substitute(child, bindings, caller))
+
+
+def _names(name: str, listed: NameListNode, bindings: dict[str, ParsedNode], caller: str) -> tuple[str, ...]:
+    """What *name* in the list *listed* stands for: a list holds names, so a formal binds a name or a list spliced in."""
+    if name not in bindings:
+        return (name,)
+    bound = bindings[name]
+    if isinstance(bound, NameNode):
+        return (bound.name,)
+    if isinstance(bound, NameListNode):
+        return bound.names
+    msg = (
+        f"{caller} writes its formal '{name}' in the list {listed}, and the call binds it to {bound}. "
+        f'Bind a name, or a list of names.'
+    )
+    raise SchemaError(msg)
+
+
+def _substitute_columns(node: ColumnsNode, bindings: dict[str, ParsedNode], caller: str) -> ColumnsNode:
+    """``dimension[column, …]`` with each formal in it replaced by the bare name bound to it, the only thing a selection holds."""
+    names: list[str] = []
+    for name in (node.table, *node.columns):
+        bound = bindings.get(name)
+        if bound is not None and not isinstance(bound, NameNode):
+            msg = (
+                f"{caller}: the formal '{name}' is inside {node}, where only a name is allowed, and the call "
+                f'passes {bound}. Pass the name of a dimension or of one of its columns.'
+            )
+            raise SchemaError(msg)
+        names.append(name if bound is None else bound.name)
+    return ColumnsNode(names[0], tuple(names[1:]))

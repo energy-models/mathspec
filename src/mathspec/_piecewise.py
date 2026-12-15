@@ -21,9 +21,9 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from mathspec._expression_resolver import ExpressionResolver
 from mathspec._grammar import NAME, columns_of, parse
 from mathspec._resolution import mask_of, resolve_condition_text, resolve_expression_text
+from mathspec._resolver import Resolver
 from mathspec._syntax import ColumnsNode, FunctionCallNode, NameNode
 from mathspec.errors import DimensionError, SchemaError
 from mathspec.program import Gate, Join, Link, Piecewise, PiecewiseMethod, Variable, carries_variable
@@ -455,7 +455,7 @@ def resolve_walks(name: str, pw: PiecewiseSpec, ns: Namespace, errors: list[str]
     for key, link in pw.links.items():
         if link.by is None:
             continue
-        resolver = ExpressionResolver(ns, f"piecewise '{name}' link '{key}'", errors)
+        resolver = Resolver(ns, f"piecewise '{name}' link '{key}'", errors)
         columns = walked_columns(link.by, resolver)
         if columns is not None and resolver.spreads(columns, weights):
             failed = True
@@ -471,7 +471,7 @@ def resolve_walks(name: str, pw: PiecewiseSpec, ns: Namespace, errors: list[str]
     return None if failed else walks
 
 
-def walked_columns(by: str, resolver: ExpressionResolver) -> ColumnsNode | None:
+def walked_columns(by: str, resolver: Resolver) -> ColumnsNode | None:
     """A ``by:`` key as ``at(..., by=)`` reads it, or ``None`` with its refusal appended to *resolver*'s errors.
 
     The expansion pastes *by* into an ``at`` as text, so anything but

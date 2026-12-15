@@ -20,7 +20,7 @@ from mathspec._typesetting import FORMATS, to_markdown, typeset, typeset_line
 from mathspec._validation import to_spec
 from mathspec._yaml import parse_yaml, read_yaml
 from mathspec.errors import DimensionError, LanguageError, SchemaError
-from mathspec.program import DimensionPosition, Join, MissingBy, walk
+from mathspec.program import Comparison, Constant, Count, Join, MissingBy, Position, walk
 from mathspec.spec import DimensionSpec
 from tests.fixtures import DISPATCH_MODEL, EXAMPLES, OPERATOR_PROBES, SMALL_MODEL, spec_of, varied, where_of
 
@@ -796,10 +796,11 @@ class TestPositionResolves:
         resolved = where_of(mask, Namespace(POSITION_SPEC), 'the mask')
         assert resolved is not None
         node = resolved.root
-        assert isinstance(node, DimensionPosition)
-        assert node.name == 'snapshot'
-        assert node.position == position
-        assert (node.partition.name if node.partition is not None else None) == by
+        assert isinstance(node, Comparison)
+        assert isinstance(node.left, Position)
+        assert node.left.dimension == 'snapshot'
+        assert node.right == Constant(position, dims=())
+        assert (node.left.partition.name if node.left.partition is not None else None) == by
 
     @pytest.mark.parametrize(
         ('mask', 'fragments'),
@@ -1554,7 +1555,9 @@ class TestAConditionIsAnOperand:
         mask = where_of('count(q, over=[h, g]) >= 1', Namespace(_spec()), 'probe')
         assert mask is not None
         assert mask.dims == (), "'q' is read over g and h, and both are counted away"
-        assert mask.root.over == ('g', 'h'), 'the dims of the count are sorted, whatever the order written'
+        assert isinstance(mask.root, Comparison)
+        assert isinstance(mask.root.left, Count)
+        assert mask.root.left.over == ('g', 'h'), 'the dims of the count are sorted, whatever the order written'
 
     def test_a_count_reduces_the_dim_it_counts_along_away(self):
         """The count is one number per remaining coordinate, so a claim about each group needs no word for the group."""

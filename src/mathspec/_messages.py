@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, assert_never
+from typing import TYPE_CHECKING
 
 from mathspec.errors import LanguageError, SchemaError
 from mathspec.program import (
@@ -118,8 +118,8 @@ def spelled(node: Expression) -> str:
     name or a call is in brackets.
     """
     match node:
-        case Constant():
-            return str(int(node.value)) if node.value.is_integer() else str(node.value)
+        case Constant(value=int() | float() as value):
+            return str(int(value)) if float(value).is_integer() else str(value)
         case ParameterReference() | VariableReference() | ExpressionReference():
             return node.name
         case Dual():
@@ -153,8 +153,8 @@ def spelled(node: Expression) -> str:
             return _step_text('sum_back', node, (f'window={node.width}', *(("edge='wrap'",) if node.wrap else ())))
         case Cases():
             return '<cases>'
-        case _:
-            assert_never(node)
+    msg = f'{node!r} is a condition or a literal no arithmetic spells'
+    raise AssertionError(msg)
 
 
 def _operand(node: Expression) -> str:

@@ -22,15 +22,18 @@ from mathspec.program import (
     Axis,
     Cases,
     Column,
+    Comparison,
     Constant,
+    Count,
     DimensionTable,
-    DimensionTablePairComparison,
     Dual,
     Expression,
     ExpressionReference,
     Join,
+    Label,
     Mask,
     ParameterReference,
+    Position,
     Sum,
     Translate,
     VariableReference,
@@ -686,7 +689,11 @@ def test_names_read_takes_both_sides_of_a_column_pair():
     BASE has one mapping per dimension, so the pair is built directly rather than
     resolved from a condition string.
     """
-    where = DimensionTablePairComparison('from_bus', 'bus', 'to_bus', 'bus', '!=', ('line',))
+    where = Comparison(
+        Label('bus', Column('from_bus', 'bus'), dims=('line',)),
+        '!=',
+        Label('bus', Column('to_bus', 'bus'), dims=('line',)),
+    )
 
     assert Mask(where).names_read == {'from_bus', 'to_bus'}, 'a column pair names both maps it compares'
 
@@ -776,7 +783,7 @@ def _derived(node: Expression, spec: Spec) -> frozenset[str]:
     if isinstance(node, Constant):
         return frozenset()
     if isinstance(node, ParameterReference):
-        return frozenset({**spec.parameters, **spec.given.parameters}[node.name].dims)
+        return frozenset({**spec.parameters, **spec.given.parameters, **spec.given.conditions}[node.name].dims)
     if isinstance(node, VariableReference):
         return frozenset({**spec.variables, **spec.given.variables, **spec.given.expressions}[node.name].dims or ())
     if isinstance(node, Dual):
@@ -792,6 +799,12 @@ def _derived(node: Expression, spec: Spec) -> frozenset[str]:
         return _derived(node.operand, spec) - {axis.dimension for axis in node.over if axis.column is None}
     if isinstance(node, Translate | WindowSum):
         return _derived(node.operand, spec)
+    if isinstance(node, Count):
+        return _derived(node.operand, spec) - set(node.over)
+    if isinstance(node, Position):
+        return frozenset({node.dimension, *(node.partition.joined_dims if node.partition is not None else ())})
+    if isinstance(node, Label):
+        return frozenset({node.dimension}) if node.column is None else frozenset(node.dims)
     return frozenset().union(*(_derived(child, spec) for child in children(node)))
 
 
@@ -975,6 +988,6 @@ def test_a_condition_on_a_table_states_its_key_dims_sorted_by_name(condition):
     }
     where = _spec(**patch).program.variables['p'].where
     assert where is not None
-    assert [dims for _, dims in _dims_tuples(where.root)] == [('generator', 'snapshot')], (
+    assert {dims for _, dims in _dims_tuples(where.root) if dims} == {('generator', 'snapshot')}, (
         'the condition states the key dims of the flat view, sorted by name'
     )

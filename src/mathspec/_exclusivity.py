@@ -19,32 +19,27 @@ import itertools
 import math
 from dataclasses import dataclass, replace
 from enum import Enum
-from typing import TYPE_CHECKING, Literal, NoReturn, assert_never
+from typing import TYPE_CHECKING, Literal, NoReturn, cast
 
 from mathspec._messages import listed
 from mathspec.program import (
     And,
-    BooleanLiteral,
-    ConditionReference,
+    Column,
+    Comparison,
     Constant,
-    CountComparison,
-    DimensionComparison,
-    DimensionPosition,
-    DimensionTableComparison,
-    DimensionTableDefined,
-    DimensionTablePairComparison,
-    ExpressionComparison,
-    JoinedCondition,
+    Count,
+    Defined,
+    ExpressionReference,
+    Join,
+    Label,
     Mask,
     Negate,
     Not,
     Or,
-    ParameterComparison,
-    ParameterDefined,
     ParameterReference,
-    TranslatedCondition,
-    TypedCondition,
-    VariableDefined,
+    Position,
+    Translate,
+    VariableReference,
 )
 
 if TYPE_CHECKING:
@@ -52,8 +47,8 @@ if TYPE_CHECKING:
 
     from mathspec.program import (
         ComparisonOperator,
-        Condition,
         DeclaredDtype,
+        Expression,
         JoinColumns,
         ParameterReading,
     )
@@ -70,7 +65,7 @@ class Undecidable(Exception):  # noqa: N818
 
 
 def overlapping(
-    cases: Mapping[str, Condition],
+    cases: Mapping[str, Expression],
     dtypes: Mapping[str, DeclaredDtype],
     defaults: Mapping[str, Default],
 ) -> Iterator[str]:
@@ -293,16 +288,16 @@ def _shown_subjects(cell: dict[Subject, Cell]) -> list[Subject]:
     ]
 
 
-def _check_expression_comparison(node: ExpressionComparison) -> NoReturn:
+def _check_expression_comparison(node: Comparison) -> NoReturn:
     """Refuse a comparison of expressions; one with a literal first, a sign folded into it, is named as the swap."""
     left, right = node.left, node.right
-    number = (
-        left.value
-        if isinstance(left, Constant)
-        else -left.operand.value
-        if isinstance(left, Negate) and isinstance(left.operand, Constant)
-        else None
-    )
+    match left:
+        case Constant(value=float() | int() as value):
+            number = float(value)
+        case Negate(operand=Constant(value=float() | int() as value)):
+            number = -float(value)
+        case _:
+            number = None
     if number is not None and isinstance(right, ParameterReference):
         flipped = {'<': '>', '>': '<', '<=': '>=', '>=': '<='}.get(node.op, node.op)
         msg = (
@@ -317,61 +312,62 @@ def _check_expression_comparison(node: ExpressionComparison) -> NoReturn:
     raise Undecidable(msg)
 
 
-def _read_atom(node: TypedCondition, subject: Subject, values: set[_Literal]) -> None:
+def _read_atom(node: Expression, subject: Subject, values: set[_Literal]) -> None:
     """Record what *node* says about its subject: a position, or a literal; a rank admits every comparator."""
-    if isinstance(node, ExpressionComparison):
-        _check_expression_comparison(node)
-    if isinstance(node, CountComparison):
-        msg = (
-            'it counts the coordinates a condition admits, which only the data decides. Test a parameter '
-            'against a literal, or precompute the count as a parameter and test that'
-        )
-        raise Undecidable(msg)
-    if isinstance(node, TranslatedCondition):
-        msg = (
-            'it reads a condition at a neighbouring coordinate, which only the data decides. '
-            'Test this row, or precompute the neighbour as a boolean parameter and test that'
-        )
-        raise Undecidable(msg)
-    if isinstance(node, DimensionPosition):
-        values.add(node.position)
-    elif isinstance(node, DimensionTablePairComparison):
-        if node.op not in ('==', '!='):
+    match node:
+        case Comparison(left=Count()):
             msg = (
-                f'{subject} uses {node.op!r}, and this analysis does not decide an inequality between two '
-                'columns. Compare them with == or !=, or precompute the comparison as a boolean '
-                'parameter and test that'
+                'it counts the coordinates a condition admits, which only the data decides. Test a parameter '
+                'against a literal, or precompute the count as a parameter and test that'
             )
             raise Undecidable(msg)
-    elif isinstance(node, ParameterComparison | DimensionComparison | DimensionTableComparison):
-        values.add(node.value)
+        case Translate():
+            msg = (
+                'it reads a condition at a neighbouring coordinate, which only the data decides. '
+                'Test this row, or precompute the neighbour as a boolean parameter and test that'
+            )
+            raise Undecidable(msg)
+        case Comparison(left=Label(column=Column()), right=Label()):
+            if node.op not in ('==', '!='):
+                msg = (
+                    f'{subject} uses {node.op!r}, and this analysis does not decide an inequality between two '
+                    'columns. Compare them with == or !=, or precompute the comparison as a boolean '
+                    'parameter and test that'
+                )
+                raise Undecidable(msg)
+        case Comparison(left=ParameterReference() | Label() | Position(), right=Constant(value=value)):
+            values.add(cast('_Literal', value))
+        case Comparison():
+            _check_expression_comparison(node)
 
 
-def _atoms(
-    atoms: Iterable[TypedCondition], through: tuple[Lookup, ...]
-) -> Iterator[tuple[TypedCondition, tuple[Lookup, ...]]]:
+def _atoms(atoms: Iterable[Expression], through: tuple[Lookup, ...]) -> Iterator[tuple[Expression, tuple[Lookup, ...]]]:
     """Every atom, and every atom a read through a dimension table holds, with the rows read to reach it."""
     for node in atoms:
         yield node, through
-        if isinstance(node, JoinedCondition):
-            yield from _atoms(node.operand.atoms, (*through, Lookup.of(node.columns)))
+        if isinstance(node, Join):
+            yield from _atoms(Mask(node.operand).atoms, (*through, Lookup.of(node.columns)))
 
 
-def _rows_read(node: TypedCondition) -> tuple[str, ...]:
+def _rows_read(node: Expression) -> tuple[str, ...]:
     """The dimension tables whose row *node* reads a column of, and so is false without: only a members-keyed view."""
     match node:
-        case DimensionTableComparison(name=name, dims=dims) | DimensionTableDefined(name=name, dims=dims, column=str()):
-            return () if name in dims else (name,)
-        case DimensionTablePairComparison(name=name, other=other, dims=dims):
-            return tuple(table for table in (name, other) if table not in dims)
+        case (
+            Comparison(left=Label(column=Column() as column, dims=dims) as label, right=Constant())
+            | Defined(operand=Label(column=Column() as column, dims=dims) as label)
+        ) if not label.tests_tuples:
+            return () if column.table in dims else (column.table,)
+        case Comparison(left=Label(column=Column() as column), right=Label(column=Column() as other)):
+            return tuple(table for table in (column.table, other.table) if table not in node.dims)
         case _:
             return ()
 
 
-def _labels_read(node: TypedCondition) -> tuple[Subject, ...]:
+def _labels_read(node: Expression) -> tuple[Subject, ...]:
     """The columns whose label *node* compares, and so is false without, beyond the label of its own subject."""
-    if isinstance(node, DimensionTablePairComparison):
-        return (Subject('table', node.name, node.column), Subject('table', node.other, node.other_column))
+    match node:
+        case Comparison(left=Label(column=Column() as column), right=Label(column=Column() as other)):
+            return (Subject('table', column.table, column.name), Subject('table', other.table, other.name))
     return ()
 
 
@@ -401,35 +397,39 @@ def _rows_of(subject: Subject) -> tuple[Subject, ...]:
     return rows
 
 
-def _subject_of(node: TypedCondition) -> Subject:
+def _subject_of(node: Expression) -> Subject:
     match node:
-        case ParameterDefined(name=name) | ParameterComparison(name=name):
+        case ParameterReference(name=name) | Defined(operand=ParameterReference(name=name)):
             return Subject('param', name)
-        case VariableDefined(name=name):
+        case Comparison(left=ParameterReference(name=name), right=Constant()):
+            return Subject('param', name)
+        case Defined(operand=VariableReference(name=name)):
             return Subject('variable', name)
-        case DimensionComparison(name=name):
+        case Comparison(left=Label(column=None, dimension=name), right=Constant()):
             return Subject('dim', name)
-        case DimensionPosition(name=name, partition=partition):
+        case Comparison(left=Position(dimension=name, partition=partition), right=Constant()):
             if partition is None:
                 return Subject('rank', name)
             return Subject('rank', name, f'{partition.name}[{", ".join(partition.grouped)}]', partition.grouped)
-        case DimensionTableDefined(name=name, column=column):
-            return Subject('table', name, column)
-        case DimensionTableComparison(name=name, column=column):
-            return Subject('table', name, column)
-        case DimensionTablePairComparison(name=name, column=column, other=other, other_column=other_column):
-            (first, first_column), (second, second_column) = sorted([(name, column), (other, other_column)])
+        case Defined(operand=Label(column=Column() as column) as label):
+            return Subject('table', column.table, None if label.tests_tuples else column.name)
+        case Comparison(left=Label(column=Column() as column), right=Constant()):
+            return Subject('table', column.table, column.name)
+        case Comparison(left=Label(column=Column() as column), right=Label(column=Column() as other)):
+            (first, first_column), (second, second_column) = sorted(
+                [(column.table, column.name), (other.table, other.name)]
+            )
             return Subject('table_pair', first, second, (first_column, second_column))
-        case ExpressionComparison():
-            return Subject('expression', 'a comparison of expressions')
-        case CountComparison():
+        case Comparison(left=Count()):
             return Subject('expression', 'a count of the coordinates a condition admits')
-        case TranslatedCondition():
+        case Comparison():
+            return Subject('expression', 'a comparison of expressions')
+        case Translate():
             return Subject('expression', 'a condition read at a neighbouring coordinate')
-        case JoinedCondition(columns=columns):
+        case Join(columns=columns):
             return Lookup.of(columns).reached(())
-        case _:
-            assert_never(node)
+    msg = f'{node!r} is no atom of a condition'
+    raise AssertionError(msg)
 
 
 def _cells_for(
@@ -601,23 +601,20 @@ def _value_text(subject: Subject, value: Cell) -> str:
 
 
 def _holds_in(
-    node: Condition, cell: dict[Subject, Cell], grid: _Cells, through: tuple[Lookup, ...] = ()
+    node: Expression, cell: dict[Subject, Cell], grid: _Cells, through: tuple[Lookup, ...] = ()
 ) -> bool | None:
     """Is *node* true in this cell, read at the label *through* reaches? ``None`` where the subjects *cell* leaves out decide it."""
-    if isinstance(node, TypedCondition):
-        return _atom(node, cell, grid, through)
     match node:
-        case BooleanLiteral(value=value):
+        case Constant(value=bool() as value):
             return value
         case Not(operand=operand):
             value = _holds_in(operand, cell, grid, through)
             return None if value is None else not value
         case And() | Or():
             return _connective_holds(node, cell, grid, through)
-        case ConditionReference(body=body):
+        case ExpressionReference(body=body):
             return _holds_in(body, cell, grid, through)
-        case _:
-            assert_never(node)
+    return _atom(node, cell, grid, through)
 
 
 def _connective_holds(
@@ -632,7 +629,7 @@ def _connective_holds(
     return (not decides) if first is (not decides) and second is (not decides) else None
 
 
-def _atom(node: TypedCondition, cell: dict[Subject, Cell], grid: _Cells, through: tuple[Lookup, ...]) -> bool | None:
+def _atom(node: Expression, cell: dict[Subject, Cell], grid: _Cells, through: tuple[Lookup, ...]) -> bool | None:
     """*node*'s truth in *cell*: false without a row or a label it reads, and a joined condition reads on through its lookup."""
     rows = [cell.get(Subject('table', table, through=through)) for table in _rows_read(node)]
     labels = [cell.get(replace(label, through=through)) for label in _labels_read(node)]
@@ -645,41 +642,35 @@ def _atom(node: TypedCondition, cell: dict[Subject, Cell], grid: _Cells, through
 
 
 def _value_holds(
-    node: TypedCondition, value: Cell, cell: dict[Subject, Cell], grid: _Cells, through: tuple[Lookup, ...]
+    node: Expression, value: Cell, cell: dict[Subject, Cell], grid: _Cells, through: tuple[Lookup, ...]
 ) -> bool | None:
     """*node*'s truth where its subject reads *value*."""
     match node:
-        case JoinedCondition(operand=operand, columns=columns):
-            return value is not Special.NULL and _holds_in(operand.root, cell, grid, (*through, Lookup.of(columns)))
-        case ParameterDefined() | DimensionTableDefined():
+        case Join(operand=operand, columns=columns):
+            return value is not Special.NULL and _holds_in(operand, cell, grid, (*through, Lookup.of(columns)))
+        case ParameterReference() | Defined(operand=ParameterReference() | Label()):
             return value if isinstance(value, bool) else value is not Special.NULL
-        case VariableDefined():
+        case Defined(operand=VariableReference()):
             return bool(value)
-        case DimensionTablePairComparison(op=op):
+        case Comparison(left=Label(column=Column()), op=op, right=Label()):
             return bool(value) if op == '==' else not value
-        case ExpressionComparison() | CountComparison() | TranslatedCondition():
-            msg = (
-                'a comparison of expressions, a count or a neighbour is refused as undecidable before any cell is read'
-            )
-            raise AssertionError(msg)
-        case DimensionPosition(op=op, position=position):
-            return _comparison_holds(value, op, position)
-        case ParameterComparison(op=op, value=literal) | DimensionTableComparison(op=op, value=literal):
-            return value is not Special.NULL and _comparison_holds(value, op, literal)
-        case DimensionComparison(op=op, value=literal):
-            return _comparison_holds(value, op, literal)
-        case _:
-            assert_never(node)
+        case Comparison(left=Position() | Label(column=None), op=op, right=Constant(value=literal)):
+            return _comparison_holds(value, op, cast('_Literal', literal))
+        case Comparison(left=ParameterReference() | Label(), op=op, right=Constant(value=literal)):
+            return value is not Special.NULL and _comparison_holds(value, op, cast('_Literal', literal))
+    msg = 'a comparison of expressions, a count or a neighbour is refused as undecidable before any cell is read'
+    raise AssertionError(msg)
 
 
-def _read(node: TypedCondition, value: Cell, grid: _Cells) -> Cell:
+def _read(node: Expression, value: Cell, grid: _Cells) -> Cell:
     """What *node* reads in a cell where its parameter has no row: in a comparison, the value ``missing:`` names."""
+    if not (isinstance(node, Comparison) and isinstance(node.left, ParameterReference)):
+        return Special.NULL if isinstance(value, NoRow) else value
     if isinstance(value, NoRow):
-        return value.reading if isinstance(node, ParameterComparison) else Special.NULL
-    if value is Special.NULL and isinstance(node, ParameterComparison):
-        default = grid.defaults.get(node.name)
-        if default is not None and not isinstance(default, tuple):
-            return default
+        return value.reading
+    default = grid.defaults.get(node.left.name)
+    if value is Special.NULL and default is not None and not isinstance(default, tuple):
+        return default
     return value
 
 

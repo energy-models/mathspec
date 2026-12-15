@@ -15,33 +15,27 @@ to its own: a constraint's two sides together are indexed over exactly its
 from __future__ import annotations
 
 from itertools import combinations
-from typing import TYPE_CHECKING, assert_never
+from typing import TYPE_CHECKING
 
 from mathspec._messages import case_context, listed, spelled, tuples_of
 from mathspec.errors import DimensionError
 from mathspec.program import (
     Cases,
-    CountComparison,
-    DimensionComparison,
-    DimensionPosition,
-    DimensionTableComparison,
-    DimensionTableDefined,
-    DimensionTablePairComparison,
+    Comparison,
+    Constant,
+    Count,
+    Defined,
     Expression,
-    ExpressionComparison,
     ExpressionReference,
     Join,
     JoinColumns,
-    JoinedCondition,
+    Label,
     Mask,
-    ParameterComparison,
-    ParameterDefined,
     ParameterReference,
     Partition,
+    Position,
     Sum,
     Translate,
-    TranslatedCondition,
-    VariableDefined,
     VariableReference,
     WindowSum,
     walk,
@@ -50,7 +44,7 @@ from mathspec.program import (
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-    from mathspec.program import Constraint, Program, TypedCondition
+    from mathspec.program import Constraint, Program
     from mathspec.spec import Spec, VariableSpec
 
 
@@ -73,6 +67,8 @@ def check_node(node: Sum | Join | Translate | WindowSum, spec: Spec, context: st
                         context, f'sum(over={summed})', inner, rewrite or 'Remove the sum, or correct the dimension'
                     )
                 )
+    elif isinstance(node, Join) and node.dtype == 'bool':
+        join_dims(node.columns, inner, context, 'the condition', spec)
     elif isinstance(node, Join):
         join_dims(node.columns, inner, context, 'the expression', spec, spelled(node.operand))
     else:
@@ -591,11 +587,10 @@ def _check_condition_dims(mask: Mask | None, frame: frozenset[str], context: str
         return
 
     for atom in mask.atoms:
-        if not (outside := [d for d in Mask(atom).dims if d not in frame]):
+        if not (outside := [d for d in atom.dims if d not in frame]):
             continue
-        read = atom.name if isinstance(atom, ParameterDefined | ParameterComparison | VariableDefined) else None
         rewrite = (
-            _member_rewrite(outside, frame, spec, read=read)
+            _member_rewrite(outside, frame, spec, read=_name_read(atom))
             or 'Add them to dims:, or test a name over the declared dims'
         )
         raise DimensionError(
@@ -603,24 +598,33 @@ def _check_condition_dims(mask: Mask | None, frame: frozenset[str], context: str
         )
 
 
-def _atom_text(atom: TypedCondition) -> str:
-    """What a refusal calls the name or the construct one atom of a condition tests."""
+def _name_read(atom: Expression) -> str | None:
+    """The parameter or variable *atom* tests by name, which a member rewrite reads through; ``None`` for any other."""
     match atom:
-        case ParameterDefined() | ParameterComparison():
-            return f"where-parameter '{atom.name}'"
-        case VariableDefined():
-            return f"where-variable '{atom.name}'"
-        case DimensionComparison() | DimensionPosition():
-            return f"where-dimension '{atom.name}'"
-        case DimensionTableComparison() | DimensionTablePairComparison() | DimensionTableDefined():
-            return f"the dimension table of '{atom.name}'"
-        case ExpressionComparison():
-            return 'a comparison of expressions'
-        case CountComparison():
-            return f'a count over {listed(atom.over)}'
-        case TranslatedCondition():
-            return f"a condition translated along '{atom.along}'"
-        case JoinedCondition():
-            return f"a condition read through '{atom.columns.name}'"
-        case _:
-            assert_never(atom)
+        case (
+            ParameterReference(name=name)
+            | Defined(operand=ParameterReference(name=name) | VariableReference(name=name))
+        ):
+            return name
+        case Comparison(left=ParameterReference(name=name), right=Constant()):
+            return name
+    return None
+
+
+def _atom_text(atom: Expression) -> str:
+    """What a refusal calls the name or the construct one atom of a condition tests."""
+    if (name := _name_read(atom)) is not None:
+        kind = 'variable' if isinstance(atom, Defined) and isinstance(atom.operand, VariableReference) else 'parameter'
+        return f"where-{kind} '{name}'"
+    match atom:
+        case Comparison(left=Label(column=None) | Position() as left):
+            return f"where-dimension '{left.dimension}'"
+        case Comparison(left=Label(column=column)) | Defined(operand=Label(column=column)) if column is not None:
+            return f"the dimension table of '{column.table}'"
+        case Comparison(left=Count(over=over)):
+            return f'a count over {listed(over)}'
+        case Translate(along=along):
+            return f"a condition translated along '{along}'"
+        case Join(columns=columns):
+            return f"a condition read through '{columns.name}'"
+    return 'a comparison of expressions'

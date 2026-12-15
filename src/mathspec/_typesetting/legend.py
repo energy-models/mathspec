@@ -16,14 +16,16 @@ from typing import TYPE_CHECKING, Literal
 
 from mathspec._typesetting.format import LegendItem, number
 from mathspec.program import (
-    CountComparison,
-    DimensionComparison,
-    DimensionPosition,
-    ExpressionComparison,
-    JoinedCondition,
+    Comparison,
+    Constant,
+    Count,
+    Join,
+    Label,
+    Mask,
     MissingBy,
+    ParameterReference,
+    Position,
     Translate,
-    TranslatedCondition,
     WindowSum,
     walk_regions,
 )
@@ -33,7 +35,7 @@ if TYPE_CHECKING:
 
     from mathspec._typesetting.format import Format, OperatorName
     from mathspec._typesetting.symbols import Symbols
-    from mathspec.program import Expression, Mask, ParameterMissing, ParameterReading, Program
+    from mathspec.program import Expression, ParameterMissing, ParameterReading, Program
 
 TranslationPolicy = Literal['plain', 'wrap', 'edge']
 
@@ -91,18 +93,19 @@ def read_notes(program: Program) -> Notes:
             return
         seen.add(id(mask))
         for atom in mask.atoms:
-            if isinstance(atom, DimensionComparison) and isinstance(atom.value, int | float):
-                numeric.add(atom.name)
-            elif isinstance(atom, DimensionPosition):
-                positions.add('grouped' if atom.partition is not None else 'plain')
-                if atom.position < 0:
-                    positions.add('from_end')
-            elif isinstance(atom, ExpressionComparison):
-                expressions(atom.left, atom.right)
-            elif isinstance(atom, CountComparison):
-                masks(atom.condition)
-            elif isinstance(atom, TranslatedCondition | JoinedCondition):
-                masks(atom.operand)
+            match atom:
+                case Comparison(left=Label(column=None, dimension=name), right=Constant(value=int() | float())):
+                    numeric.add(name)
+                case Comparison(left=Position(partition=partition), right=Constant(value=int() | float() as at)):
+                    positions.add('grouped' if partition is not None else 'plain')
+                    if at < 0:
+                        positions.add('from_end')
+                case Comparison(left=Count(operand=operand)) | Translate(operand=operand) | Join(operand=operand):
+                    masks(Mask(operand))
+                case Comparison(left=ParameterReference() | Label(), right=Constant() | Label()):
+                    pass
+                case Comparison(left=left, right=right):
+                    expressions(left, right)
 
     expressions(*program.roots)
     for entry in program.expressions.values():

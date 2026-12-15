@@ -19,7 +19,7 @@ from mathspec._grammar import BUILTIN_NAMES
 from mathspec._typesetting import FORMATS, legend, to_latex, typeset, walk
 from mathspec._typesetting.format import OPERATOR_NAMES
 from mathspec._validation import to_spec
-from mathspec.program import Condition, Dual, Expression, ExpressionReference, Join, Sum, Translate, WindowSum
+from mathspec.program import Dual, Expression, Join, Sum, Translate, WindowSum
 from tests.typesetting import golden
 from tests.typesetting.fixtures import LATEX
 
@@ -166,7 +166,7 @@ def test_the_golden_model_carries_every_node_kind_the_walk_renders():
     `coverage` installed, and its failure names the construct rather than a line.
     """
     kinds = {type(node).__name__ for tree in _rendered_trees() for node in _nodes(tree)} - CARRIERS
-    declared = {node.__name__ for node in (*get_args(Condition), *get_args(Expression), ExpressionReference)}
+    declared = {node.__name__ for node in get_args(Expression)}
     assert kinds == declared, (
         f'tests/typesetting/golden/model.yaml reaches {sorted(kinds - declared)} and misses '
         f'{sorted(declared - kinds)}. Every node the walk renders needs a case here, '
@@ -200,8 +200,10 @@ def test_the_golden_model_calls_every_operator_in_the_language():
 UNREACHABLE = {
     walk: {
         'return self.format.cases(self._regions(node, ctx)), _ATOM',
-        'assert_never(node)',
         'assert_never(check)',
+        "msg = f'{node!r} is a condition, which arithmetic never holds'",
+        "msg = f'{node!r} is no condition'",
+        'raise AssertionError(msg)',
         'if block is None:',
         'return []',
         'everything = {n for group, _ in kinds.values() for n in group}',

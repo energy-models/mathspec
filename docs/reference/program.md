@@ -6,7 +6,8 @@ SPDX-License-Identifier: CC-BY-4.0
 # Program API
 
 `mathspec.program` contains what a file means. It has the typed entries, the
-expression and condition nodes, and the reports that a program has. It also has
+nodes of expressions, a condition among them, and the reports that a program
+has. It also has
 each warning that [`advice`](api.md#mathspec.advice) returns (an
 [`Advice`](glossary.md#advice)). This page lists every name that the module exports,
 in alphabetical order.

@@ -13,7 +13,7 @@ of it is about syntax, so none is duplicated per format.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, assert_never
+from typing import TYPE_CHECKING
 
 from mathspec._typesetting.format import Line, OperatorName, number
 from mathspec._typesetting.legend import TranslationPolicy, policy_of
@@ -21,40 +21,31 @@ from mathspec.errors import SchemaError, did_you_mean
 from mathspec.program import (
     Add,
     And,
-    BooleanLiteral,
     Cases,
+    Column,
+    Comparison,
     ComparisonOperator,
-    Condition,
-    ConditionReference,
     Constant,
-    CountComparison,
-    DimensionComparison,
-    DimensionPosition,
-    DimensionTableComparison,
-    DimensionTableDefined,
-    DimensionTablePairComparison,
+    Count,
+    Defined,
     Divide,
     Dual,
     Expression,
-    ExpressionComparison,
     ExpressionReference,
     Join,
     JoinColumns,
-    JoinedCondition,
+    Label,
     Mask,
     Multiply,
     Negate,
     Not,
     Or,
-    ParameterComparison,
-    ParameterDefined,
     ParameterReference,
     Partition,
+    Position,
     Power,
     Sum,
     Translate,
-    TranslatedCondition,
-    VariableDefined,
     VariableReference,
     WindowSum,
     carries_variable,
@@ -73,16 +64,6 @@ _PRECEDENCE: dict[BinaryOperator, int] = {'+': 1, '-': 1, '*': 2, '/': 2, '**': 
 _ATOM = 5
 
 _CONDITION_PRECEDENCE = {'or': 0, 'and': 1, 'comparison': 2, 'not': 3}
-
-AlignedComparison = (
-    ParameterComparison
-    | ExpressionComparison
-    | CountComparison
-    | DimensionComparison
-    | DimensionPosition
-    | DimensionTableComparison
-    | DimensionTablePairComparison
-)
 
 _COMPARISONS: dict[ComparisonOperator, OperatorName] = {
     '==': 'equal',
@@ -291,6 +272,7 @@ class Walk:
             return ctx.indexed(self.symbols.name[node.name], list(self._frames[node.name])), _ATOM
 
         if isinstance(node, Constant):
+            assert isinstance(node.value, float | int), 'arithmetic reads only a number'
             return number(node.value, self.format), _ATOM if node.value >= 0 else 1
 
         if isinstance(node, Negate):
@@ -321,7 +303,8 @@ class Walk:
         if isinstance(node, Dual):
             return self._dual(node, ctx)
 
-        assert_never(node)
+        msg = f'{node!r} is a condition, which arithmetic never holds'
+        raise AssertionError(msg)
 
     def _join(self, node: Join, ctx: _Context) -> tuple[str, int]:
         """``at``: the operand re-indexed at its leaves, and ``missing=`` as cases, the read or the fill."""
@@ -458,46 +441,47 @@ class Walk:
         at = {r: self.symbols.index[partition.dim(r)] for r in (partition.along, *partition.joined)}
         return self._tuple([self._table_read(partition.name, partition.table, at, r) for r in partition.grouped])
 
-    def _narrowed(self, dims: list[str], mask: Mask | None) -> tuple[list[DimensionTableDefined], list[Condition]]:
+    def _narrowed(self, dims: list[str], mask: Mask | None) -> tuple[list[Defined], list[Expression]]:
         """The dimensions with members that *mask* narrows *dims* to, and the conjuncts of *mask* left as conditions.
 
         A dimension ranges where the test of its tuples, read in its flat view, is a
         conjunct of the ``AND`` spine and *dims* has its members, and it shares no
         member with one before it.
         """
-        sets: list[DimensionTableDefined] = []
-        rest: list[Condition] = []
+        sets: list[Defined] = []
+        rest: list[Expression] = []
         bound: set[str] = set()
         for conjunct in mask.conjuncts if mask is not None else ():
             narrows = (
-                isinstance(conjunct, DimensionTableDefined)
-                and conjunct.column is None
-                and (table := self.program.dimension_tables[conjunct.name]).flat is not None
+                (name := _tuples_tested(conjunct)) is not None
+                and (table := self.program.dimension_tables[name]).flat is not None
                 and table.view(conjunct.dims) is table.flat
                 and set(conjunct.dims) <= set(dims)
             )
-            if narrows and isinstance(conjunct, DimensionTableDefined) and not bound & set(conjunct.dims):
+            if narrows and isinstance(conjunct, Defined) and not bound & set(conjunct.dims):
                 sets.append(conjunct)
                 bound |= set(conjunct.dims)
             else:
                 rest.append(conjunct)
         return sets, rest
 
-    def _binders(self, dims: list[str], sets: Sequence[DimensionTableDefined]) -> list[str | DimensionTableDefined]:
+    def _binders(self, dims: list[str], sets: Sequence[Defined]) -> list[str | Defined]:
         """What binds each index of *dims* once, in the order of *dims*: a dimension with members at its first member, else the index's own dimension."""
         first = {min(node.dims, key=dims.index): node for node in sets}
         bound = {d for node in sets for d in node.dims}
         return [first.get(d, d) for d in dims if d in first or d not in bound]
 
-    def _ranges(self, dims: list[str], sets: Sequence[DimensionTableDefined], index: Mapping[str, str]) -> str:
+    def _ranges(self, dims: list[str], sets: Sequence[Defined], index: Mapping[str, str]) -> str:
         """The range of a quantifier or a sum: ``(p, u) ∈ C`` for a dimension with members, ``t ∈ T`` for the rest."""
         ranges = []
         for binder in self._binders(dims, sets):
             if isinstance(binder, str):
                 ranges.append(self._member_of(binder, index[binder]))
                 continue
-            table = self.program.dimension_table(binder.name, binder.dims)
-            ranges.append(self._table_row(binder.name, table, {k: index[table.dim(k)] for k in table.key}))
+            name = _tuples_tested(binder)
+            assert name is not None, 'only a test of the tuples of a dimension binds'
+            table = self.program.dimension_table(name, binder.dims)
+            ranges.append(self._table_row(name, table, {k: index[table.dim(k)] for k in table.key}))
         return self.format.joined(ranges, '')
 
     def variable_ranges(self) -> dict[str, list[str]]:
@@ -506,7 +490,7 @@ class Walk:
         for name, entry in self.program.variables.items():
             dims = list(entry.dims)
             if sets := self._narrowed(dims, entry.where)[0]:
-                ranges[name] = [b if isinstance(b, str) else b.name for b in self._binders(dims, sets)]
+                ranges[name] = [b if isinstance(b, str) else _tuples_tested(b) or '' for b in self._binders(dims, sets)]
         return ranges
 
     def _member_of(self, dim: str, index: str | None = None) -> str:
@@ -519,51 +503,44 @@ class Walk:
 
     # -- conditions --------------------------------------------------------
 
-    def _condition(self, node: Condition, ctx: _Context, *, need: int = 0) -> str:
+    def _condition(self, node: Expression, ctx: _Context, *, need: int = 0) -> str:
         text, precedence = self._boolean(node, ctx)
         return self.format.parenthesise(text) if precedence < need else text
 
-    def _boolean(self, node: Condition, ctx: _Context) -> tuple[str, int]:
+    def _boolean(self, node: Expression, ctx: _Context) -> tuple[str, int]:
         """Render a condition, returning the text and the precedence it binds at."""
         comparison = _CONDITION_PRECEDENCE['comparison']
-        if isinstance(node, BooleanLiteral):
-            assert not node.value, 'an always-true mask is folded away or refused before anything prints it'
-            return self._op('false'), _ATOM
+        match node:
+            case Constant(value=value):
+                assert value is False, 'an always-true mask is folded away or refused before anything prints it'
+                return self._op('false'), _ATOM
+            case ExpressionReference(name=name):
+                return ctx.indexed(self.symbols.name[name], list(self.program.conditions[name].dims)), _ATOM
+            case ParameterReference(name=name, dims=dims):
+                return ctx.indexed(self.symbols.name[name], list(dims)), _ATOM
+            case Defined(operand=ParameterReference() | VariableReference() as read):
+                return self._defined(read, ctx)
+            case Defined(operand=Label(column=Column(table=table, name=column)) as label):
+                shape = self.program.dimension_table(table, label.dims)
+                at = self._frame_key(shape, ctx)
+                return self._table_row(table, shape, at, None if label.tests_tuples else column), comparison
+            case Comparison():
+                left, right = self.sides(node, ctx)
+                return f'{left} {right}', comparison
+            case Translate(operand=operand, along=along, offset=int() as offset):
+                return self._boolean(operand, ctx.translated(along, _Step(offset, 'plain')))
+            case Join(operand=operand, columns=columns):
+                return self._boolean(operand, self._lookup(columns, ctx))
+            case Not() | And() | Or():
+                return self._connective(node, ctx)
+        msg = f'{node!r} is no condition'
+        raise AssertionError(msg)
 
-        if isinstance(node, ConditionReference):
-            return ctx.indexed(self.symbols.name[node.name], list(self.program.conditions[node.name].dims)), _ATOM
-
-        if isinstance(node, ParameterDefined | VariableDefined):
-            return self._defined(node, ctx)
-
-        if isinstance(node, AlignedComparison):
-            left, right = self.sides(node, ctx)
-            return f'{left} {right}', comparison
-
-        if isinstance(node, TranslatedCondition):
-            moved = ctx.translated(node.along, _Step(node.offset, 'plain'))
-            return self._boolean(node.operand.root, moved)
-
-        if isinstance(node, JoinedCondition):
-            return self._boolean(node.operand.root, self._lookup(node.columns, ctx))
-
-        if isinstance(node, DimensionTableDefined):
-            table = self.program.dimension_table(node.name, node.dims)
-            return self._table_row(node.name, table, self._frame_key(table, ctx), node.column), comparison
-
-        if isinstance(node, Not | And | Or):
-            return self._connective(node, ctx)
-
-        assert_never(node)
-
-    def _defined(self, node: ParameterDefined | VariableDefined, ctx: _Context) -> tuple[str, int]:
-        """A parameter that is defined or a variable that exists; a boolean or a given condition is its symbol alone."""
+    def _defined(self, node: ParameterReference | VariableReference, ctx: _Context) -> tuple[str, int]:
+        """A parameter that is defined or a variable that exists."""
         indexed = ctx.indexed(self.symbols.name[node.name], list(node.dims))
-        if isinstance(node, VariableDefined):
-            return f'{indexed} {self.format.prose(" exists")}', _CONDITION_PRECEDENCE['comparison']
-        if node.name in self.program.given.conditions or self._parameters[node.name].dtype == 'bool':
-            return indexed, _ATOM
-        return f'{indexed} {self.format.prose(" is defined")}', _CONDITION_PRECEDENCE['comparison']
+        verb = ' exists' if isinstance(node, VariableReference) else ' is defined'
+        return f'{indexed} {self.format.prose(verb)}', _CONDITION_PRECEDENCE['comparison']
 
     def _connective(self, node: Not | And | Or, ctx: _Context) -> tuple[str, int]:
         """``NOT``, ``AND`` or ``OR``, each operand bracketed only where it binds looser."""
@@ -575,54 +552,53 @@ class Walk:
         sides = [self._condition(node.left, ctx, need=need), self._condition(node.right, ctx, need=need)]
         return self.format.joined(sides, self._op(word)), need
 
-    def sides(self, node: AlignedComparison, ctx: _Context) -> tuple[str, str]:
+    def sides(self, node: Comparison, ctx: _Context) -> tuple[str, str]:
         """One comparison as its two sides, the comparison sign leading the right, so the line aligns on it.
 
         A negative position counts back from the size of the set it is a position
         in, the group's where grouped.
         """
-        if isinstance(node, ParameterComparison):
-            left, right = ctx.indexed(self.symbols.name[node.name], list(node.dims)), self._literal(node.value)
-        elif isinstance(node, ExpressionComparison):
-            left, right = self._expression(node.left, ctx), self._expression(node.right, ctx)
-        elif isinstance(node, DimensionComparison):
-            left, right = ctx.subscript(node.name), self._literal(node.value)
-        elif isinstance(node, DimensionPosition):
-            grouping = (
-                None
-                if node.partition is None
-                else self._tuple(
-                    [
-                        self._table_read(
-                            node.partition.name, node.partition.table, self._frame_key(node.partition.table, ctx), c
-                        )
-                        for c in node.partition.grouped
-                    ]
-                )
-            )
-            left = self._position(ctx.subscript(node.name), grouping)
-            if node.position >= 0:
-                right = number(node.position, self.format)
-            else:
-                size = self.symbols.set[node.name]
-                if grouping is not None:
-                    size = self.format.subscript(size, [grouping])
-                right = f'{self.format.cardinality(size)} {self._op("minus")} {number(-node.position, self.format)}'
-        elif isinstance(node, DimensionTableComparison):
-            left, right = self._value_read(node.name, node.column, node.dims, ctx), self._literal(node.value)
-        elif isinstance(node, DimensionTablePairComparison):
-            left = self._value_read(node.name, node.column, node.dims, ctx)
-            right = self._value_read(node.other, node.other_column, node.dims, ctx)
-        elif isinstance(node, CountComparison):
-            reduced, inner = ctx.reducing(node.over)
-            dummies = dict(zip(node.over, reduced, strict=True))
-            counted = self.format.set_of(
-                self._ranges(list(node.over), [], dummies), self._condition(node.condition.root, inner)
-            )
-            left, right = self.format.cardinality(counted), number(node.value, self.format)
-        else:
-            assert_never(node)
+        match node:
+            case Comparison(left=ParameterReference(name=name, dims=dims), right=Constant(value=value)):
+                left, right = ctx.indexed(self.symbols.name[name], list(dims)), self._literal(value)
+            case Comparison(left=Label(column=None, dimension=name), right=Constant(value=value)):
+                left, right = ctx.subscript(name), self._literal(value)
+            case Comparison(left=Label(column=Column() as column, dims=dims), right=Constant(value=value)):
+                left, right = self._value_read(column.table, column.name, dims, ctx), self._literal(value)
+            case Comparison(left=Label(column=Column() as column, dims=dims), right=Label(column=Column() as other)):
+                left = self._value_read(column.table, column.name, dims, ctx)
+                right = self._value_read(other.table, other.name, node.right.dims, ctx)
+            case Comparison(left=Position() as position, right=Constant(value=int() | float() as at)):
+                left, right = self._position_sides(position, int(at), ctx)
+            case Comparison(left=Count(operand=operand, over=over), right=Constant(value=int() | float() as value)):
+                reduced, inner = ctx.reducing(over)
+                dummies = dict(zip(over, reduced, strict=True))
+                counted = self.format.set_of(self._ranges(list(over), [], dummies), self._condition(operand, inner))
+                left, right = self.format.cardinality(counted), number(value, self.format)
+            case _:
+                left, right = self._expression(node.left, ctx), self._expression(node.right, ctx)
         return left, f'{self._op(_COMPARISONS[node.op])} {right}'
+
+    def _position_sides(self, node: Position, at: int, ctx: _Context) -> tuple[str, str]:
+        """``position(dim)`` and the position it is compared with, a negative one counted back from the size."""
+        partition = node.partition
+        grouping = (
+            None
+            if partition is None
+            else self._tuple(
+                [
+                    self._table_read(partition.name, partition.table, self._frame_key(partition.table, ctx), c)
+                    for c in partition.grouped
+                ]
+            )
+        )
+        left = self._position(ctx.subscript(node.dimension), grouping)
+        if at >= 0:
+            return left, number(at, self.format)
+        size = self.symbols.set[node.dimension]
+        if grouping is not None:
+            size = self.format.subscript(size, [grouping])
+        return left, f'{self.format.cardinality(size)} {self._op("minus")} {number(-at, self.format)}'
 
     def _literal(self, value: float | str | datetime.date) -> str:
         return number(value, self.format) if isinstance(value, int | float) else self.format.quoted(str(value))
@@ -643,7 +619,7 @@ class Walk:
         condition = self.format.joined([self._condition(c, ctx, need=need) for c in rest], self._op('and'))
         return self._for_all(dims, condition, sets)
 
-    def _for_all(self, dims: list[str], condition: str, sets: Sequence[DimensionTableDefined] = ()) -> str:
+    def _for_all(self, dims: list[str], condition: str, sets: Sequence[Defined] = ()) -> str:
         if not dims and not condition:
             return ''
         over = self._ranges(dims, sets, self.symbols.index)
@@ -836,7 +812,7 @@ class Walk:
         holds, where = assumption.holds, assumption.where
         frame = sorted({*holds.dims, *(where.dims if where is not None else ())})
         ctx = _Context(self, bound=tuple(frame))
-        if isinstance(holds.root, AlignedComparison):
+        if isinstance(holds.root, Comparison):
             left, right = self.sides(holds.root, ctx)
         else:
             left, right = self._condition(holds.root, ctx), ''
@@ -946,4 +922,15 @@ class Walk:
 
     def _bound(self, ctx: _Context, value: Expression) -> str:
         """A bound as the file wrote it: a number, or a parameter or a lookup of one, read at the variable's index."""
-        return number(value.value, self.format) if isinstance(value, Constant) else self._expression(value, ctx)
+        if isinstance(value, Constant):
+            assert isinstance(value.value, float | int), 'a bound is a number'
+            return number(value.value, self.format)
+        return self._expression(value, ctx)
+
+
+def _tuples_tested(node: Expression) -> str | None:
+    """The dimension whose tuples *node* tests, or ``None`` where it tests something else."""
+    match node:
+        case Defined(operand=Label(column=Column(table=table)) as label) if label.tests_tuples:
+            return table
+    return None

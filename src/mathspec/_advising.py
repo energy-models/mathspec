@@ -9,7 +9,7 @@ One door, [`advice`][], over every pass of that kind.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal, assert_never
+from typing import TYPE_CHECKING, Literal
 
 from mathspec._validation import to_spec
 from mathspec.program import (
@@ -219,8 +219,9 @@ def _sign_of(node: Expression) -> Sign:
         return _negated_sign(_sign_of(node.operand))
     if isinstance(node, ExpressionReference):
         return _sign_of(node.body)
-    if isinstance(node, Constant) and node.value != 0:
-        return '+' if node.value > 0 else '-'
+    match node:
+        case Constant(value=float() | int() as value) if value != 0:
+            return '+' if value > 0 else '-'
     return None
 
 
@@ -258,4 +259,5 @@ def _read_signs(node: Expression, sign: Sign, signs: dict[str, Sign]) -> None:
         for child in children(node):
             _read_signs(child, sign, signs)
         return
-    assert_never(node)
+    msg = f'{node!r} is a condition, which no objective term holds'
+    raise AssertionError(msg)

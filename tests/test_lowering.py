@@ -25,28 +25,25 @@ from mathspec.program import (
     And,
     Assumption,
     Axis,
-    BooleanLiteral,
     Cases,
     Column,
+    Comparison,
     Constant,
-    CountComparison,
+    Count,
+    Defined,
     Dimension,
-    DimensionComparison,
     DimensionTable,
     Divide,
     Dual,
     Expression,
-    ExpressionComparison,
     Footprint,
     Join,
     JoinColumns,
-    JoinedCondition,
+    Label,
     Mask,
     Multiply,
     Not,
     Or,
-    ParameterComparison,
-    ParameterDefined,
     ParameterReference,
     Partition,
     Power,
@@ -59,7 +56,6 @@ from mathspec.program import (
     WindowSum,
     assumption_message,
     children,
-    condition_children,
     parameters_of,
     walk,
     walk_regions,
@@ -70,7 +66,7 @@ from tests.fixtures import DISPATCH_MODEL, EXAMPLES, SMALL_MODEL, expanded, expr
 DISPATCH_YAML = EXAMPLES / 'dispatch.yaml'
 
 #: The mask `examples/dispatch.yaml` puts on `dispatch`, as the plan carries it.
-CAPACITY_POSITIVE = ParameterComparison('capacity', '>', 0.0, ('generator',))
+CAPACITY_POSITIVE = Comparison(ParameterReference('capacity', dims=('generator',)), '>', Constant(0.0, dims=()))
 
 #: One dimension, one parameter, one bounded variable and a scalar constraint:
 #: the smallest model that loads, for a claim about the plan's record rather
@@ -185,33 +181,38 @@ def test_a_literal_amount_resolves_to_one_signed_number():
     [
         pytest.param(None, None, id='no-where-at-all'),
         pytest.param('True', None, id='True-is-no-mask'),
-        pytest.param('capacity', ParameterDefined('capacity', ('generator',)), id='a-bare-parameter-name'),
+        pytest.param(
+            'capacity', Defined(ParameterReference('capacity', dims=('generator',))), id='a-bare-parameter-name'
+        ),
         pytest.param(
             'snapshot > 5',
-            DimensionComparison('snapshot', '>', 5),
+            Comparison(Label('snapshot', dims=('snapshot',), dtype='int'), '>', Constant(5, dims=())),
             id='a-dimension-coordinate-compares-like-a-parameter',
         ),
         pytest.param(
             'capacity > 0 AND NOT load == 0',
-            And(CAPACITY_POSITIVE, Not(ParameterComparison('load', '==', 0.0, ('snapshot',)))),
+            And(
+                CAPACITY_POSITIVE,
+                Not(Comparison(ParameterReference('load', dims=('snapshot',)), '==', Constant(0.0, dims=()))),
+            ),
             id='a-compound-where-keeps-its-connectives',
         ),
-        pytest.param('False', BooleanLiteral(False), id='the-empty-entry-keeps-its-own-spelling'),
+        pytest.param('False', Constant(False, dims=()), id='the-empty-entry-keeps-its-own-spelling'),
         pytest.param('capacity > 0 AND True', CAPACITY_POSITIVE, id='and-true-is-the-other-side'),
         pytest.param('capacity > 0 OR False', CAPACITY_POSITIVE, id='or-false-is-the-other-side'),
         pytest.param('capacity > 0 OR True', None, id='or-true-is-no-mask-at-all'),
-        pytest.param('capacity > 0 AND False', BooleanLiteral(False), id='and-false-is-the-empty-entry'),
-        pytest.param('NOT True', BooleanLiteral(False), id='not-true-is-false'),
+        pytest.param('capacity > 0 AND False', Constant(False, dims=()), id='and-false-is-the-empty-entry'),
+        pytest.param('NOT True', Constant(False, dims=()), id='not-true-is-false'),
         pytest.param('NOT False', None, id='not-false-is-no-mask'),
         pytest.param('NOT (capacity > 0 AND False)', None, id='a-branch-folded-away-folds-the-one-above-it'),
         pytest.param(
             'NOT (NOT capacity)',
-            ParameterDefined('capacity', ('generator',)),
+            Defined(ParameterReference('capacity', dims=('generator',))),
             id='a-double-negation-cancels-on-the-load-path',
         ),
         pytest.param(
             '(capacity > 0 OR True) AND load',
-            ParameterDefined('load', ('snapshot',)),
+            Defined(ParameterReference('load', dims=('snapshot',))),
             id='an-absorbed-side-takes-its-own-branch-with-it',
         ),
     ],
@@ -219,7 +220,7 @@ def test_a_literal_amount_resolves_to_one_signed_number():
 def test_a_where_is_one_resolved_condition_with_every_literal_folded(dispatch_spec, where, expected):
     """One mask had two lowerings: `True` was dropped at the root and kept under a connective.
 
-    A `BooleanLiteral` is a node a consumer meets at the root or nowhere.
+    A boolean `Constant` is a node a consumer meets at the root or nowhere.
     """
     mask = where_of(where, Namespace(dispatch_spec), 't')
     assert (mask.root if mask is not None else None) == expected, (
@@ -306,7 +307,7 @@ def test_a_lowered_mask_answers_its_dims_conjuncts_and_atoms(variable, where, di
     assert len(mask.atoms) == atoms, 'the leaves of every arm, connectives removed'
 
 
-FLAG = ParameterDefined('flag', ('generator',))
+FLAG = ParameterReference('flag', dims=('generator',), dtype='bool')
 
 
 @pytest.mark.parametrize(
@@ -315,20 +316,18 @@ FLAG = ParameterDefined('flag', ('generator',))
         pytest.param(Not(CAPACITY_POSITIVE), (CAPACITY_POSITIVE,), id='a-not-carries-its-operand'),
         pytest.param(And(CAPACITY_POSITIVE, FLAG), (CAPACITY_POSITIVE, FLAG), id='an-and-carries-both-sides'),
         pytest.param(Or(CAPACITY_POSITIVE, FLAG), (CAPACITY_POSITIVE, FLAG), id='an-or-carries-both-sides'),
-        pytest.param(CAPACITY_POSITIVE, (), id='a-leaf-carries-nothing'),
-        pytest.param(BooleanLiteral(False), (), id='a-literal-carries-nothing'),
+        pytest.param(FLAG, (), id='a-leaf-carries-nothing'),
+        pytest.param(Constant(False, dims=()), (), id='a-literal-carries-nothing'),
     ],
 )
-def test_condition_children_is_the_one_walk_under_a_condition(where, under):
-    """`condition_children` is to a condition what `children` is to an expression.
+def test_children_is_the_one_walk_under_a_condition(where, under):
+    """`children` answers for a condition what it answers for an expression.
 
     The where tree was dispatched by hand at every walk — the grammar's depth
     measure, `Mask.atoms`, each consumer's own — with no shared answer to
     what sits under a node (#401). This is that answer, in file order.
     """
-    assert condition_children(where) == under, (
-        'a connective carries its operands, left before right; a leaf carries nothing'
-    )
+    assert children(where) == under, 'a connective carries its operands, left before right; a leaf carries nothing'
 
 
 def test_a_synthetic_condition_answers_its_own_dims():
@@ -339,7 +338,7 @@ def test_a_synthetic_condition_answers_its_own_dims():
     their dims, wrapping any such tree in `Mask` answers without a name-to-dims
     mapping, which is what let the mapping die everywhere.
     """
-    b = ParameterDefined('load', ('snapshot',))
+    b = Defined(ParameterReference('load', dims=('snapshot',)))
 
     assert Mask(Not(CAPACITY_POSITIVE)).dims == ('generator',), 'negation keeps the dims it negates'
     assert (Mask(CAPACITY_POSITIVE) & Mask(b)).dims == ('generator', 'snapshot'), 'conjunction unions both sides'
@@ -350,12 +349,12 @@ def test_a_synthetic_condition_answers_its_own_dims():
 
 def test_mask_construction_folds_so_a_literal_stands_at_the_root_or_nowhere():
     """The fold lives in the constructor, so the invariant holds however a mask is built."""
-    x = ParameterDefined('committable', ('g',))
-    empty, every = Mask(BooleanLiteral(False)), Mask(BooleanLiteral(True))
+    x = ParameterReference('committable', dims=('g',), dtype='bool')
+    empty, every = Mask(Constant(False, dims=())), Mask(Constant(True, dims=()))
 
-    assert Mask(Or(BooleanLiteral(True), x)) == every, 'a True side absorbs the OR at the door'
-    assert Mask(And(BooleanLiteral(False), x)) == empty, 'a False side dominates the AND at the door'
-    assert Mask(Not(BooleanLiteral(True))) == empty, 'NOT over a literal flips at the door'
+    assert Mask(Or(Constant(True, dims=()), x)) == every, 'a True side absorbs the OR at the door'
+    assert Mask(And(Constant(False, dims=()), x)) == empty, 'a False side dominates the AND at the door'
+    assert Mask(Not(Constant(True, dims=()))) == empty, 'NOT over a literal flips at the door'
     assert Mask(Not(Not(x))) == Mask(x), 'a double negation cancels at the door'
 
     assert ~Mask(x) == Mask(Not(x)), 'a plain condition negated gains one NOT'
@@ -371,9 +370,9 @@ def test_mask_construction_folds_so_a_literal_stands_at_the_root_or_nowhere():
 
 def test_a_held_leaf_walk_is_taken_after_the_fold_absorbed_a_branch():
     """`atoms` is held from construction, and construction folds first — so the fold's losses are not in it."""
-    absorbed = Mask(And(BooleanLiteral(False), ParameterDefined('committable', ('g',))))
+    absorbed = Mask(And(Constant(False, dims=()), ParameterReference('committable', dims=('g',), dtype='bool')))
 
-    assert absorbed.root == BooleanLiteral(False)
+    assert absorbed.root == Constant(False, dims=())
     assert absorbed.atoms == (), 'the absorbed leaf is not among them'
     assert absorbed.names_read == frozenset(), 'nor named'
     assert absorbed.dims == (), 'nor read at any dim'
@@ -398,7 +397,7 @@ def test_a_constraint_where_is_a_mask_like_a_variable_s():
     lowered = to_spec(varied(DISPATCH_MODEL, **{'constraints.balance.where': 'load > 0'})).program
     (c,) = lowered.constraints.values()
 
-    assert c.where == Mask(ParameterComparison('load', '>', 0.0, ('snapshot',)))
+    assert c.where == Mask(Comparison(ParameterReference('load', dims=('snapshot',)), '>', Constant(0.0, dims=())))
 
 
 def test_a_comparison_of_expressions_lowers_to_program_expressions_on_both_sides():
@@ -419,14 +418,13 @@ def test_a_comparison_of_expressions_lowers_to_program_expressions_on_both_sides
     ).program
     where = program.variables['p'].where
     assert where is not None
-    assert where.root == ExpressionComparison(
+    assert where.root == Comparison(
         ParameterReference('c', dims=('g',)),
         '<=',
         Multiply(Constant(0.5, dims=()), ParameterReference('k', dims=()), dims=()),
-        ('g',),
     ), 'the sides are lowered as a constraint side is, and the dims are what either side carries'
     mask = program.constraints['w'].where
-    assert mask is not None and isinstance(mask.root, ExpressionComparison)
+    assert mask is not None and isinstance(mask.root, Comparison)
     assert isinstance(mask.root.right, Add) and isinstance(mask.root.right.left, Join)
     assert mask.names_read == frozenset({'c', 'zc', 'g'}), (
         'the dimension table a lookup and a partition read through is data a tool attaches too'
@@ -442,12 +440,11 @@ def test_a_condition_a_leaf_carries_is_lowered_like_any_other_mask():
         )
     ).program
     mask = program.constraints['w'].where
-    assert mask is not None and isinstance(mask.root, CountComparison)
-    assert mask.root.condition.root == ExpressionComparison(
+    assert mask is not None and isinstance(mask.root, Comparison) and isinstance(mask.root.left, Count)
+    assert mask.root.left.operand == Comparison(
         ParameterReference('c', dims=('g',)),
         '<=',
         Multiply(Constant(0.5, dims=()), ParameterReference('k', dims=()), dims=()),
-        ('g',),
     ), 'the counted condition is rebuilt, not handed through with the resolved comparison still in it'
     assert mask.names_read == frozenset({'c', 'k'}), 'what the counted condition reads is data the consumer attaches'
 
@@ -488,12 +485,11 @@ def test_a_condition_read_through_a_mapping_is_lowered_and_keeps_the_table_in_re
         )
     ).program
     mask = program.constraints['w'].where
-    assert mask is not None and isinstance(mask.root, JoinedCondition)
-    assert mask.root.operand.root == ExpressionComparison(
+    assert mask is not None and isinstance(mask.root, Join)
+    assert mask.root.operand == Comparison(
         ParameterReference('zcap', dims=('z',)),
         '<=',
         Multiply(Constant(0.5, dims=()), ParameterReference('k', dims=()), dims=()),
-        ('z',),
     ), 'the read condition is rebuilt, not handed through with the resolved comparison still in it'
     assert mask.names_read == frozenset({'zcap', 'k', 'g'})
     assert sorted(mask.dims) == ['g'], 'z is read at g[z](g), so the mask is over g alone'
@@ -526,14 +522,13 @@ def test_an_assumption_lowers_both_of_its_masks():
 
     assert assumption == Assumption(
         Mask(
-            ExpressionComparison(
+            Comparison(
                 ParameterReference('c', dims=('g',)),
                 '<=',
                 Multiply(Constant(0.5, dims=()), ParameterReference('k', dims=()), dims=()),
-                ('g',),
             )
         ),
-        Mask(ParameterDefined('flag', ('g',))),
+        Mask(ParameterReference('flag', dims=('g',), dtype='bool')),
     ), 'the arithmetic side is a program expression, and the where is the mask the file wrote'
     assert assumption_message('sound', assumption) == (
         "assumption 'sound' does not hold for the data attached to 'c', 'k'"
@@ -798,8 +793,8 @@ def test_a_table_lowers_with_the_join_each_call_names():
     ), 'the at joins on the mapping and the member the operand carries, and the other member arrives'
     p_where = program.variables['p'].where
     assert p_where is not None
-    assert [(type(a).__name__, a.dims) for a in p_where.atoms] == [
-        ('DimensionTableComparison', ('generator', 'snapshot')),
+    assert [(type(a.left).__name__, a.dims) for a in p_where.atoms if isinstance(a, Comparison)] == [
+        ('Label', ('generator', 'snapshot')),
     ], 'in an entry over the members, a comparison is read at the key of the flat view'
     first_where = program.variables['first'].where
     assert first_where is not None
@@ -835,8 +830,8 @@ def test_a_divisor_under_a_power_is_still_named():
     assert parameters_of(quotient) == frozenset({'d'}), 'the walk descends through `Power`'
 
 
-OUTER = Mask(ParameterDefined('committable', ('g',)))
-INNER = Mask(ParameterDefined('flag', ('g',)))
+OUTER = Mask(ParameterReference('committable', dims=('g',), dtype='bool'))
+INNER = Mask(ParameterReference('flag', dims=('g',), dtype='bool'))
 X, P, ZERO, Q = (
     VariableReference('x', dims=('g',)),
     VariableReference('p', dims=('g',)),
@@ -1072,7 +1067,7 @@ def test_the_fallback_region_carries_the_mask_the_file_left_unwritten():
     remainder = _cases_in(to_spec(CASED).program).regions[-1]
 
     assert isinstance(remainder.when.root, And), 'two stated cases, so the remainder is a conjunction of two negations'
-    assert remainder.when.root.left == ParameterDefined('committable', ('g',)), (
+    assert remainder.when.root.left == ParameterReference('committable', dims=('g',), dtype='bool'), (
         'the negation of `not committable` is the term itself, not a second `not` around it'
     )
 

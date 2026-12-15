@@ -38,7 +38,7 @@ from mathspec._syntax import (
     nodes,
 )
 from mathspec.errors import SchemaError
-from mathspec.program import And, Not, Or, ParameterDefined, _conjuncts
+from mathspec.program import And, Not, Or, ParameterReference, _conjuncts
 from mathspec.spec import is_name
 from tests.grammar.generate import NAMES, NUMBERS, ODD
 
@@ -47,7 +47,7 @@ def test_a_parse_holds_no_node_of_the_program():
     """A where string parses to the syntax tree's own connectives, and resolution builds the program's from them.
 
     The grammar built `mathspec.program`'s `And`, `Or`, `Not` and
-    `BooleanLiteral` around unresolved leaves, so a tree typed as a program's
+    `Constant` around unresolved leaves, so a tree typed as a program's
     condition was one no consumer of a condition could read.
     """
     tree = parse('a AND NOT b OR True')
@@ -425,8 +425,8 @@ def test_not_takes_one_comparison():
         parse('NOT NOT a')
 
 
-def _flag(name: str) -> ParameterDefined:
-    return ParameterDefined(name, ())
+def _flag(name: str) -> ParameterReference:
+    return ParameterReference(name, dims=(), dtype='bool')
 
 
 @pytest.mark.parametrize(

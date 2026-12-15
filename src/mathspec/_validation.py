@@ -24,12 +24,12 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 from mathspec._dimensions import aliased, keyed, overlaps, shared_refusal, spreads
-from mathspec._expression_resolver import NUMERIC_DTYPES
 from mathspec._grammar import NAME, NAME_RULE, OPERATOR_NAMES, columns_of, is_lexical_name, parse
 from mathspec._messages import listed, unordered
 from mathspec._piecewise import Emitted as EmittedCurve
 from mathspec._piecewise import EmittedSet, coefficients, gate_of
 from mathspec._resolution import dimension_tables_of, labels_of
+from mathspec._resolver import NUMERIC_DTYPES
 from mathspec._syntax import FunctionCallNode, NameNode
 from mathspec._yaml import read_spec
 from mathspec.errors import SchemaError, did_you_mean

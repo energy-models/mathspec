@@ -24,23 +24,24 @@ from mathspec._resolution import Namespace, resolve_condition
 from mathspec._validation import to_spec
 from mathspec.program import (
     And,
-    ConditionReference,
-    DimensionComparison,
-    DimensionTableComparison,
-    DimensionTableDefined,
-    JoinedCondition,
+    Column,
+    Comparison,
+    Constant,
+    Defined,
+    ExpressionReference,
+    Join,
+    Label,
     Mask,
     Not,
     Or,
-    ParameterComparison,
-    ParameterDefined,
+    ParameterReference,
 )
 from tests.fixtures import varied
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from mathspec.program import Condition
+    from mathspec.program import Expression
     from mathspec.spec import Spec
 
 #: A storage model carrying one atom of every kind a `when` can be built from.
@@ -111,7 +112,7 @@ def refusals(spec: Spec, cases: dict[str, str]) -> list[str]:
     )
 
 
-def _mask(text: str, namespace: Namespace, name: str) -> Condition:
+def _mask(text: str, namespace: Namespace, name: str) -> Expression:
     """Resolved but not folded, which is the shape a case's `when` reaches the prover in."""
     errors: list[str] = []
     mask = resolve_condition(parse(text), namespace, f"case '{name}'", errors)
@@ -144,7 +145,7 @@ def _fleets() -> Iterator[tuple[dict[str, str], dict[str, _Table]]]:
         yield {'unit': 'u', 'tech': own}, data
 
 
-def _holds(node: Condition, at: dict[str, str], data: dict[str, _Table]) -> bool:
+def _holds(node: Expression, at: dict[str, str], data: dict[str, _Table]) -> bool:
     """Whether *node* holds at the coordinate *at*, read off *data* without the prover."""
     match node:
         case Not(operand=operand):
@@ -153,25 +154,27 @@ def _holds(node: Condition, at: dict[str, str], data: dict[str, _Table]) -> bool
             return _holds(left, at, data) and _holds(right, at, data)
         case Or(left=left, right=right):
             return _holds(left, at, data) or _holds(right, at, data)
-        case ConditionReference(body=body):
+        case ExpressionReference(body=body):
             return _holds(body, at, data)
-        case ParameterDefined(name=name, dims=dims):
+        case Defined(operand=ParameterReference(name=name, dims=dims)):
             return _key(at, dims) in data[name]
-        case DimensionTableDefined(name=name, column=column, dims=dims):
+        case Defined(operand=Label(column=Column(table=name, name=column), dims=dims)):
             return data[name][_key(at, dims)][column] is not None
-        case ParameterComparison(name=name, op=op, value=value, dims=dims):
+        case Comparison(left=ParameterReference(name=name, dims=dims), op=op, right=Constant(value=value)):
             read = data[name].get(_key(at, dims))
             return read is not None and _OPERATORS[op](read, value)
-        case DimensionTableComparison(name=name, column=column, op=op, value=value, dims=dims):
+        case Comparison(
+            left=Label(column=Column(table=name, name=column), dims=dims), op=op, right=Constant(value=value)
+        ):
             label = data[name][_key(at, dims)][column]
             return label is not None and _OPERATORS[op](label, value)
-        case DimensionComparison(name=name, op=op, value=value):
+        case Comparison(left=Label(column=None, dimension=name), op=op, right=Constant(value=value)):
             return _OPERATORS[op](at[name], value)
-        case JoinedCondition(operand=operand, columns=columns):
+        case Join(operand=operand, columns=columns):
             row = data[columns.name][_key(at, tuple(columns.dim(role) for role in columns.table.key))]
             if None in (row[role] for role in columns.dropped):
                 return False
-            return _holds(operand.root, at | {columns.dim(role): row[role] for role in columns.dropped}, data)
+            return _holds(operand, at | {columns.dim(role): row[role] for role in columns.dropped}, data)
         case _:
             msg = f'{node} is not read off a fleet'
             raise TypeError(msg)
@@ -540,7 +543,7 @@ class TestSoundness:
             id(atom): sum(1 << i for i, (at, data) in enumerate(fleets) if _holds(atom, at, data)) for atom in atoms
         }
 
-        def claimed(node: Condition) -> int:
+        def claimed(node: Expression) -> int:
             match node:
                 case Not(operand=operand):
                     return everywhere & ~claimed(operand)

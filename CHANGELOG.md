@@ -12,6 +12,14 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 
 ## Upcoming version
 
+- refactor(program)!: a condition is a boolean expression ([#NN](https://github.com/fluxopt/mathspec/pull/NN))
+  - `Expression` holds every node. `Comparison`, `Defined`, `Label`, `Position` and `Count` replace
+    `BooleanLiteral`, `ParameterDefined`, `VariableDefined`, `ParameterComparison`, `ExpressionComparison`,
+    `DimensionComparison`, `DimensionPosition`, `DimensionTableComparison`, `DimensionTablePairComparison`,
+    `DimensionTableDefined`, `CountComparison`, `TranslatedCondition`, `JoinedCondition` and `ConditionReference`,
+    which are removed with `Condition`, `TypedCondition`, `Connective` and `condition_children`. A boolean
+    literal is a `Constant`, a condition read at a neighbour or through a mapping is a `Translate` or a `Join`, and
+    a use of a named condition is an `ExpressionReference`.
 - fix(language)!: COUNT is refused as an unknown operator ([#1121](https://github.com/energy-models/mathspec/pull/1121))
 - fix(language)!: only the digits 0 to 9 make a number ([#1122](https://github.com/energy-models/mathspec/pull/1122))
 - refactor(api)!: errors and spec export only `__all__` ([#1110](https://github.com/energy-models/mathspec/pull/1110))

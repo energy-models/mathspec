@@ -8,30 +8,27 @@ The grammars emit bare names and calls; resolution builds the
 [`mathspec.program`][] node each stands for, so every pass after — the dim
 rules, the degree rules, the typesetter, lowering — reads one vocabulary. This
 module holds the [`Namespace`][] a resolution reads names from and the doors
-lowering calls, one per kind of text; the walks are
-[`ExpressionResolver`][] for arithmetic and
-[`ConditionResolver`][] for a condition. The rules
-live in the language reference.
+lowering calls, one per kind of text; the walk is
+[`Resolver`][], read as a value or as a condition by the position the
+text stands in. The rules live in the language reference.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal, cast, get_args
 
-from mathspec._condition_resolver import ConditionResolver
+from mathspec._degree import check_expression
 from mathspec._dimensions import sorted_dims
 from mathspec._exclusivity import overlapping
-from mathspec._expression_resolver import ExpressionResolver, check_expression
 from mathspec._frozen import Frozen
 from mathspec._grammar import NO_INFINITY, parse
 from mathspec._messages import case_context, prefixed
+from mathspec._resolver import Resolver
 from mathspec._syntax import AndNode, ComparisonNode, NameNode, NotNode, OrNode, nodes
 from mathspec.errors import DimensionError, LanguageError, SchemaError
 from mathspec.program import (
-    BooleanLiteral,
     Cases,
-    Condition,
-    ConditionReference,
+    Constant,
     ConstraintSense,
     DimensionTable,
     Expression,
@@ -139,7 +136,7 @@ class Namespace:
         }
         self._named: dict[str, tuple[ExpressionReference | None, tuple[str, ...]]] = {}
         self._loading: list[str] = []
-        self._conditions: dict[tuple[str, frozenset[str]], tuple[ConditionReference | None, tuple[str, ...]]] = {}
+        self._conditions: dict[tuple[str, frozenset[str]], tuple[ExpressionReference | None, tuple[str, ...]]] = {}
         self.dimension_refusals: set[str] = set()
         self.follow_ons: set[str] = set()
 
@@ -177,7 +174,7 @@ class Namespace:
         chain = ' -> '.join([*self._loading[self._loading.index(name) :], *through, name])
         return f'{context}: circular {noun} reference: {chain}. Remove one reference.'
 
-    def condition(self, name: str, context: str, frame: frozenset[str] | None = None) -> ConditionReference:
+    def condition(self, name: str, context: str, frame: frozenset[str] | None = None) -> ExpressionReference:
         """The ``conditions:`` entry *name* as the node that stands where its name is written in an entry over *frame*.
 
         Resolved once per view, since a named condition reads each dimension table
@@ -201,7 +198,7 @@ class Namespace:
 
     def condition_entry(
         self, name: str, frame: frozenset[str] | None = None
-    ) -> tuple[ConditionReference | None, tuple[str, ...]]:
+    ) -> tuple[ExpressionReference | None, tuple[str, ...]]:
         """The ``conditions:`` entry *name* resolved for an entry over *frame*, or ``None``, with every refusal it earned.
 
         Resolved once for each set of dimensions with members in *frame*, the only
@@ -215,14 +212,14 @@ class Namespace:
             context = f"Condition '{name}'"
             node = None
             body = resolve_condition_text(entry.condition, self, context, errors, frame=over)
-            if isinstance(body, BooleanLiteral):
+            if isinstance(body, Constant):
                 errors.append(
                     f'{context}: the condition {entry.condition!r} folds to {str(body.value).lower()}, so it '
                     f'{"admits every row" if body.value else "admits no row"} and names nothing a `where:` needs. '
                     f'Delete it, or write the condition over the data.'
                 )
             elif body is not None:
-                node = ConditionReference(name, body)
+                node = ExpressionReference(name, body, dims=body.dims)
             self._loading.pop()
             self._conditions[name, over] = (node, tuple(errors))
         return self._conditions[name, over]
@@ -313,9 +310,9 @@ class Namespace:
 # ---------------------------------------------------------------------------
 
 
-def mask_of(node: Condition | None) -> Mask | None:
+def mask_of(node: Expression | None) -> Mask | None:
     """The mask an entry carries for a resolved where: ``None`` where there is none, or where every row passes."""
-    if node is None or (isinstance(node, BooleanLiteral) and node.value):
+    if node is None or (isinstance(node, Constant) and node.value):
         return None
     return Mask(node)
 
@@ -350,7 +347,7 @@ def resolve_expression(
         *formals* stands under *node*: only a call site has a tree to build.
     """
     before = len(errors)
-    resolved = ExpressionResolver(ns, context, errors, formals=formals).build(node)
+    resolved = Resolver(ns, context, errors, formals=formals).value(node)
     return None if len(errors) > before else resolved
 
 
@@ -361,14 +358,14 @@ def resolve_condition(
     errors: list[str],
     self_variable: str | None = None,
     frame: frozenset[str] | None = None,
-) -> Condition | None:
+) -> Expression | None:
     """Read a parsed where string over *frame* into typed conditions, folded as [`Mask`][] folds.
 
     Returns:
         The typed tree, a mask admitting every row or none as one
-        ``BooleanLiteral``, or ``None`` once anything failed.
+        ``Constant``, or ``None`` once anything failed.
     """
-    resolved = ConditionResolver(ns, context, errors, self_variable, frame).build(node)
+    resolved = Resolver(ns, context, errors, frame=frame, self_variable=self_variable).condition(node)
     return None if resolved is None else Mask(resolved).root
 
 
@@ -379,7 +376,7 @@ def resolve_condition_text(
     errors: list[str],
     self_variable: str | None = None,
     frame: Iterable[str] | None = None,
-) -> Condition | None:
+) -> Expression | None:
     """Parse and resolve one condition as [`resolve_condition`][] does; ``None`` where there is none, or it failed."""
     if text is None:
         return None
@@ -428,8 +425,8 @@ def resolve_constraint_text(
         return None
     sense = cast('ConstraintSense', ast.op)
     found = len(errors)
-    resolver = ExpressionResolver(ns, context, errors, frame=frozenset(frame))
-    left, right = resolver.build(ast.left), resolver.build(ast.right)
+    resolver = Resolver(ns, context, errors, frame=frozenset(frame))
+    left, right = resolver.value(ast.left), resolver.value(ast.right)
     if len(errors) > found or left is None or right is None or resolver.met(left, right, str(ast)):
         return None
     if any(_check_degree(side, context, errors, ceiling=2) for side in (left, right)):
@@ -517,21 +514,21 @@ def _named(name: str, entry: ExpressionSpec, ns: Namespace, errors: list[str]) -
 
 def _regions(
     name: str, entry: ExpressionSpec, ns: Namespace, errors: list[str]
-) -> tuple[list[Region], dict[str, Condition]]:
+) -> tuple[list[Region], dict[str, Expression]]:
     """Each case's region, and each condition not decided at load, read over the entry's frame."""
     assert entry.cases is not None
     regions: list[Region] = []
-    masks: dict[str, Condition] = {}
+    masks: dict[str, Expression] = {}
     frame = entry.dims if entry.dims is not None else _case_frame(entry, ns)
     for case_name, case in entry.cases.items():
         context = case_context(name, case_name)
         when = resolve_condition_text(case.when, ns, context, errors, frame=frame)
-        if isinstance(when, BooleanLiteral) and when.value:
+        if isinstance(when, Constant) and when.value:
             errors.append(
                 f'{context}: the mask admits every row, so no other arm can hold anywhere and `otherwise:` covers '
                 f'nothing. Write the expression without `cases:`, or narrow the `when`.'
             )
-        elif isinstance(when, BooleanLiteral):
+        elif isinstance(when, Constant):
             errors.append(
                 f'{context}: the mask admits no row, so this arm never applies. Delete the arm, or widen the `when`.'
             )

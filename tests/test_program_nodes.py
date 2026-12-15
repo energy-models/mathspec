@@ -21,13 +21,13 @@ from typing import get_args
 import pytest
 
 from mathspec import to_spec
-from mathspec.program import Expression, Program, walk
+from mathspec.program import Expression, Program, walk, walk_regions
 
 FIXTURE = Path(__file__).resolve().parent / 'fixtures' / 'every_program_node.yaml'
 
 
 def _expressions(program: Program) -> list[Expression]:
-    """Every tree a program hangs on to, wherever it hangs it.
+    """Every tree a program hangs on to, wherever it hangs it, a `where:` and a `when:` among them.
 
     Bounds and named expressions among them: a node reachable only from an
     entry the math never reads — `Dual` is the only such node — is still a
@@ -38,6 +38,10 @@ def _expressions(program: Program) -> list[Expression]:
     trees += [e.expression for e in program.expressions.values()]
     if program.objective is not None:
         trees.append(program.objective.expression)
+    entries = (*program.constraints.values(), *program.variables.values(), *program.parameters.values())
+    trees += [entry.where.root for entry in entries if entry.where is not None]
+    trees += [named.condition.root for named in program.conditions.values()]
+    trees += [mask.root for _, regions in walk_regions(*trees) for mask in regions]
     return trees
 
 
