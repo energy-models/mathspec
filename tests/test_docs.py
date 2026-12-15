@@ -10,13 +10,13 @@ import inspect
 import re
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, get_args
 
 import pytest
 
 from mathspec._typesetting import to_markdown
 from mathspec._validation import to_spec
-from mathspec.spec import PIECEWISE_METHODS
+from mathspec.program import PiecewiseMethod
 from tests.fixtures import EXAMPLES
 from tools import expansion_math, gallery, grammar, home_math, macros, notation, spec_math
 
@@ -79,7 +79,7 @@ def test_no_fold_in_the_readme_prints_its_math_as_a_code_block():
 
 def test_every_piecewise_method_has_a_model_on_the_notation_page():
     """What the page's `_curves()` claims: one row per `method:`, all of them."""
-    assert set(notation.PIECEWISE) == set(PIECEWISE_METHODS), (
+    assert set(notation.PIECEWISE) == set(get_args(PiecewiseMethod)), (
         'a method added to the language lands here as a missing key rather than as a formulation the page omits'
     )
 

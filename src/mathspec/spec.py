@@ -37,12 +37,12 @@ from pydantic import (
 
 from mathspec._frozen import Frozen
 from mathspec._grammar import NAME, NAME_RULE, is_lexical_name
+from mathspec._messages import schema_error
 from mathspec._operators import BUILTIN_NAMES, OPERATOR_NAMES
-from mathspec.errors import did_you_mean, schema_error
+from mathspec.errors import did_you_mean
 from mathspec.program import (
     ConstraintSense,
     DimensionDtype,
-    DimensionTable,
     LabelMissing,
     ObjectiveSense,
     ParameterDtype,
@@ -61,6 +61,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     'BUILTIN_NAMES',
+    'SUPPORTED_VERSIONS',
     'AssumptionSpec',
     'BoundsSpec',
     'ConditionSpec',
@@ -92,10 +93,7 @@ __all__ = [
 
 _T = TypeVar('_T')
 
-Listed = Annotated[tuple[_T, ...], WrapSerializer(lambda v, write: list(write(v)))]
-"""A list in the file. It is a tuple once the spec loads, so nothing appends to it, and a list again in the file the
-spec writes.
-"""
+_Listed = Annotated[tuple[_T, ...], WrapSerializer(lambda v, write: list(write(v)))]
 
 
 def _sorted(names: tuple[str, ...]) -> tuple[str, ...]:
@@ -103,10 +101,7 @@ def _sorted(names: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(sorted(names))
 
 
-Dims = Annotated[Listed[str], AfterValidator(_sorted)]
-"""A ``dims:`` list, sorted by name as it loads. Its order reaches nothing a consumer reads, so the spec holds one order
-for every file that states the same dimensions.
-"""
+_Dims = Annotated[_Listed[str], AfterValidator(_sorted)]
 
 
 def _by_name[V](entries: Mapping[str, V]) -> Frozen[str, V]:
@@ -114,8 +109,7 @@ def _by_name[V](entries: Mapping[str, V]) -> Frozen[str, V]:
     return Frozen(dict(sorted(entries.items())))
 
 
-ByName = Annotated[Frozen[str, _T], AfterValidator(_by_name)]
-"""A mapping keyed by name, such as a section's entries, sorted by name as it loads."""
+_ByName = Annotated[Frozen[str, _T], AfterValidator(_by_name)]
 
 
 def is_name(text: str) -> bool:
@@ -189,11 +183,6 @@ Curvature = Literal['convex', 'concave', 'either']
 which any curve with a single bend meets.
 """
 
-NUMERIC_DTYPES: frozenset[ParameterDtype] = frozenset({'float', 'int'})
-"""The parameter dtypes that may appear where a number belongs, such as a coefficient, a term, a divisor or a bound. A
-``str`` parameter is a label and a ``bool`` parameter is a condition, so neither is a number.
-"""
-
 _MISSING_SCHEMA: dict[str, object] = {
     'anyOf': [
         {'enum': list(get_args(LabelMissing))},
@@ -237,10 +226,7 @@ def _missing_null(kind: str, rewrite: str) -> ValueError:
     return ValueError(f'missing: null on {kind} says nothing. {rewrite}')
 
 
-FORMULATIONS: tuple[Formulation, ...] = ('piecewise', 'sos')
-"""Every formulation, in the order [`Spec.expand`][] expands them. A ``piecewise:`` entry may expand into an ``sos:``
-entry, and an ``sos:`` entry expands into no curve.
-"""
+_FORMULATIONS: tuple[Formulation, ...] = ('piecewise', 'sos')
 
 
 def _also_written_as(
@@ -327,7 +313,7 @@ class DimensionSpec(_StrictSpec):
 
     dtype: DimensionDtype = 'str'
     one_of: (
-        Annotated[Listed[str], Field(min_length=1, json_schema_extra={'uniqueItems': True}), AfterValidator(_sorted)]
+        Annotated[_Listed[str], Field(min_length=1, json_schema_extra={'uniqueItems': True}), AfterValidator(_sorted)]
         | None
     ) = None
     """The labels a ``str`` dimension allows, at least one and each once, sorted by name. At load, mathspec refuses a
@@ -337,7 +323,7 @@ class DimensionSpec(_StrictSpec):
     """Whether the order in which the data gives the labels is part of the spec. An operator may step or count only along
     an ordered dimension. On any other dimension, the order of the rows has no meaning.
     """
-    over: Dims | None = None
+    over: _Dims | None = None
     """The members of the dimension, a list of dimensions; an alias lists one dimension twice. A label of the dimension is
     then one tuple of member labels, and its dimension table has one column per member.
     The order of the members has no meaning.
@@ -524,7 +510,7 @@ class MissingBySpec(_StrictSpec):
     _label: ClassVar[str] = "a parameter's 'missing:'"
 
     by: str
-    fill: ByName[_LabelReading]
+    fill: _ByName[_LabelReading]
     otherwise: _Reading = 'refused'
 
     @field_validator('fill', mode='before')
@@ -555,7 +541,7 @@ class ParameterSpec(_StrictSpec):
 
     _label: ClassVar[str] = 'a parameter entry'
 
-    dims: Dims
+    dims: _Dims
     dtype: ParameterDtype = 'float'
     where: str | None = None
     """The condition that limits the coordinates of the parameter, in the condition grammar. Where it is false, the
@@ -640,7 +626,7 @@ class VariableSpec(_StrictSpec):
 
     _label: ClassVar[str] = 'a variable entry'
 
-    dims: Dims
+    dims: _Dims
     where: str | None = None
     bounds: BoundsSpec = BoundsSpec()
     domain: VariableDomain = 'continuous'
@@ -700,7 +686,7 @@ class GivenParameterSpec(_GivenEntrySpec):
 
     _label: ClassVar[str] = 'a given parameter entry'
 
-    dims: Dims
+    dims: _Dims
     dtype: ParameterDtype = 'float'
     description: str | None = None
 
@@ -714,7 +700,7 @@ class GivenVariableSpec(_GivenEntrySpec):
 
     _label: ClassVar[str] = 'a given variable entry'
 
-    dims: Dims
+    dims: _Dims
     domain: VariableDomain = 'continuous'
     description: str | None = None
 
@@ -729,7 +715,7 @@ class GivenConstraintSpec(_GivenEntrySpec):
 
     _label: ClassVar[str] = 'a given constraint entry'
 
-    dims: Dims
+    dims: _Dims
     description: str | None = None
 
 
@@ -750,7 +736,7 @@ class GivenExpressionSpec(_GivenEntrySpec):
 
     _label: ClassVar[str] = 'a given expression entry'
 
-    dims: Dims
+    dims: _Dims
     description: str | None = None
 
 
@@ -764,7 +750,7 @@ class GivenConditionSpec(_GivenEntrySpec):
 
     _label: ClassVar[str] = 'a given condition entry'
 
-    dims: Dims
+    dims: _Dims
     description: str | None = None
 
 
@@ -773,15 +759,15 @@ class GivenSpec(_StrictSpec):
 
     _label: ClassVar[str] = "the 'given:' section"
 
-    parameters: ByName[GivenParameterSpec] = Frozen({})
+    parameters: _ByName[GivenParameterSpec] = Frozen({})
     """The parameters another file declares ([`GivenParameterSpec`][])."""
-    variables: ByName[GivenVariableSpec] = Frozen({})
+    variables: _ByName[GivenVariableSpec] = Frozen({})
     """The variables another file declares ([`GivenVariableSpec`][])."""
-    constraints: ByName[GivenConstraintSpec] = Frozen({})
+    constraints: _ByName[GivenConstraintSpec] = Frozen({})
     """The constraints another model builds ([`GivenConstraintSpec`][])."""
-    expressions: ByName[GivenExpressionSpec] = Frozen({})
+    expressions: _ByName[GivenExpressionSpec] = Frozen({})
     """The named expressions another file defines ([`GivenExpressionSpec`][])."""
-    conditions: ByName[GivenConditionSpec] = Frozen({})
+    conditions: _ByName[GivenConditionSpec] = Frozen({})
     """The named conditions another file defines ([`GivenConditionSpec`][])."""
 
     def __bool__(self) -> bool:
@@ -794,7 +780,7 @@ class ConstraintSpec(_StrictSpec):
 
     _label: ClassVar[str] = 'a constraint entry'
 
-    dims: Dims
+    dims: _Dims
     where: str | None = None
     expression: str
     description: str | None = None
@@ -820,8 +806,8 @@ class MacroSpec(_StrictSpec):
 
     _label: ClassVar[str] = 'a macro entry'
 
-    args: Listed[str] = ()
-    kwargs: Annotated[Listed[str], AfterValidator(_sorted)] = ()
+    args: _Listed[str] = ()
+    kwargs: Annotated[_Listed[str], AfterValidator(_sorted)] = ()
     """The keyword arguments, sorted by name as the spec loads. A call passes each one by name, so their order has no
     meaning.
     """
@@ -849,8 +835,7 @@ def _number_is_an_expression(value: object) -> object:
     return str(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else value
 
 
-Expression = Annotated[str, BeforeValidator(_number_is_an_expression, json_schema_input_type=str | float)]
-"""An expression as a string, or a number in its place."""
+_Expression = Annotated[str, BeforeValidator(_number_is_an_expression, json_schema_input_type=str | float)]
 
 
 class ExpressionCaseSpec(_StrictSpec):
@@ -868,7 +853,7 @@ class ExpressionCaseSpec(_StrictSpec):
     _label: ClassVar[str] = 'an expression case'
 
     when: str
-    expression: Expression
+    expression: _Expression
 
 
 class ExpressionSpec(_StrictSpec):
@@ -903,8 +888,8 @@ class ExpressionSpec(_StrictSpec):
 
     _label: ClassVar[str] = 'an expression entry'
 
-    expression: Expression | None = None
-    dims: Dims | None = None
+    expression: _Expression | None = None
+    dims: _Dims | None = None
     """The dimensions of the expression, sorted by name. An entry with ``cases:`` requires it, and a plain entry without
     it takes the dimensions of its body.
     """
@@ -912,7 +897,7 @@ class ExpressionSpec(_StrictSpec):
     """The cases, by the name of the row each prints, sorted by that name. mathspec proves at load that no two ``when``
     conditions overlap, so their order has no meaning.
     """
-    otherwise: Expression | None = None
+    otherwise: _Expression | None = None
     """The value wherever the ``when`` of no case is true, printed as the last row."""
     adds_to: str | None = None
     """The sum this entry adds to as a term: a ``given: expressions:`` entry of this file, or ``None``."""
@@ -1121,16 +1106,13 @@ class PiecewiseLinkSpec(_StrictSpec):
         return written if self.sign == '==' else {**written, 'sign': self.sign}
 
 
-PIECEWISE_METHODS = {
+_PIECEWISE_METHODS = {
     'adjacency': 'a binary per segment, and a row making the two nonzero weights neighbours',
     'sos2': 'the same weights, restricted by a set the solver branches on (the sos rules)',
     'incremental': 'a filled fraction per segment, each filled only once the one before it is full, ordered by a binary',
     'convex': 'nothing, so the weights range over the hull, which is a pure LP',
     'lp': 'no weights, but one row per segment line, plus the two rows holding the domain',
 }
-"""The methods a ``piecewise:`` entry may declare under ``method:``, each with what it adds. ``sos2``, ``incremental`` and
-``lp`` mean what they mean in ``linopy.Spec.add_piecewise_formulation`` (#695).
-"""
 
 
 _TWO_LINKS = {
@@ -1170,7 +1152,7 @@ class PiecewiseSpec(_StrictSpec):
 
     along: str
     """The dimension each curve runs along: its breakpoints, in the declared order of that dimension."""
-    dims: Dims
+    dims: _Dims
     """The frame of the curves, sorted by name as it loads: one curve per coordinate of it."""
     links: Frozen[str, PiecewiseLinkSpec]
     """Each link by the name its row takes, ``<entry>_<link>``, in the order the file writes them: with two links pinned,
@@ -1180,7 +1162,7 @@ class PiecewiseSpec(_StrictSpec):
     curves exist; over ``along`` too, it states which breakpoints each curve runs through, for curves of unequal length.
     """
     method: PiecewiseMethod = 'adjacency'
-    """Which of [`PIECEWISE_METHODS`][] restricts the weights."""
+    """Which of the [`PiecewiseMethod`][mathspec.program.PiecewiseMethod] values restricts the weights."""
     activity: str | None = None
     """The variable that switches each curve off where it is 0, or no switch when the key is left out. A binary variable,
     or an integer one under ``method: incremental``, which from 1 up moves the curve by its point at the first breakpoint
@@ -1215,7 +1197,7 @@ class PiecewiseSpec(_StrictSpec):
         try:
             return cast('PiecewiseMethod', handler(v))
         except ValidationError:
-            options = '\n'.join(f'  {name}: {what}' for name, what in PIECEWISE_METHODS.items())
+            options = '\n'.join(f'  {name}: {what}' for name, what in _PIECEWISE_METHODS.items())
             msg = f'unknown piecewise method {v!r}. The formulations are:\n{options}'
             raise ValueError(msg) from None
 
@@ -1267,8 +1249,7 @@ class PiecewiseSpec(_StrictSpec):
         return v
 
 
-SOS_TYPES = frozenset(get_args(SosType))
-"""The types of special ordered set that a spec may declare."""
+_SOS_TYPES = frozenset(get_args(SosType))
 
 
 class SosSpec(_StrictSpec):
@@ -1296,7 +1277,7 @@ class SosSpec(_StrictSpec):
     @field_validator('type', mode='wrap')
     @classmethod
     def _check_type(cls, v: object, handler: ValidatorFunctionWrapHandler) -> SosType:
-        orders = ' or '.join(str(t) for t in sorted(SOS_TYPES))
+        orders = ' or '.join(str(t) for t in sorted(_SOS_TYPES))
         msg = f'sos type is {v!r}. Write type: {orders}.'
         if type(v) is not int:  # True == 1 == 1.0, and a set of order True is nothing
             raise ValueError(msg)
@@ -1345,19 +1326,19 @@ class Spec(_StrictSpec):
     """
     given: GivenSpec = GivenSpec()
     """What this file uses and does not build ([`GivenSpec`][]). It is empty when the file has no ``given:``."""
-    dimensions: ByName[DimensionSpec] = Frozen({})
-    mappings: ByName[ByName[MappingSpec]] = Frozen({})
+    dimensions: _ByName[DimensionSpec] = Frozen({})
+    mappings: _ByName[_ByName[MappingSpec]] = Frozen({})
     """The mappings of each dimension, by the dimension that is their subject and then by name ([`MappingSpec`][])."""
-    parameters: ByName[ParameterSpec] = Frozen({})
-    conditions: ByName[ConditionSpec] = Frozen({})
-    variables: ByName[VariableSpec] = Frozen({})
-    expressions: ByName[ExpressionSpec] = Frozen({})
+    parameters: _ByName[ParameterSpec] = Frozen({})
+    conditions: _ByName[ConditionSpec] = Frozen({})
+    variables: _ByName[VariableSpec] = Frozen({})
+    expressions: _ByName[ExpressionSpec] = Frozen({})
     objective: ObjectiveSpec | None = None
-    constraints: ByName[ConstraintSpec] = Frozen({})
-    sos: ByName[SosSpec] = Frozen({})
-    piecewise: ByName[PiecewiseSpec] = Frozen({})
-    assumptions: ByName[AssumptionSpec] = Frozen({})
-    macros: ByName[MacroSpec] = Frozen({})
+    constraints: _ByName[ConstraintSpec] = Frozen({})
+    sos: _ByName[SosSpec] = Frozen({})
+    piecewise: _ByName[PiecewiseSpec] = Frozen({})
+    assumptions: _ByName[AssumptionSpec] = Frozen({})
+    macros: _ByName[MacroSpec] = Frozen({})
 
     @cached_property
     def program(self) -> Program:
@@ -1580,45 +1561,14 @@ class Spec(_StrictSpec):
         return self
 
 
-def labels_of(spec: Spec, name: str) -> DimensionSpec:
-    """The declaration that sets the dtype, labels and order of dimension *name*: its own, or that of the one it aliases."""
-    declared = spec.dimensions[name]
-    return spec.dimensions.get(declared.alias, declared) if declared.alias is not None else declared
-
-
-def dimension_tables_of(spec: Spec) -> dict[str, DimensionTable]:
-    """The dimension table of each dimension that has an alias, members or mappings, under the name of the dimension.
-
-    The key of a dimension table is the dimension itself. Its non-key columns are the
-    dimension it aliases or its members, each named after its dimension, and
-    its mappings, each named as the file names it. A mapping under
-    ``missing: absent`` is [`partial`][mathspec.program.DimensionTable.partial]. A
-    dimension with members also has the [`flat`][mathspec.program.DimensionTable.flat]
-    view of the same dimension table, whose key is the members. A subject that is no
-    declared dimension is left out, and the load refuses it.
-    """
-    tables: dict[str, DimensionTable] = {}
-    for name, d in spec.dimensions.items():
-        mappings = spec.mappings.get(name, Frozen({}))
-        fixed = ((d.alias, d.alias),) if d.alias in spec.dimensions else tuple((m, m) for m in d.members)
-        if not (fixed or mappings):
-            continue
-        mapped = tuple(sorted((role, m.dim) for role, m in mappings.items()))
-        partial = tuple(sorted(role for role, m in mappings.items() if m.missing == 'absent'))
-        flat = DimensionTable((*fixed, *mapped), tuple(m for m, _ in fixed), d.missing, partial) if d.members else None
-        values = tuple(sorted((*fixed, *mapped)))
-        tables[name] = DimensionTable(((name, name), *values), (name,), partial=partial, flat=flat)
-    return tables
-
-
 def _formulations(asked: tuple[str, ...]) -> tuple[Formulation, ...]:
-    """What *asked* names, in [`FORMULATIONS`][] order — all of them where it names none.
+    """What *asked* names, in ``_FORMULATIONS`` order — all of them where it names none.
 
     Raises:
         ValueError: A name that is not a formulation.
     """
-    if unknown := [kind for kind in asked if kind not in FORMULATIONS]:
-        spelled = ' and '.join(repr(kind) for kind in FORMULATIONS)
+    if unknown := [kind for kind in asked if kind not in _FORMULATIONS]:
+        spelled = ' and '.join(repr(kind) for kind in _FORMULATIONS)
         msg = f'{unknown[0]!r} is not a formulation. Expand {spelled}, or pass none of them for every one.'
         raise ValueError(msg)
-    return tuple(kind for kind in FORMULATIONS if not asked or kind in asked)
+    return tuple(kind for kind in _FORMULATIONS if not asked or kind in asked)

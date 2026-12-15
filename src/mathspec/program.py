@@ -200,7 +200,7 @@ SosType = Literal[1, 2]
 
 PiecewiseMethod = Literal['adjacency', 'sos2', 'incremental', 'convex', 'lp']
 """The methods a ``piecewise:`` entry may declare to restrict its interpolation weights.
-[`PIECEWISE_METHODS`][mathspec.spec.PIECEWISE_METHODS] lists what each method adds.
+The language reference lists what each method adds ([`method`][method]).
 """
 
 

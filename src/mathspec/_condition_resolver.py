@@ -22,6 +22,7 @@ from mathspec._dimensions import join_dims, sorted_dims
 from mathspec._divisors import zero_divisor_refusals
 from mathspec._expression_resolver import ExpressionResolver, condition_compared
 from mathspec._grammar import NO_INFINITY
+from mathspec._messages import listed, tuples_of
 from mathspec._operators import CONDITION_CALLS
 from mathspec._syntax import (
     AndNode,
@@ -40,7 +41,7 @@ from mathspec._syntax import (
     nodes,
     shown,
 )
-from mathspec.errors import DimensionError, LanguageError, SchemaError, did_you_mean, listed, tuples_of
+from mathspec.errors import DimensionError, LanguageError, SchemaError, did_you_mean
 from mathspec.program import (
     Add,
     And,

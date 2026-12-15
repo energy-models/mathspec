@@ -17,8 +17,9 @@ from __future__ import annotations
 from itertools import combinations
 from typing import TYPE_CHECKING, assert_never
 
+from mathspec._messages import case_context, listed, tuples_of
 from mathspec._spelling import spelled
-from mathspec.errors import DimensionError, case_context, listed, tuples_of
+from mathspec.errors import DimensionError
 from mathspec.program import (
     Cases,
     CountComparison,

@@ -91,7 +91,7 @@ def test_the_schema_publishes_the_reading_a_file_gets_by_leaving_missing_out(ent
 
 
 def test_the_piecewise_method_vocabulary_has_one_home():
-    """`PiecewiseMethod` types the field and `PIECEWISE_METHODS` says what each emits."""
-    assert set(get_args(spec.PiecewiseMethod)) == set(spec.PIECEWISE_METHODS), (
+    """`PiecewiseMethod` types the field and `_PIECEWISE_METHODS` says what each emits."""
+    assert set(get_args(spec.PiecewiseMethod)) == set(spec._PIECEWISE_METHODS), (
         'the typed methods and the emitting ones disagree, so a method is accepted that emits nothing or the reverse'
     )

@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, assert_never, cast
 from mathspec._dimensions import check_meeting, check_node, joined, operand_over, sorted_dims
 from mathspec._expansion import expand
 from mathspec._grammar import RESERVED_WORDS
+from mathspec._messages import listed, prefixed
 from mathspec._operators import (
     AMOUNTS,
     BUILTINS,
@@ -49,7 +50,7 @@ from mathspec._syntax import (
     names_in,
     shown,
 )
-from mathspec.errors import DimensionError, SchemaError, did_you_mean, listed, prefixed
+from mathspec.errors import DimensionError, SchemaError, did_you_mean
 from mathspec.program import (
     Add,
     Axis,
@@ -72,17 +73,19 @@ from mathspec.program import (
     carries_variable,
     children,
 )
-from mathspec.spec import NUMERIC_DTYPES
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
     from mathspec._resolution import Namespace
+    from mathspec.program import ParameterDtype
 
 
 _Edge = tuple[bool, float | None]
 
 MAX_RESOLVED_DEPTH = 3 * MAX_DEPTH
+
+NUMERIC_DTYPES: frozenset[ParameterDtype] = frozenset({'float', 'int'})
 
 
 @dataclass(frozen=True)

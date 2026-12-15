@@ -106,9 +106,10 @@ from typing import TYPE_CHECKING, Annotated, cast, get_args, get_origin
 from pydantic import BaseModel, ValidationError
 
 from mathspec._frozen import Frozen
+from mathspec._messages import schema_error
 from mathspec._validation import to_spec
 from mathspec._yaml import read_spec
-from mathspec.errors import LanguageError, SchemaError, did_you_mean, schema_error
+from mathspec.errors import LanguageError, SchemaError, did_you_mean
 from mathspec.program import variables_of
 from mathspec.spec import GivenSpec, Spec
 
