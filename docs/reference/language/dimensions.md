@@ -791,9 +791,11 @@ row at every label of the partner's dimension, and the operand from that
 dimension is 0 there.
 
 Without `missing=`, each spread is absent where its dimension lists no tuple,
-and the row with it, so a branch of the `OR` that does not test those tuples
-adds no row. mathspec refuses that `where:` at load. With the `where:` above
-and the expression of the inner join, mathspec prints:
+and the row with it. A branch of the `OR` that tests the tuples of the other
+dimension, and not those, then adds no row, and the `OR` is the inner join.
+mathspec refuses that `where:` at load. A branch on labels or data narrows
+the rows as a plain `where:` does, and loads. With the `where:` above and the
+expression of the inner join, mathspec prints:
 
 ```text
 Constraint 'exclusive': where: is an OR, and a branch of it does not test 'connection[port, unit]', where at(sent, by=connection[port, unit]) is absent and the row with it. That branch adds no row there. Keep those rows at 0 with at(sent, by=connection[port, unit], missing=0), or test 'connection[port, unit]' in every branch.
