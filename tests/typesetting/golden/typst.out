@@ -130,6 +130,7 @@ $ upright("ahead") & p_(g,t) & <= p_(g,t plus.o 1) & forall g in cal(G), t in ca
   upright("connected") & p_(g,t) & <= upright("load")_(u,t) & forall (u, g) in cal(W), t in cal(T) \
   upright("counted") & theta_(u) & <= upright("budget") & forall u in cal(U) colon abs({e in cal(E) colon upright("tech_cap")_(u,e) > 0}) >= 2 \
   upright("counted_here") & theta_(u) & <= upright("tech_cap")_(u,e) & forall u in cal(U), e in cal(E) colon abs({e' in cal(E) colon upright("tech_cap")_(u,e') > 0}) >= 2 \
+  upright("counted_pairs") & sum_(g in cal(G), t in cal(T)) p_(g,t) & <= upright("budget") & upright("where ") abs({u in cal(U), g in cal(G) colon (u, g) in cal(W)}) >= 1 \
   upright("covered") & sum_(g in cal(G), t in cal(T)) p_(g,t) & <= upright("budget") & upright("where ") sum_(g in cal(G)) upright("p")^(upright("max"))_(g) >= upright("budget") \
   upright("crossed") & p_(g + 1,t minus.o 1) & <= upright("p")^(upright("max"))_(g) & forall g in cal(G), t in cal(T) \
   upright("edges") & p_(g,t minus.square_(0) 1) & <= p_(g,t plus.square_(0) 1) + upright("p")^(upright("max"))_(g) & forall g in cal(G), t in cal(T) \

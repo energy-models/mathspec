@@ -284,8 +284,8 @@ mapping has no label. A bare dimension table, such as `outage[line]` or the name
 dimension with members, is a `DimensionTableDefined`.
 
 Three conditions contain another condition rather than an entry. A
-`CountComparison` contains the condition that it counts and the dimension that
-it counts away. A `TranslatedCondition` contains the condition that it
+`CountComparison` contains the condition that it counts and the dimensions that
+it counts away, as a sorted tuple. A `TranslatedCondition` contains the condition that it
 evaluates at a neighbouring coordinate. A `JoinedCondition` contains the
 condition that it evaluates through a dimension table, and the `JoinColumns` that it
 joins on and groups by.

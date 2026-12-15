@@ -12,6 +12,7 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 
 ## Upcoming version
 
+- feat(language)!: count takes a list of dimensions ([#1096](https://github.com/energy-models/mathspec/pull/1096))
 - fix: Table is DimensionTable; a refusal fits its entry ([#1099](https://github.com/energy-models/mathspec/pull/1099))
 - feat(language)!: a test of tuples names every member ([#1090](https://github.com/energy-models/mathspec/pull/1090))
 - feat(language)!: mappings replace relations ([#1089](https://github.com/energy-models/mathspec/pull/1089))
