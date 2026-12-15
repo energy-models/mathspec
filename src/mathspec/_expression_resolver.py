@@ -291,7 +291,16 @@ class ExpressionResolver:
             return self._sum(operand, kwargs.over, kwargs.columns)
         if node.name == 'at':
             assert kwargs.columns is not None, 'the call shape requires at(by=)'
-            return self._at(operand, kwargs.columns, kwargs.fill)
+            if kwargs.fill is not None and kwargs.fill != 0 and carries_variable(operand):
+                self.errors.append(
+                    f'{self.context}: at(missing={kwargs.fill:g}) reads a variable, and over a variable only missing=0 is '
+                    f'allowed. Write missing=0, and add the constant to the expression.'
+                )
+                return None
+            join = self.lookup(kwargs.columns, frozenset(operand.dims), operand)
+            if join is None or (read := self._joined(operand, join)) is None:
+                return None
+            return read if kwargs.fill is None else replace(read, fill=kwargs.fill)
         assert kwargs.along is not None, 'the call shape requires along='
         partition = None
         columns = kwargs.columns
@@ -334,7 +343,14 @@ class ExpressionResolver:
         """A plain sum over the dims *over* names, or a sum through a dimension table grouped by *columns*, which closes every axis it opens."""
         if columns is None:
             if over is None:
-                return self._bare_sum(operand)
+                inner = operand.dims
+                if not inner:
+                    self.errors.append(
+                        f'{self.context}: sum() has no over= or by=, and its operand has no dimensions to sum over. '
+                        f'Remove the sum.'
+                    )
+                    return None
+                return self._summed(operand, tuple(Axis(d) for d in sorted(inner)))
             return self._summed(operand, tuple(Axis(d) for d in over))
         assert over is not None, 'the call shape requires over= beside by='
         grouping = self._grouping(columns, over, operand)
@@ -363,22 +379,6 @@ class ExpressionResolver:
             self.errors.append(self.ns.refused_dims(e))
             return None
         return node
-
-    def _at(self, operand: Expression, columns: ColumnsNode, fill: float | None) -> Expression | None:
-        """``at(x, by=dimension[column], missing=fill)``: *operand* read at the value of *columns* each row holds.
-
-        A nonzero *fill* over a variable is refused, as [`_edge_fits`][] refuses a nonzero ``edge=``.
-        """
-        if fill is not None and fill != 0 and carries_variable(operand):
-            self.errors.append(
-                f'{self.context}: at(missing={fill:g}) reads a variable, and over a variable only missing=0 is '
-                f'allowed. Write missing=0, and add the constant to the expression.'
-            )
-            return None
-        join = self.lookup(columns, frozenset(operand.dims), operand)
-        if join is None or (read := self._joined(operand, join)) is None:
-            return None
-        return read if fill is None else replace(read, fill=fill)
 
     def _translation(
         self,
@@ -412,19 +412,12 @@ class ExpressionResolver:
         assert width is not None
         return self._checked(WindowSum(operand, along, width, wrap=wrap, partition=partition, dims=operand.dims))
 
-    def _bare_sum(self, operand: Expression) -> Expression | None:
-        """``sum(x)`` with no ``over=`` or ``by=`` reduces every dim the operand carries, which it has to carry some of."""
-        inner = operand.dims
-        if not inner:
-            self.errors.append(
-                f'{self.context}: sum() has no over= or by=, and its operand has no dimensions to sum over. '
-                f'Remove the sum.'
-            )
-            return None
-        return self._summed(operand, tuple(Axis(d) for d in sorted(inner)))
-
     def _edge_fits(self, operand: Expression, offset: int | str, *, wrap: bool, fill: float | None) -> bool:
-        """What a ``shift``'s ``edge=`` may say, and where saying nothing is an answer, each rule decidable from the file."""
+        """What a ``shift``'s ``edge=`` may say, and where saying nothing is an answer, each rule decidable from the file.
+
+        A per-entity offset vacates a different slot for each entity, which an
+        absent edge keyed by the translated dimension alone cannot say (#850).
+        """
         if wrap:
             return True
         has_var = carries_variable(operand)
@@ -445,7 +438,11 @@ class ExpressionResolver:
             )
             return False
         if fill is None and isinstance(offset, str):
-            self.errors.append(f'{self.context}: {_named_offset_edge_message(offset)}')
+            self.errors.append(
+                f'{self.context}: shift(offset={offset}) needs an edge=, because a named offset cannot leave its '
+                f"vacated positions absent yet.\nAdd edge='wrap' for a cyclic translation, or edge=<number> for what "
+                f'the vacated positions contribute.'
+            )
             return False
         return True
 
@@ -457,7 +454,7 @@ class ExpressionResolver:
                 self.errors.append(f'{self.context}: {operator}({key}=...) {words.form}')
                 return None
             return int(literal.value)
-        bare = _without_sign(value)
+        bare = value.operand if isinstance(value, UnaryOperatorNode) else value
         if not isinstance(bare, NameNode):
             self.errors.append(
                 f'{self.context}: {operator}({key}=) takes a number or the name of an integer parameter. '
@@ -667,10 +664,11 @@ class ExpressionResolver:
         if join.one_row_per_group:
             name = columns.table
             carried = (r for r in shape.key if shape.key != (name,) and shape.dim(r) in operand.dims)
+            lookup = f'at({spelled(operand)}, by={name}[{", ".join((*carried, *from_roles))}])'
             self.errors.append(
                 f'{self.context}: sum(by={columns}): the columns this sum groups by, {list(join.grouped)}, hold the '
                 f'whole key {list(shape.key)}, so every group is one row and the sum adds nothing. Write '
-                f'{_lookup_rewrite(name, (*carried, *from_roles), plain, spelled(operand))}, or group by another '
+                f'{f"sum({lookup}, over={shown(plain)})" if plain else lookup}, or group by another '
                 f"column of '{name}'."
             )
             return None
@@ -700,12 +698,18 @@ class ExpressionResolver:
                 for r in shape.roles
                 if n in ns.spec.dimensions[shape.dim(r)].members
             ]
+            by_dim = {d: [r for r in shape.roles if shape.dim(r) == d] for d in plain}
+            named = [f'the columns over {d!r} are {roles}' for d, roles in by_dim.items() if roles]
+            listing.append(
+                ', '.join(named) if named else f'its columns are {list(shape.roles)}, over {list(shape.dims)}'
+            )
             return (
                 f"{self.context}: {call}: over={shown(over)} names no column of '{name}', so the sum reads nothing "
-                f"through '{name}'. Name in over= the column that the operand is joined on: "
-                f'{listing[0] if listing else _columns_over(shape, plain)}.'
+                f"through '{name}'. Name in over= the column that the operand is joined on: {listing[0]}."
             )
-        if shape.key != (name,) or not _has_fixed_columns(ns, name) or name in (*from_roles, *columns.columns):
+        declared = ns.spec.dimensions[name]
+        fixed = bool(declared.members) or declared.alias is not None
+        if shape.key != (name,) or not fixed or name in (*from_roles, *columns.columns):
             return None
         if name in operand.dims:
             rewrite = f'sum({spelled(operand)}, over={name}, by={columns})'
@@ -896,34 +900,9 @@ def _undeclared_dim(context: str, operator: str, call: str, name: str, ns: Names
     )
 
 
-def _lookup_rewrite(name: str, columns: tuple[str, ...], plain: tuple[str, ...], operand: str) -> str:
-    """The ``at`` a sum of *operand* that groups by the whole key means, with its plain dims summed around it."""
-    lookup = f'at({operand}, by={name}[{", ".join(columns)}])'
-    return f'sum({lookup}, over={shown(plain)})' if plain else lookup
-
-
-def _has_fixed_columns(ns: Namespace, name: str) -> bool:
-    """Whether the dimension *name* has members or is an alias, so its dimension table has a column the file does not declare."""
-    declared = ns.spec.dimensions[name]
-    return bool(declared.members) or declared.alias is not None
-
-
-def _columns_over(shape: DimensionTable, dims: tuple[str, ...]) -> str:
-    """The columns of *shape* over each of *dims*, for the writer who named a dimension where a column was meant."""
-    over = {d: [r for r in shape.roles if shape.dim(r) == d] for d in dims}
-    if named := [f'the columns over {d!r} are {roles}' for d, roles in over.items() if roles]:
-        return ', '.join(named)
-    return f'its columns are {list(shape.roles)}, over {list(shape.dims)}'
-
-
 def _or_a_formal(formals: frozenset[str]) -> str:
     """The words a refusal inside a template adds, since a formal would have stood there too."""
     return ' or a formal argument of this macro' if formals else ''
-
-
-def _without_sign(value: ParsedNode) -> ParsedNode:
-    """*value* under its sign, if it carries one."""
-    return value.operand if isinstance(value, UnaryOperatorNode) else value
 
 
 def condition_compared(name: str, context: str) -> str:
@@ -931,20 +910,6 @@ def condition_compared(name: str, context: str) -> str:
     return (
         f"{context}: '{name}' is a named condition, which is true or false where it is read, and not a number. "
         f'Write it bare — {name}, or NOT {name} — rather than comparing it or computing with it.'
-    )
-
-
-def _named_offset_edge_message(name: str) -> str:
-    """Why a named offset must say what the vacated positions contribute.
-
-    A per-entity offset vacates a different slot for each entity, which an
-    absent edge keyed by the translated dimension alone cannot say (#850).
-    """
-    return (
-        f'shift(offset={name}) needs an edge=, because a named offset cannot leave its vacated positions '
-        f'absent yet.\n'
-        f"Add edge='wrap' for a cyclic translation, or edge=<number> for what the "
-        f'vacated positions contribute.'
     )
 
 
@@ -1108,7 +1073,12 @@ def check_binary(node: Multiply | Divide | Power, context: str, *, ceiling: int)
             f'{where}this product is degree {degree}, and the limit is degree 2.\n'
             f'Multiply by a parameter instead, or declare a variable constrained to equal the inner product.'
         )
-    _check_single_term_factor(node, where)
+    if _multi_term(node.left) and _multi_term(node.right):
+        raise LanguageError(
+            f'{where}both factors of this product are sums of more than one term, which makes an outer product.\n'
+            f'Multiply before you reduce: write ``sum(x * y, over=d)``, not '
+            f'``sum(x, over=d) * sum(y, over=d)``.'
+        )
 
 
 def _degree(node: Expression) -> int:
@@ -1122,27 +1092,17 @@ def _degree(node: Expression) -> int:
     return max((_degree(child) for child in children(node)), default=0)
 
 
-def _check_single_term_factor(node: Multiply, where: str) -> None:
-    """Refuse a degree-2 product of two multi-term factors."""
-    if not (_multi_term(node.left) and _multi_term(node.right)):
-        return
-    raise LanguageError(
-        f'{where}both factors of this product are sums of more than one term, which makes an outer product.\n'
-        f'Multiply before you reduce: write ``sum(x * y, over=d)``, not '
-        f'``sum(x, over=d) * sum(y, over=d)``.'
-    )
-
-
 def _multi_term(node: Expression) -> bool:
-    """Whether *node* stands for more than one variable term at a coordinate; a coefficient does not multiply the count."""
-    return any(_joins_terms(found) for found in walk(node))
+    """Whether *node* stands for more than one variable term at a coordinate; a coefficient does not multiply the count.
 
-
-def _joins_terms(node: Expression) -> bool:
-    """Whether *node* itself makes several terms of one: a reduction over a variable, or a sum of two variable-carrying sides."""
-    if isinstance(node, Sum | WindowSum):
-        return carries_variable(node.operand)
-    return isinstance(node, Add) and carries_variable(node.left) and carries_variable(node.right)
+    A reduction over a variable makes several terms of one, and so does a sum of two variable-carrying sides.
+    """
+    return any(
+        carries_variable(n.operand)
+        if isinstance(n, Sum | WindowSum)
+        else isinstance(n, Add) and carries_variable(n.left) and carries_variable(n.right)
+        for n in walk(node)
+    )
 
 
 def check_expression(node: Expression, context: str, *, ceiling: int = 1) -> None:
@@ -1192,25 +1152,6 @@ def zero_divisor_refusals(
     return [f'{context}: the divisor {cause}' for cause in causes]
 
 
-def _missing_zero(name: str, declared: ParameterSpec) -> str:
-    """Why a missing row of *name* makes the divisor 0, and the three rewrites that remove it.
-
-    Under a reading per label, the 0 comes from the keys that read 0, so the rewrite changes those.
-    """
-    guard = f'or guard the quotient with a where such as "{name} > 0".'
-    if not isinstance(declared.missing, MissingBySpec):
-        return (
-            f"contains '{name}', which is declared missing: 0, so a missing row of '{name}' makes the divisor 0. "
-            f'Declare missing: refused, absent, or a value other than 0, {guard}'
-        )
-    keys = declared.missing.keys_reading(0)
-    which = 'the reading' if len(keys) == 1 else 'each reading'
-    return (
-        f"contains '{name}', whose missing: reads 0 under {' and '.join(keys)}, so a missing row of '{name}' there "
-        f'makes the divisor 0. Change {which} to refused, absent, or a value other than 0, {guard}'
-    )
-
-
 def _zero_divisors(
     e: Expression, parameters: Mapping[str, ParameterSpec], guards: Mapping[str, frozenset[str]], spared: frozenset[str]
 ) -> Iterator[str]:
@@ -1258,7 +1199,18 @@ def _zero_in(e: Expression, parameters: Mapping[str, ParameterSpec], spared: fro
             declared = parameters.get(name)
             if declared is None or 0 not in declared.readings or name in spared:
                 return None
-            return _missing_zero(name, declared)
+            guard = f'or guard the quotient with a where such as "{name} > 0".'
+            if not isinstance(declared.missing, MissingBySpec):
+                return (
+                    f"contains '{name}', which is declared missing: 0, so a missing row of '{name}' makes the divisor 0. "
+                    f'Declare missing: refused, absent, or a value other than 0, {guard}'
+                )
+            keys = declared.missing.keys_reading(0)
+            which = 'the reading' if len(keys) == 1 else 'each reading'
+            return (
+                f"contains '{name}', whose missing: reads 0 under {' and '.join(keys)}, so a missing row of '{name}' there "
+                f'makes the divisor 0. Change {which} to refused, absent, or a value other than 0, {guard}'
+            )
         case Translate(along=along, fill=fill) if fill == 0:
             return (
                 f"is 0 where shift(along={along}, edge=0) vacates. Write edge='wrap', or an edge= value other than 0."

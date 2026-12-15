@@ -50,7 +50,7 @@ from mathspec.program import (
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-    from mathspec.program import Constraint, NamedExpression, Program, TypedCondition
+    from mathspec.program import Constraint, Program
     from mathspec.spec import Spec, VariableSpec
 
 
@@ -62,7 +62,17 @@ def check_node(node: Sum | Join | Translate | WindowSum, spec: Spec, context: st
     """
     inner = frozenset(node.operand.dims)
     if isinstance(node, Sum):
-        _check_sum(node, inner, spec, context)
+        if isinstance(node.operand, Join) and node.operand.columns.axes:
+            assert node.over == node.operand.columns.axes, 'a sum by a column closes exactly the axes its join opens'
+            return
+        for summed in node.over:
+            if summed.dimension not in inner:
+                rewrite = _sum_through(summed.dimension, node, inner, spec)
+                raise DimensionError(
+                    _not_carried(
+                        context, f'sum(over={summed})', inner, rewrite or 'Remove the sum, or correct the dimension'
+                    )
+                )
     elif isinstance(node, Join):
         join_dims(node.columns, inner, context, 'the expression', spec, spelled(node.operand))
     else:
@@ -85,21 +95,6 @@ def check_node(node: Sum | Join | Translate | WindowSum, spec: Spec, context: st
 def _not_carried(context: str, call: str, inner: frozenset[str], rewrite: str) -> str:
     """The refusal for an operator reaching a dim its operand does not carry; *rewrite* is the operator's own."""
     return f'{context}: {call} but the expression has only the dims {sorted(inner)}. {rewrite}.'
-
-
-def _check_sum(node: Sum, inner: frozenset[str], spec: Spec, context: str) -> None:
-    """``sum`` reduces each dim in ``over`` away, so the operand carries every one; a join's axes close under the sum."""
-    if isinstance(node.operand, Join) and node.operand.columns.axes:
-        assert node.over == node.operand.columns.axes, 'a sum by a column closes exactly the axes its join opens'
-        return
-    for summed in node.over:
-        if summed.dimension not in inner:
-            rewrite = _sum_through(summed.dimension, node, inner, spec)
-            raise DimensionError(
-                _not_carried(
-                    context, f'sum(over={summed})', inner, rewrite or 'Remove the sum, or correct the dimension'
-                )
-            )
 
 
 def _sum_through(summed: str, node: Sum, inner: frozenset[str], spec: Spec) -> str | None:
@@ -249,21 +244,12 @@ def shared_refusal(
 
     *subject* and *place* frame the group (``Variable 'x' lists`` … ``' in dims:'``),
     *noun* is what would pair the tuples, and *rewrite* is the join over the
-    members; the other rewrite keeps every pair through aliases.
+    members; the other rewrite keeps every pair through aliases: each dimension
+    past the first that lists a shared member lists its own alias.
     """
     first, *rest = group
     inside = sorted(set(named) & {m for d in group for m in spec.dimensions[d].members})
     leave = f'leave {listed(inside)} out, and ' if inside else ''
-    return (
-        f'{subject} {listed(group)}{place}, which share {listed(shared)}. A dimension with members is opaque, so '
-        f'{noun} would pair every {first} with every {" and every ".join(rest)}, whatever their '
-        f'{listed(shared, quoted=False)}. {rewrite}. If every pair is meant, {leave}'
-        f'{_own_aliases(group, shared, spec)}.'
-    )
-
-
-def _own_aliases(group: list[str], shared: list[str], spec: Spec) -> str:
-    """The aliases that let *group* pair every tuple: each dimension past the first that lists a shared member lists its own alias."""
     renamed: dict[str, dict[str, str]] = {}
     for member in shared:
         for name in [d for d in group if member in spec.dimensions[d].members][1:]:
@@ -275,7 +261,12 @@ def _own_aliases(group: list[str], shared: list[str], spec: Spec) -> str:
         declared.append(f'{name}: {{over: [{", ".join(over)}]}}')
     whose = 'its' if len(renamed) == 1 else 'their'
     which = 'the shared member' if len(shared) == 1 else 'each shared member'
-    return f'let {listed(sorted(renamed), quoted=False)} list {whose} own alias of {which}: {listed(declared, quoted=False)}'
+    return (
+        f'{subject} {listed(group)}{place}, which share {listed(shared)}. A dimension with members is opaque, so '
+        f'{noun} would pair every {first} with every {" and every ".join(rest)}, whatever their '
+        f'{listed(shared, quoted=False)}. {rewrite}. If every pair is meant, {leave}let '
+        f'{listed(sorted(renamed), quoted=False)} list {whose} own alias of {which}: {listed(declared, quoted=False)}.'
+    )
 
 
 def aliased(name: str, spec: Spec) -> str:
@@ -390,14 +381,19 @@ def _bound_outside(
     )
 
 
-def _at_member(
+def _member_rewrite(
     stray: Iterable[str],
     frame: frozenset[str],
     spec: Spec,
     operands: Iterable[Expression] = (),
     read: str | None = None,
 ) -> str | None:
-    """The rewrite for dims in *stray* that are members of a dimension in *frame*, or ``None`` where one is not."""
+    """The ``at`` that brings *stray* into *frame* through a dimension with members, or ``None`` where none does.
+
+    Either the dims in *stray* are members of a dimension in *frame*, read at
+    each tuple, or *stray* is one dimension whose members are all in *frame*,
+    spread onto them.
+    """
     wanted = sorted(stray)
     for name in sorted(frame):
         if not set(wanted) <= set(spec.dimensions[name].members):
@@ -408,38 +404,14 @@ def _at_member(
             f"'{name}', which is one dimension here. Read the operand at each tuple: "
             f'at({read}, by={name}[{", ".join(wanted)}])'
         )
-    return None
-
-
-def _spread_over(
-    stray: Iterable[str],
-    frame: frozenset[str],
-    spec: Spec,
-    operands: Iterable[Expression] = (),
-    read: str | None = None,
-) -> str | None:
-    """The rewrite where *stray* is one dimension whose members are all in *frame*, or ``None`` where it is not."""
-    match list(stray):
+    match wanted:
         case [name] if (members := spec.dimensions[name].members) and set(members) <= frame:
             read = read or operand_over(operands, (name,), '')
             return (
                 f"'{name}' lists the members {list(members)}, and is one dimension here. Spread the operand onto "
                 f'its members: at({read}, by={name}[{", ".join(members)}])'
             )
-        case _:
-            return None
-
-
-def _member_rewrite(
-    stray: Iterable[str],
-    frame: frozenset[str],
-    spec: Spec,
-    operands: Iterable[Expression] = (),
-    read: str | None = None,
-) -> str | None:
-    """The ``at`` that brings *stray* into *frame* through a dimension with members, or ``None`` where none does."""
-    wanted = sorted(stray)
-    return _at_member(wanted, frame, spec, operands, read) or _spread_over(wanted, frame, spec, operands, read)
+    return None
 
 
 def operand_over(operands: Iterable[Expression], over: Iterable[str], without: str) -> str:
@@ -522,7 +494,12 @@ def check_spec(spec: Spec, program: Program, bounds: Mapping[str, tuple[Expressi
             _check_named_expression(ename, entry.expression, frozenset(dims), spec)
     for ename, entry in program.expressions.items():
         if entry.adds_to is not None:
-            _check_contribution(ename, entry, program)
+            stated = program.given.expressions[entry.adds_to].dims
+            if extra := [d for d in entry.dims if d not in stated]:
+                raise DimensionError(
+                    f"Named expression '{ename}': it adds to {entry.adds_to!r} over {extra}, which the given entry's "
+                    f'dims {list(stated)} do not name. Add {extra} to those dims, or leave them out of the term.'
+                )
     for cname, constraint in program.constraints.items():
         _check_constraint(cname, constraint, spec)
     if program.objective is not None and (got := program.objective.expression.dims):
@@ -560,16 +537,6 @@ def _check_named_expression(name: str, expression: Expression, frame: frozenset[
             _check_condition_dims(region.when, frame, context, spec)
         indexed |= _check_value_dims(region.value, frame, context, spec, 'value') | frozenset(region.when.dims)
     _check_dims_are_indexed(name, frame, indexed, 'no case value and no `when:` is')
-
-
-def _check_contribution(name: str, entry: NamedExpression, program: Program) -> None:
-    assert entry.adds_to is not None, 'only a contribution is checked here'
-    stated = program.given.expressions[entry.adds_to].dims
-    if extra := [d for d in entry.dims if d not in stated]:
-        raise DimensionError(
-            f"Named expression '{name}': it adds to {entry.adds_to!r} over {extra}, which the given entry's "
-            f'dims {list(stated)} do not name. Add {extra} to those dims, or leave them out of the term.'
-        )
 
 
 def _check_constraint(name: str, constraint: Constraint, spec: Spec) -> None:
@@ -624,29 +591,25 @@ def _check_condition_dims(mask: Mask | None, frame: frozenset[str], context: str
             _member_rewrite(outside, frame, spec, read=read)
             or 'Add them to dims:, or test a name over the declared dims'
         )
+        match atom:
+            case ParameterDefined() | ParameterComparison():
+                tested = f"where-parameter '{atom.name}'"
+            case VariableDefined():
+                tested = f"where-variable '{atom.name}'"
+            case DimensionComparison() | DimensionPosition():
+                tested = f"where-dimension '{atom.name}'"
+            case DimensionTableComparison() | DimensionTablePairComparison() | DimensionTableDefined():
+                tested = f"the dimension table of '{atom.name}'"
+            case ExpressionComparison():
+                tested = 'a comparison of expressions'
+            case CountComparison():
+                tested = f'a count over {listed(atom.over)}'
+            case TranslatedCondition():
+                tested = f"a condition translated along '{atom.along}'"
+            case JoinedCondition():
+                tested = f"a condition read through '{atom.columns.name}'"
+            case _:
+                assert_never(atom)
         raise DimensionError(
-            f'{context}: {_tested(atom)} reads dims {outside} outside the declared dims {sorted(frame)}. {rewrite}.'
+            f'{context}: {tested} reads dims {outside} outside the declared dims {sorted(frame)}. {rewrite}.'
         )
-
-
-def _tested(atom: TypedCondition) -> str:
-    """What *atom* tests, as a refusal names it."""
-    match atom:
-        case ParameterDefined() | ParameterComparison():
-            return f"where-parameter '{atom.name}'"
-        case VariableDefined():
-            return f"where-variable '{atom.name}'"
-        case DimensionComparison() | DimensionPosition():
-            return f"where-dimension '{atom.name}'"
-        case DimensionTableComparison() | DimensionTablePairComparison() | DimensionTableDefined():
-            return f"the dimension table of '{atom.name}'"
-        case ExpressionComparison():
-            return 'a comparison of expressions'
-        case CountComparison():
-            return f'a count over {listed(atom.over)}'
-        case TranslatedCondition():
-            return f"a condition translated along '{atom.along}'"
-        case JoinedCondition():
-            return f"a condition read through '{atom.columns.name}'"
-        case _:
-            assert_never(atom)
