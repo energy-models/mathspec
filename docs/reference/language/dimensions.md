@@ -644,7 +644,8 @@ pairs no two tuples that disagree.
 Every join of two dimensions can be written. The table lists each kind for
 `connection` over `[unit, port]` and `assignment` over `[unit, period]`, which
 share `unit`, with `sent` over `connection` and `busy` over `assignment`. The
-entry is over `[unit, port, period]` unless the row names other dimensions.
+entry is over `[unit, port, period]` unless the second column lists other
+dimensions.
 
 | Join               | Rows of the entry                                                                                           | Written as                                                                                                                                                            |
 | ------------------ | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -662,10 +663,10 @@ entry is over `[unit, port, period]` unless the row names other dimensions.
 
 mathspec compares no two dimensions, so a join on a comparison, such as
 `vintage <= period`, has its pairs listed in the data
-([what mathspec refuses](../../about/limits.md)).
+([what mathspec refuses](../../about/limits.md#what-mathspec-refuses)).
 
-An entry over the members states a join of two dimensions that share one, and
-each operand sets what happens at a coordinate where its dimension lists no
+An entry over the members states a join of two dimensions that share one.
+Each operand sets what happens at a coordinate where its dimension lists no
 tuple. An `at` spreads its operand onto the members and is
 [absent](absence.md#how-absence-travels) there, so the row is absent. An `at`
 with `missing=0`, and a `sum` by the same columns, are 0 there, so the row
@@ -780,16 +781,16 @@ objective:
 </figure>
 
 With the data in the figure, `u3` has an assignment and no connection. So the
-full join has a row for `u3` at port `p1`, where `sent` is absent and
-`missing=0` stands in its place. Without the `where:`, both spreads are 0 at
+full join has a row for `u3` at port `p1`, where `sent` is absent and its
+`at` with `missing=0` is 0. Without the `where:`, both spreads are 0 at
 every other coordinate too, and the entry has a row at every unit, port and
 period.
 
 A left, right or full join has no empty column. An entry has a label in
 every column of its `dims:`, so the join has a row at every label of the
-partner's dimension, and the operand from that dimension is 0 where the
-partner lists no tuple. A unit with a partner gets such rows too: `u1` has an
-assignment at period 1 only, so the left join's row for `u1` and `p1` at
+partner's dimension. The operand from that dimension is 0 where the partner
+lists no tuple. A unit with a partner gets such rows too: `u1` has an
+assignment at period 1 only. So the left join's row for `u1` and `p1` at
 period 2 is `sent + 0`.
 
 Without `missing=`, each spread is absent where its dimension lists no tuple,
