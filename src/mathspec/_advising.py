@@ -114,6 +114,22 @@ def _unreached_dimensions(program: Program) -> list[Advice]:
     entry indexes, or one with members that a ``where`` or a join reads by name.
     A reached dimension reaches its members, and a reached alias its dimension.
     """
+    reached = _reached_dimensions(program)
+    return [
+        Advice(
+            'never-an-axis',
+            name,
+            f"dimension '{name}' is never used: nothing is indexed by it, nothing "
+            f'sums into it, and no mapping is declared under it or names it as its dim:. Remove it, or keep it '
+            f'if the entries that use it are still to be written.',
+        )
+        for name in program.dimensions
+        if name not in reached
+    ]
+
+
+def _reached_dimensions(program: Program) -> set[str]:
+    """Every dimension an entry, a join or a mapping reaches, and what a reached dimension reaches in turn."""
     reached: set[str] = set()
     for entry in (
         *program.parameters.values(),
@@ -140,18 +156,7 @@ def _unreached_dimensions(program: Program) -> list[Advice]:
     behind = {name: {*entry.over, *filter(None, [entry.alias])} for name, entry in program.dimensions.items()}
     while frontier := {d for name in frontier for d in behind[name]} - reached:
         reached |= frontier
-
-    return [
-        Advice(
-            'never-an-axis',
-            name,
-            f"dimension '{name}' is never used: nothing is indexed by it, nothing "
-            f'sums into it, and no mapping is declared under it or names it as its dim:. Remove it, or keep it '
-            f'if the entries that use it are still to be written.',
-        )
-        for name in program.dimensions
-        if name not in reached
-    ]
+    return reached
 
 
 # ---------------------------------------------------------------------------

@@ -306,15 +306,7 @@ def normalised(node: ParsedNode) -> ParsedNode:
     normalised as well as before, since normalising reveals sums a tree hid.
     """
     if isinstance(node, FunctionCallNode):
-        return FunctionCallNode(
-            node.name,
-            tuple(normalised(arg) for arg in node.args),
-            {
-                key: normalised(value)
-                for key, value in sorted(node.kwargs.items())
-                if not (node.name == 'at' and key == 'missing' and value == KeywordNode(MISSING_ABSENT))
-            },
-        )
+        return _normalised_call(node)
     if isinstance(node, NameListNode):
         return NameListNode(tuple(sorted(node.names)))
     if isinstance(node, ColumnsNode):
@@ -348,6 +340,19 @@ def _chain(node: AndNode | OrNode) -> Iterator[ParsedNode]:
             yield from _chain(item)
         else:
             yield item
+
+
+def _normalised_call(node: FunctionCallNode) -> FunctionCallNode:
+    """A call with each argument normalised, its kwargs sorted, and ``at``'s default ``missing=absent`` dropped."""
+    return FunctionCallNode(
+        node.name,
+        tuple(normalised(arg) for arg in node.args),
+        {
+            key: normalised(value)
+            for key, value in sorted(node.kwargs.items())
+            if not (node.name == 'at' and key == 'missing' and value == KeywordNode(MISSING_ABSENT))
+        },
+    )
 
 
 def laid_out(node: ParsedNode) -> str:

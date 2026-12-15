@@ -577,21 +577,25 @@ def _unreached_branch_refusals(context: str, mask: Mask | None, sides: Iterable[
         {atom.name for atom in _flat_operands(branch, And) if isinstance(atom, DimensionTableDefined)}
         for branch in _flat_operands(mask.root, Or)
     ]
-    refusals = []
-    for name, join in sorted(spreads.items()):
-        if not any(t and name not in t for t in tested):
-            continue
-        test = f'{join.columns.name}[{", ".join(sorted(join.columns.grouped))}]'
-        rewrite = (
-            f"Test '{test}' in every branch."
-            if name in divided
-            else f"Keep those rows at 0 with {spelled(replace(join, fill=0.0))}, or test '{test}' in every branch."
-        )
-        refusals.append(
-            f"{context}: where: is an OR, and a branch of it does not test '{test}', where {spelled(join)} is absent "
-            f'and the row with it. That branch adds no row there. {rewrite}'
-        )
-    return refusals
+    return [
+        _branch_refusal(context, join, divided=name in divided)
+        for name, join in sorted(spreads.items())
+        if any(t and name not in t for t in tested)
+    ]
+
+
+def _branch_refusal(context: str, join: Join, *, divided: bool) -> str:
+    """The refusal for a branch that does not test the tuples *join* spreads over."""
+    test = f'{join.columns.name}[{", ".join(sorted(join.columns.grouped))}]'
+    rewrite = (
+        f"Test '{test}' in every branch."
+        if divided
+        else f"Keep those rows at 0 with {spelled(replace(join, fill=0.0))}, or test '{test}' in every branch."
+    )
+    return (
+        f"{context}: where: is an OR, and a branch of it does not test '{test}', where {spelled(join)} is absent "
+        f'and the row with it. That branch adds no row there. {rewrite}'
+    )
 
 
 def _carried(e: Expression) -> list[Join]:

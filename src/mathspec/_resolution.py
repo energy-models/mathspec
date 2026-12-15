@@ -243,18 +243,7 @@ class Namespace:
             if top in self._named:
                 self._loading.pop()
                 continue
-            entry = self.spec.expressions[top]
-            cases = (entry.cases or {}).values()
-            texts = (entry.expression, *(t for case in cases for t in (case.expression, case.when)), entry.otherwise)
-            read: list[ParsedNode] = []
-            for text in texts:
-                if text is not None:
-                    try:
-                        read.append(parse(text))
-                    except ValueError:
-                        continue
-            references = (n.name for n in nodes(*read) if isinstance(n, NameNode) and n.name in self.bodies)
-            waiting = [n for n in dict.fromkeys(references) if n not in self._named and n not in self._loading]
+            waiting = [n for n in self._expressions_read(top) if n not in self._named and n not in self._loading]
             if waiting:
                 self._loading.append(waiting[0])
                 continue
@@ -263,6 +252,20 @@ class Namespace:
             self._named[top] = (node, tuple(errors))
             self._loading.pop()
         return self._named[name]
+
+    def _expressions_read(self, name: str) -> list[str]:
+        """The ``expressions:`` entries the texts of entry *name* write, in first-mention order."""
+        entry = self.spec.expressions[name]
+        cases = (entry.cases or {}).values()
+        texts = (entry.expression, *(t for case in cases for t in (case.expression, case.when)), entry.otherwise)
+        read: list[ParsedNode] = []
+        for text in texts:
+            if text is not None:
+                try:
+                    read.append(parse(text))
+                except ValueError:
+                    continue
+        return list(dict.fromkeys(n.name for n in nodes(*read) if isinstance(n, NameNode) and n.name in self.bodies))
 
     def kind(self, name: str) -> Literal['variable', 'parameter', 'dimension'] | None:
         """What *name* was declared as, or ``None`` where the file declares it nowhere."""
