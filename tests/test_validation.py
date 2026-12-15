@@ -4550,7 +4550,7 @@ _TWO_SETS: dict[str, Any] = {
         'z': {'dims': ['unit', 'port', 'period']},
     },
     'mappings': {'unit': {'region': {'dim': 'region'}}},
-    'parameters': {'price': {'dims': ['region']}},
+    'parameters': {'price': {'dims': ['region']}, 'cost': {'dims': ['connection']}},
 }
 _SENT = 'at(sent, by=connection[port, unit])'
 _BUSY = 'at(busy, by=assignment[period, unit])'
@@ -4583,12 +4583,6 @@ def _exclusive(where: str, expression: str) -> dict[str, Any]:
             f'z + 2 * {_SENT} <= 1',
             ("a branch of it does not test 'connection[port, unit]'",),
             id='one-spread-under-a-product',
-        ),
-        pytest.param(
-            "connection[port, unit] OR unit == 'u1'",
-            f'z + {_SENT} <= 1',
-            ("a branch of it does not test 'connection[port, unit]'",),
-            id='a-branch-on-a-label',
         ),
     ],
 )
@@ -4630,6 +4624,17 @@ def test_an_or_whose_branch_an_unfilled_spread_cannot_reach_is_refused(where, ex
             id='a-spread-under-a-sum',
         ),
         pytest.param("unit == 'u1'", f'z + {_SENT} <= 1', id='a-where-that-is-no-or'),
+        pytest.param("connection[port, unit] OR unit == 'u1'", f'z + {_SENT} <= 1', id='a-branch-on-a-label'),
+        pytest.param(
+            "connection[port, unit] AND unit == 'u2' OR unit == 'u1'",
+            f'z + {_SENT} <= 1',
+            id='a-branch-on-a-label-beside-one-on-the-set',
+        ),
+        pytest.param(
+            'at(cost, by=connection[port, unit]) > 0 OR assignment[period, unit] AND connection[port, unit]',
+            f'z + {_SENT} <= 1',
+            id='a-branch-on-data',
+        ),
         pytest.param(
             'connection[port, unit] OR assignment[period, unit]',
             'z + at(price, by=unit[region]) <= 1',
@@ -4638,7 +4643,21 @@ def test_an_or_whose_branch_an_unfilled_spread_cannot_reach_is_refused(where, ex
     ],
 )
 def test_an_or_every_branch_of_which_has_a_row_loads(where, expression):
+    """A branch on labels or data narrows as a plain `where:` does; it was refused as if it tested another set."""
     assert 'exclusive' in to_spec(_exclusive(where, expression)).program.constraints
+
+
+def test_a_spread_in_a_divisor_is_told_to_test_its_set_not_to_fill():
+    """The refusal suggested missing=0, which the divisor rule refuses: each message pointed at the other."""
+    with pytest.raises(LanguageError) as caught:
+        to_spec(
+            _exclusive(
+                'connection[port, unit] OR assignment[period, unit]', 'z / at(cost, by=connection[port, unit]) <= 1'
+            )
+        )
+    message = str(caught.value)
+    assert "Test 'connection[port, unit]' in every branch." in message, message
+    assert 'missing=0' not in message, 'a divisor filled with 0 is refused'
 
 
 def test_a_misspelled_dim_of_a_mapping_is_an_undeclared_dimension_and_nothing_else():
