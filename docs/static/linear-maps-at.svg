@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: mathspec contributors
 SPDX-License-Identifier: CC-BY-4.0
 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 420" width="820" height="420" style="max-width: 100%; height: auto" role="img" aria-labelledby="lma-t lma-d" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13">
-  <title id="lma-t">A lookup through a table is a join with one row per tuple</title>
+  <title id="lma-t">A lookup through a mapping is a join with one row per tuple</title>
   <desc id="lma-d">The parameter zone_cap has a value at each snapshot, 0 and 1, and each zone, north and south: 5 and 2 at snapshot 0, 6 and 3 at snapshot 1. The dimension placement lists pairs of a generator and a snapshot, and its mapping zone puts wind in zone north at both snapshots, and gas in zone north at snapshot 0 and in zone south at snapshot 1. The lookup joins each row of placement with the row of zone_cap that has the same snapshot and zone. The result has one row per row of placement: at snapshot 0, wind and gas both take 5, the value at north. At snapshot 1, wind takes 6, the value at north, and gas takes 3, the value at south. No row of the result takes the value 2 at snapshot 0 and zone south.</desc>
   <defs>
     <marker id="lma-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto">

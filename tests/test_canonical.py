@@ -592,7 +592,7 @@ def test_the_form_declares_the_same_spec(path):
         'piecewise',
         'sos',
         'dimensions',
-        'tables',
+        'dimension_tables',
         'assumptions',
     )
     for group in groups:

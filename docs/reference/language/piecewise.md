@@ -433,7 +433,7 @@ objective:
 
 For each converter and snapshot, the rates of all flows of the converter lie
 on one curve. A converter with two flows and a converter with five share the
-entry, and a sixth flow is one more row in the table of `flow`.
+entry, and a sixth flow is one more row in the dimension table of `flow`.
 
 The expansion writes the row `operating_point_rate` over `[flow, snapshot]`.
 Each flow uses the weights of its converter:
@@ -449,7 +449,7 @@ These rules apply to a walked link:
 - The values parameter is over the row of the link, so `bp_rate` is per flow,
   not per converter.
 - The mapping is into a dimension of `dims:`. The walk adds the key columns of
-  the table that are over dimensions outside `dims:`, and joins on those over
+  the dimension table that are over dimensions outside `dims:`, and joins on those over
   dimensions of `dims:`. mathspec refuses a key column over `along`, because a
   row could then take each breakpoint from a different curve.
 - mathspec holds a walk to every rule of [`at`](mappings.md#lookups), and quotes

@@ -481,7 +481,7 @@ def test_a_call_binding_the_dimension_a_partition_steps_along_builds_it():
     ns = Namespace(spec_of(SMALL_MODEL, macros={'m': {'args': ['x', 'd'], 'template': template}}))
     node = expression_of('m(p, g)', ns, 'expression')
     assert isinstance(node, Translate) and node.along == 'g'
-    assert node.partition is not None and node.partition.name == 'g', 'the table is read once along= is bound'
+    assert node.partition is not None and node.partition.name == 'g', 'the dimension table is read once along= is bound'
 
 
 def test_a_named_expression_is_resolved_once_however_many_uses(monkeypatch):
