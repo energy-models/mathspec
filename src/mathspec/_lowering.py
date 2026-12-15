@@ -140,7 +140,7 @@ def lower(spec: Spec) -> Program:
     if errors:
         raise ns.error(errors)
 
-    piecewise = _declarations(spec, curves, ns, assumptions)
+    piecewise = _declared_curves(spec, curves, ns, assumptions)
     in_math = _read_in_math(constraints, objective, linked, terms)
     program = Program(
         parameters={
@@ -200,7 +200,7 @@ def lower(spec: Spec) -> Program:
     return program
 
 
-def _declarations(
+def _declared_curves(
     spec: Spec,
     curves: Mapping[str, tuple[tuple[Expression, ...], dict[str, JoinColumns], Mask | None, Gate | None]],
     ns: Namespace,
@@ -339,7 +339,7 @@ def _terms(entries: Iterable[str], spec: Spec, ns: Namespace, errors: list[str])
         sums.setdefault(target, []).append(entry)
     terms = []
     for name, (target, entry) in resolved.items():
-        through = _loop(target, entry, sums)
+        through = _cycle(target, entry, sums)
         if through is None:
             terms.append(entry)
             continue
@@ -378,7 +378,7 @@ def _term(name: str, target: str, spec: Spec, ns: Namespace, errors: list[str]) 
     return entry
 
 
-def _loop(target: str, entry: ExpressionReference, sums: Mapping[str, list[ExpressionReference]]) -> list[str] | None:
+def _cycle(target: str, entry: ExpressionReference, sums: Mapping[str, list[ExpressionReference]]) -> list[str] | None:
     """The sums *entry* reads *target* through, by the terms in *sums*, or ``None`` where it does not read it.
 
     ``[]`` is a term that reads its own sum.
@@ -553,8 +553,8 @@ def _unreached_branch_refusals(context: str, mask: Mask | None, sides: Iterable[
     spreads = {join.columns.name: join for side in sides for join in _carried(side)}
     divided = {join.columns.name for side in sides for join in _divided(side)}
     tested = [
-        {atom.name for atom in _flattened(branch, And) if isinstance(atom, DimensionTableDefined)}
-        for branch in _flattened(mask.root, Or)
+        {atom.name for atom in _flat_operands(branch, And) if isinstance(atom, DimensionTableDefined)}
+        for branch in _flat_operands(mask.root, Or)
     ]
     refusals = []
     for name, join in sorted(spreads.items()):
@@ -591,8 +591,8 @@ def _divided(e: Expression) -> list[Join]:
     return []
 
 
-def _flattened(c: Condition, kind: type[And | Or]) -> list[Condition]:
+def _flat_operands(c: Condition, kind: type[And | Or]) -> list[Condition]:
     """The operands of a chain of *kind*, at any nesting."""
     if isinstance(c, kind):
-        return _flattened(c.left, kind) + _flattened(c.right, kind)
+        return _flat_operands(c.left, kind) + _flat_operands(c.right, kind)
     return [c]

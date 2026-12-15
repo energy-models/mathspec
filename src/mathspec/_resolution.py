@@ -409,7 +409,7 @@ def resolve_expression_text(
     resolved = resolve_expression(ast, ns, context, errors)
     if resolved is None or ceiling is None:
         return resolved
-    return None if _over_the_ceiling(resolved, context, errors, ceiling=ceiling) else resolved
+    return None if _check_degree(resolved, context, errors, ceiling=ceiling) else resolved
 
 
 def resolve_constraint_text(
@@ -448,7 +448,7 @@ def resolve_constraint_text(
     left, right = resolver.build(ast.left), resolver.build(ast.right)
     if len(errors) > found or left is None or right is None or resolver.met(left, right, str(ast)):
         return None
-    if any(_over_the_ceiling(side, context, errors, ceiling=2) for side in (left, right)):
+    if any(_check_degree(side, context, errors, ceiling=2) for side in (left, right)):
         return None
     if not (carries_variable(left) or carries_variable(right)):
         errors.append(
@@ -469,7 +469,7 @@ def _parsed(text: str, ns: Namespace, context: str, errors: list[str]) -> Parsed
         return None
 
 
-def _over_the_ceiling(node: Expression, context: str, errors: list[str], *, ceiling: int) -> bool:
+def _check_degree(node: Expression, context: str, errors: list[str], *, ceiling: int) -> bool:
     """Whether *node* breaks the degree rules at *ceiling*, the refusal appended."""
     try:
         check_expression(node, context, ceiling=ceiling)
@@ -493,7 +493,7 @@ def _named(name: str, entry: ExpressionSpec, ns: Namespace, errors: list[str]) -
         return None if body is None else ExpressionReference(name, body, dims=body.dims)
 
     found = len(errors)
-    regions, masks = _arms(name, entry, ns, errors)
+    regions, masks = _regions(name, entry, ns, errors)
     assert entry.otherwise is not None
     fallback = resolve_expression_text(entry.otherwise, ns, case_context(name, None), errors, ceiling=None)
     if len(errors) > found or fallback is None:
@@ -507,14 +507,14 @@ def _named(name: str, entry: ExpressionSpec, ns: Namespace, errors: list[str]) -
     return ExpressionReference(name, cases, dims=cases.dims)
 
 
-def _arms(
+def _regions(
     name: str, entry: ExpressionSpec, ns: Namespace, errors: list[str]
 ) -> tuple[list[Region], dict[str, Condition]]:
     """Each case's region, and each condition not decided at load, read over the entry's frame."""
     assert entry.cases is not None
     regions: list[Region] = []
     masks: dict[str, Condition] = {}
-    frame = entry.dims if entry.dims is not None else _valued_frame(entry, ns)
+    frame = entry.dims if entry.dims is not None else _case_frame(entry, ns)
     for case_name, case in entry.cases.items():
         context = case_context(name, case_name)
         when = resolve_condition_text(case.when, ns, context, errors, frame=frame)
@@ -535,7 +535,7 @@ def _arms(
     return regions, masks
 
 
-def _valued_frame(entry: ExpressionSpec, ns: Namespace) -> frozenset[str] | None:
+def _case_frame(entry: ExpressionSpec, ns: Namespace) -> frozenset[str] | None:
     """The dims the case values of *entry* carry, the frame of a cased entry with no ``dims:``; ``None`` where one does not load."""
     assert entry.cases is not None and entry.otherwise is not None
     dims: set[str] = set()

@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
 
-from mathspec._exclusivity import CELL_BUDGET, NoRow, Special, Subject, _evaluate, _Grid, overlapping
+from mathspec._exclusivity import CELL_BUDGET, NoRow, Special, Subject, _Cells, _holds_in, overlapping
 from mathspec._grammar import parse
 from mathspec._resolution import Namespace, resolve_condition
 from mathspec._validation import to_spec
@@ -448,7 +448,7 @@ class TestSoundness:
             if list(overlapping({'a': first, 'b': second}, dtypes, defaults)):
                 continue
             proved += 1
-            cells = _Grid.of([Mask(first), Mask(second)], dtypes, defaults)
+            cells = _Cells.of([Mask(first), Mask(second)], dtypes, defaults)
             points = {
                 name: [v for v in values if v is not Special.NULL] + self._no_row(defaults.get(name))
                 if name in self.READINGS
@@ -457,7 +457,7 @@ class TestSoundness:
             }
             for combination in itertools.product(*points.values()):
                 point = {subjects[name]: value for name, value in zip(points, combination, strict=True)}
-                both = _evaluate(first, point, cells) and _evaluate(second, point, cells)
+                both = _holds_in(first, point, cells) and _holds_in(second, point, cells)
                 assert not both, f'both cases claim {point} under {defaults} — the cells hid a witness'
         assert proved > 150, f'only {proved} pairs proved apart; the fuzz is not exercising the check'
 
@@ -499,9 +499,9 @@ class TestSoundness:
             if list(overlapping({'a': first, 'b': second}, namespace.dtypes, namespace.defaults)):
                 continue
             proved += 1
-            cells = _Grid.of([Mask(first), Mask(second)], namespace.dtypes, namespace.defaults)
+            cells = _Cells.of([Mask(first), Mask(second)], namespace.dtypes, namespace.defaults)
             for point in grid:
-                both = _evaluate(first, point, cells) and _evaluate(second, point, cells)
+                both = _holds_in(first, point, cells) and _holds_in(second, point, cells)
                 assert not both, f'both cases claim {point} — the cells hid a witness'
         assert proved > 150, f'only {proved} pairs proved apart; the fuzz is not exercising the check'
 

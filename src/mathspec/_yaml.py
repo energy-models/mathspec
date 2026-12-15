@@ -74,7 +74,7 @@ _StrictLoader.add_implicit_resolver(
 )
 
 
-def _check_duplicate_keys(node: yaml.Node, origin: str) -> None:
+def _check_keys(node: yaml.Node, origin: str) -> None:
     """Reject a mapping that declares the same key twice, or a key that is not a scalar.
 
     Checked on the node tree, so a ``<<:`` merge key a mapping overrides is not a duplicate.
@@ -89,7 +89,7 @@ def _check_duplicate_keys(node: yaml.Node, origin: str) -> None:
                 raise SchemaError(msg)
             key = key_node.value
             if key_node.tag == 'tag:yaml.org,2002:merge':
-                _check_duplicate_keys(value_node, origin)
+                _check_keys(value_node, origin)
                 continue
             if key in seen:
                 msg = (
@@ -97,10 +97,10 @@ def _check_duplicate_keys(node: yaml.Node, origin: str) -> None:
                 )
                 raise SchemaError(msg)
             seen[key] = line
-            _check_duplicate_keys(value_node, origin)
+            _check_keys(value_node, origin)
     elif isinstance(node, yaml.SequenceNode):
         for item in node.value:
-            _check_duplicate_keys(item, origin)
+            _check_keys(item, origin)
 
 
 def read_yaml(path: Path | str) -> dict[str, object]:
@@ -129,7 +129,7 @@ def parse_yaml(text: str, origin: str = '<string>') -> dict[str, object]:
         node = loader.get_single_node()
         if node is None:
             return {}
-        _check_duplicate_keys(node, origin)
+        _check_keys(node, origin)
         data = loader.construct_document(node)
     finally:
         loader.dispose()
@@ -332,11 +332,11 @@ def normalised(node: ParsedNode) -> ParsedNode:
         factors = [split for factor in _factors(node) for split in _factors(normalised(factor))]
         return reduce(partial(BinaryOperatorNode, '*'), sorted(factors, key=str))
     if isinstance(node, (AndNode, OrNode)):
-        return reduce(type(node), sorted(map(normalised, _chain(node)), key=partial(_chained, chain=node)))
+        return reduce(type(node), sorted(map(normalised, _chain(node)), key=partial(_chain_operand, chain=node)))
     return with_children(node, normalised)
 
 
-def _chained(item: ParsedNode, chain: AndNode | OrNode) -> str:
+def _chain_operand(item: ParsedNode, chain: AndNode | OrNode) -> str:
     """One operand of a chain as it prints there: an ``OR`` under an ``AND``, which binds tighter, in brackets."""
     return f'({item})' if isinstance(chain, AndNode) and isinstance(item, OrNode) else str(item)
 

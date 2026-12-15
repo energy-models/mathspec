@@ -36,7 +36,7 @@ _GREEK = frozenset(
 )  # fmt: skip
 
 
-def _word(name: str, fmt: Format, *, upright: bool) -> str:
+def _name_symbol(name: str, fmt: Format, *, upright: bool) -> str:
     r"""One name as one symbol: *upright* where the data supplies it, italic where chosen.
 
     A Greek name is set as the letter only where chosen: upright lower-case Greek
@@ -57,8 +57,8 @@ def _derive_name_symbol(name: str, declared: frozenset[str], fmt: Format, *, upr
     """
     head, _, tail = name.partition('_')
     if tail and (len(head) == 1 or head in _GREEK or head in declared):
-        return fmt.superscript(_word(head, fmt, upright=upright), fmt.upright(tail.replace('_', ',')))
-    return _word(name, fmt, upright=upright)
+        return fmt.superscript(_name_symbol(head, fmt, upright=upright), fmt.upright(tail.replace('_', ',')))
+    return _name_symbol(name, fmt, upright=upright)
 
 
 def chosen_expressions(program: Program) -> frozenset[str]:

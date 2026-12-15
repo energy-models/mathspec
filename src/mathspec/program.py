@@ -1369,7 +1369,7 @@ class Program:
         rows sum over its breakpoint dimension; ask the program of
         ``spec.expand('piecewise')``.
         """
-        return Frozen(_separabilities(self))
+        return Frozen(_separability_of(self))
 
 
 # --------------------------------------------------------------------------
@@ -1933,7 +1933,7 @@ class Advice:
 # ---------------------------------------------------------------------------
 
 
-def _separabilities(program: Program) -> dict[str, Separability]:
+def _separability_of(program: Program) -> dict[str, Separability]:
     """Every axis's verdict, in one walk over every block that builds rows, since every construct that ties an axis names the axis it ties.
 
     A named expression is reached through the sides that read it. A sum over the axis couples a constraint row to the whole horizon and leaves

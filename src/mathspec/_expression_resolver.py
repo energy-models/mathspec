@@ -128,7 +128,7 @@ class ExpressionResolver:
     formals: frozenset[str] = frozenset()
     frame: frozenset[str] | None = None
 
-    def _formal(self, value: ParsedNode) -> bool:
+    def _is_arg(self, value: ParsedNode) -> bool:
         """Whether *value* is a formal, left for the call site to bind."""
         return isinstance(value, NameNode) and value.name in self.formals
 
@@ -301,7 +301,7 @@ class ExpressionResolver:
             if join is None or (read := self._joined(operand, join)) is None:
                 return None
             return read if kwargs.fill is None else replace(read, fill=kwargs.fill)
-        return self._translation(node.name, operand, kwargs)
+        return self._translate(node.name, operand, kwargs)
 
     def _kwargs(self, node: FunctionCallNode) -> _Kwargs:
         """Every kwarg of *node*, each read by the kind its operator declares."""
@@ -316,7 +316,7 @@ class ExpressionResolver:
                     read.unread |= missing is None
                     read.fill = None if missing is None or missing == MISSING_ABSENT else float(missing)
                 case 'dimension' if key == 'along':
-                    read.along = self._dim_ref(value, node.name, key)
+                    read.along = self._dim_kwarg(value, node.name, key)
                     read.unread |= read.along is None
                 case 'dimension':
                     read.over = self._over(value, node.name, table='by' in node.kwargs)
@@ -342,19 +342,19 @@ class ExpressionResolver:
                         f'Remove the sum.'
                     )
                     return None
-                return self._summed(operand, tuple(Axis(d) for d in sorted(inner)))
-            return self._summed(operand, tuple(Axis(d) for d in over))
+                return self._sum_node(operand, tuple(Axis(d) for d in sorted(inner)))
+            return self._sum_node(operand, tuple(Axis(d) for d in over))
         assert over is not None, 'the call shape requires over= beside by='
-        grouping = self._grouping(columns, over, operand)
+        grouping = self._group_by(columns, over, operand)
         if grouping is None:
             return None
         join, plain = grouping
         if (through := self._joined(operand, join)) is None:
             return None
-        grouped = self._summed(through, join.axes)
-        return self._summed(grouped, tuple(Axis(d) for d in plain)) if plain and grouped is not None else grouped
+        grouped = self._sum_node(through, join.axes)
+        return self._sum_node(grouped, tuple(Axis(d) for d in plain)) if plain and grouped is not None else grouped
 
-    def _summed(self, operand: Expression, over: tuple[Axis, ...]) -> Sum | None:
+    def _sum_node(self, operand: Expression, over: tuple[Axis, ...]) -> Sum | None:
         """A [`Sum`][mathspec.program.Sum] over *over*, which removes the dims its plain axes name; a join's axes are no dims."""
         closed = {axis.dimension for axis in over if axis.column is None}
         return self._checked(Sum(operand, over, dims=tuple(d for d in operand.dims if d not in closed)))
@@ -372,7 +372,7 @@ class ExpressionResolver:
             return None
         return node
 
-    def _translation(
+    def _translate(
         self,
         operator: str,
         operand: Expression,
@@ -391,7 +391,7 @@ class ExpressionResolver:
         if operator == 'shift':
             offset = amounts['offset']
             assert offset is not None
-            if not self._edge_fits(operand, offset, wrap=wrap, fill=fill):
+            if not self._check_edge(operand, offset, wrap=wrap, fill=fill):
                 return None
             return self._checked(
                 Translate(operand, along, offset, wrap=wrap, fill=fill, partition=partition, dims=operand.dims)
@@ -406,7 +406,7 @@ class ExpressionResolver:
         assert width is not None
         return self._checked(WindowSum(operand, along, width, wrap=wrap, partition=partition, dims=operand.dims))
 
-    def _edge_fits(self, operand: Expression, offset: int | str, *, wrap: bool, fill: float | None) -> bool:
+    def _check_edge(self, operand: Expression, offset: int | str, *, wrap: bool, fill: float | None) -> bool:
         """What a ``shift``'s ``edge=`` may say, and where saying nothing is an answer, each rule decidable from the file.
 
         A per-entity offset vacates a different slot for each entity, which an
@@ -474,7 +474,7 @@ class ExpressionResolver:
 
     def _edge(self, value: ParsedNode, operator: str) -> _Edge | None:
         """``edge=``: the closed keyword ``wrap``, or a number to contribute; a name here is a typo."""
-        if self._formal(value):
+        if self._is_arg(value):
             return None
         if isinstance(value, KeywordNode):
             if value.value == EDGE_WRAP:
@@ -502,7 +502,7 @@ class ExpressionResolver:
 
         ``None`` where the value is refused, or is a formal.
         """
-        if self._formal(value):
+        if self._is_arg(value):
             return None
         if isinstance(value, KeywordNode) and value.value == MISSING_ABSENT:
             return MISSING_ABSENT
@@ -519,9 +519,9 @@ class ExpressionResolver:
             return None
         return literal.value
 
-    def _dim_ref(self, value: ParsedNode, operator: str, key: str) -> str | None:
+    def _dim_kwarg(self, value: ParsedNode, operator: str, key: str) -> str | None:
         """An operator kwarg whose *value* must name a declared dimension."""
-        if self._formal(value):
+        if self._is_arg(value):
             return None
         if not isinstance(value, NameNode):
             self.errors.append(
@@ -538,7 +538,7 @@ class ExpressionResolver:
     def _dual(self, node: FunctionCallNode) -> Dual | None:
         """``dual(c)``, its one argument the name of a declared constraint; [`check_expression`][] refuses one where the math is built."""
         (value,) = node.args
-        if self._formal(value):
+        if self._is_arg(value):
             return None
         if not isinstance(value, NameNode):
             self.errors.append(
@@ -553,8 +553,8 @@ class ExpressionResolver:
         return Dual(value.name, dims=sorted_dims(declared.dims))
 
     def _over(self, value: ParsedNode, operator: str, *, table: bool) -> tuple[str, ...] | None:
-        """``over=``: a dimension or a list of them, each a bare name; beside ``by=``, [`_grouping`][] reads them."""
-        if self._formal(value):
+        """``over=``: a dimension or a list of them, each a bare name; beside ``by=``, [`_group_by`][] reads them."""
+        if self._is_arg(value):
             return None
         if isinstance(value, ColumnsNode):
             self.errors.append(
@@ -585,7 +585,7 @@ class ExpressionResolver:
 
     def columns_ref(self, value: ParsedNode, operator: str, key: str) -> ColumnsNode | None:
         """A kwarg naming columns of one dimension table, ``dimension[column, …]``, each a column the table declares."""
-        if self._formal(value):
+        if self._is_arg(value):
             return None
         if not isinstance(value, ColumnsNode):
             self.errors.append(self._not_columns(value, operator, key))
@@ -634,7 +634,7 @@ class ExpressionResolver:
             f'dimension[column, ...].'
         )
 
-    def _grouping(
+    def _group_by(
         self, columns: ColumnsNode, over: tuple[str, ...], operand: Expression
     ) -> tuple[JoinColumns, tuple[str, ...]] | None:
         """How ``sum(x, over=..., by=dimension[...])`` joins the dimension table, and the dims it sums away with no column.
@@ -646,13 +646,13 @@ class ExpressionResolver:
         shape = self.ns.tables[columns.table].view(operand.dims)
         from_roles = tuple(n for n in over if n in shape.roles)
         plain = tuple(n for n in over if n not in shape.roles)
-        if (refusal := self._ungrouped(columns, over, operand, shape, from_roles, plain)) is not None:
+        if (refusal := self._group_refusal(columns, over, operand, shape, from_roles, plain)) is not None:
             self.errors.append(refusal)
             return None
         join = self._checked_join(columns.table, shape, f'sum(by={columns})', from_roles, columns.columns)
         if join is None:
             return None
-        if (refusal := self._unjoined(columns, operand, shape, join, plain)) is not None:
+        if (refusal := self._group_join_refusal(columns, operand, shape, join, plain)) is not None:
             self.refuse_dims(refusal)
             return None
         if join.one_row_per_group:
@@ -668,7 +668,7 @@ class ExpressionResolver:
             return None
         return join, plain
 
-    def _ungrouped(
+    def _group_refusal(
         self,
         columns: ColumnsNode,
         over: tuple[str, ...],
@@ -682,7 +682,7 @@ class ExpressionResolver:
         if unknown := [n for n in plain if n not in ns.dimensions]:
             return (
                 f"{self.context}: {call}: over={unknown[0]} names no column of '{name}', whose columns are "
-                f'{list(shape.roles)}, and no dimension{_or_a_formal(self.formals)}. '
+                f'{list(shape.roles)}, and no dimension{_or_an_arg(self.formals)}. '
                 f'{did_you_mean(unknown[0], [*shape.roles, *ns.dimensions], label="Names")}'
             )
         if not from_roles:
@@ -718,7 +718,7 @@ class ExpressionResolver:
             f'dimension here. Write {rewrite}.'
         )
 
-    def _unjoined(
+    def _group_join_refusal(
         self,
         columns: ColumnsNode,
         operand: Expression,
@@ -870,7 +870,7 @@ class ExpressionResolver:
                 f'<name>: {{dim: <dimension>}}.'
             )
         return (
-            f'{context}: {operator}({key}={name}[...]) does not name a dimension{_or_a_formal(self.formals)}. '
+            f'{context}: {operator}({key}={name}[...]) does not name a dimension{_or_an_arg(self.formals)}. '
             f'{did_you_mean(name, ns.tables, label="Dimensions with members or mappings")}\n'
             f"Declare the mapping under 'mappings:' as <dimension>: {{<name>: {{dim: <dimension>}}}}."
         )
@@ -891,13 +891,13 @@ def not_a_number(name: str, dtype: str, context: str) -> str:
 
 def _undeclared_dim(context: str, operator: str, call: str, name: str, ns: Namespace, formals: frozenset[str]) -> str:
     return (
-        f'{context}: {operator}({call}) does not name a declared dimension{_or_a_formal(formals)}. '
+        f'{context}: {operator}({call}) does not name a declared dimension{_or_an_arg(formals)}. '
         f'{did_you_mean(name, ns.dimensions, label="Dimensions")}\n'
         f"Declare '{name}' under 'dimensions:', or correct the spelling."
     )
 
 
-def _or_a_formal(formals: frozenset[str]) -> str:
+def _or_an_arg(formals: frozenset[str]) -> str:
     """The words a refusal inside a template adds, since a formal would have stood there too."""
     return ' or a formal argument of this macro' if formals else ''
 

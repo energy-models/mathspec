@@ -114,7 +114,7 @@ def assumptions_of(name: str, curve: Piecewise, where: str | None) -> dict[str, 
     """
     d = curve.along
     mask, frame, exists = _masks(where, d, ragged=curve.ragged)
-    assumed = _completeness(name, curve, where, mask)
+    assumed = _row_assumptions(name, curve, where, mask)
     curvature: Curvature | None = None
     if curve.method in ('convex', 'lp'):
         sign = curve.curve[1].sign
@@ -127,7 +127,9 @@ def assumptions_of(name: str, curve: Piecewise, where: str | None) -> dict[str, 
             description=f"piecewise '{name}': method: {curve.method} requires strictly increasing breakpoints "
             f"in '{x}' along '{d}'",
         )
-        assumed[f'{name}_curvature'] = _bends(name, curve, x, y, curvature, mask=mask, frame=frame, exists=exists)
+        assumed[f'{name}_curvature'] = _curvature_rows(
+            name, curve, x, y, curvature, mask=mask, frame=frame, exists=exists
+        )
     if curve.method == 'lp':
         assumed[f'{name}_breakpoints'] = AssumptionSpec(
             holds=f'count({mask or curve.curve[0].values}, over={d}) >= 2',
@@ -158,7 +160,7 @@ def assumptions_of(name: str, curve: Piecewise, where: str | None) -> dict[str, 
     return assumed
 
 
-def _completeness(name: str, curve: Piecewise, where: str | None, mask: str | None) -> dict[str, AssumptionSpec]:
+def _row_assumptions(name: str, curve: Piecewise, where: str | None, mask: str | None) -> dict[str, AssumptionSpec]:
     """That every breakpoint the curve runs through has its row: one assumption for the unwalked links, one per walked link."""
     d = curve.along
     if mask is not None:
@@ -196,10 +198,10 @@ def through(text: str | None, link: Link, curve: Piecewise) -> str | None:
     """
     if text is None or not link.reads:
         return text
-    return _walked(text, frozenset(curve.where.dims if curve.where is not None else ()) - {curve.along}, link)
+    return _walk_where(text, frozenset(curve.where.dims if curve.where is not None else ()) - {curve.along}, link)
 
 
-def _walked(text: str, dims: Iterable[str], link: Link | None) -> str:
+def _walk_where(text: str, dims: Iterable[str], link: Link | None) -> str:
     """*text*, over *dims*, as *link*'s row reads it: through its dimension table where the walk drops one of *dims*.
 
     The read names the columns over *dims* alone, since ``at`` joins on every
@@ -238,7 +240,7 @@ def _back(parameter: str, over: str, offset: int) -> str:
     return f'shift({parameter}, along={over}, offset={offset}, edge=0)'
 
 
-def _bends(
+def _curvature_rows(
     name: str,
     curve: Piecewise,
     x: str,
@@ -539,8 +541,8 @@ def declaration_of(
     """
     ctx = f"piecewise '{name}'"
     rows = {key: _row(f"{ctx} link '{key}'", pw, walks.get(key)) for key in pw.links}
-    _links_fit(spec, ctx, pw, links, rows)
-    _where_fits(ctx, pw, where, gate, walks)
+    _check_links(spec, ctx, pw, links, rows)
+    _check_where(ctx, pw, where, gate, walks)
     carried = frozenset(where.dims if where is not None else ()) - {pw.along}
     typed = tuple(
         Link(
@@ -596,7 +598,7 @@ def _row(ctx: str, entry: PiecewiseSpec, walk: JoinColumns | None) -> tuple[str,
     return tuple(refined)
 
 
-def _links_fit(
+def _check_links(
     spec: Spec, ctx: str, entry: PiecewiseSpec, links: tuple[Expression, ...], rows: dict[str, tuple[str, ...]]
 ) -> None:
     """Each link expression carries exactly its row's frame, as a constraint's ``dims:`` holds it to; then each values parameter varies along its own link's row and the breakpoint dim, and nothing else.
@@ -644,7 +646,7 @@ def _links_fit(
             )
 
 
-def _where_fits(
+def _check_where(
     ctx: str, entry: PiecewiseSpec, where: Mask | None, gate: Gate | None, walks: dict[str, JoinColumns]
 ) -> None:
     """An entry's ``where:`` tests ``dims:`` and the breakpoint dim, and nothing else; raggedness is the curve's.
@@ -787,7 +789,7 @@ class _Expansion:
             self._constraint(emitted.active_bound, dims, f'{emitted.delta} <= {gate}')
         first = _all_of(self.frame_mask, _edge(d, self.mask, 'first'))
         for cname, written, link in zip(emitted.links, pw.links.values(), self.curve.links, strict=True):
-            filled = f'sum({_walked(emitted.delta, self.frame, link)} * ({_back(link.values, d, -1)} - {link.values}), over={d})'
+            filled = f'sum({_walk_where(emitted.delta, self.frame, link)} * ({_back(link.values, d, -1)} - {link.values}), over={d})'
             for suffix, where, gate in self._gate_rows(link):
                 start = link.values if gate is None else f'{link.values} * ({gate})'
                 self._constraint(
@@ -809,11 +811,11 @@ class _Expansion:
         if gate is None or activity is None:
             return (('', None, None),)
         read, exists = gate_text(activity, self.spec.variables[gate.variable], gate.read)
-        read = _walked(read, gate.read.dims, link)
+        read = _walk_where(read, gate.read.dims, link)
         if exists is None:
             return (('', None, read),)
         assert gate.exists is not None
-        exists = _walked(exists, gate.exists.dims if isinstance(gate.read, Join) else gate.read.dims, link)
+        exists = _walk_where(exists, gate.exists.dims if isinstance(gate.read, Join) else gate.read.dims, link)
         return (('', exists, read), (_UNGATED, f'NOT {_operand(exists)}', None))
 
     def _segment_lines(self) -> None:

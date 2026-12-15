@@ -145,7 +145,7 @@ class _StrictSpec(BaseModel):
 
     @model_validator(mode='before')
     @classmethod
-    def _reject_unknown_keys(cls, data: object) -> object:
+    def _check_unknown_keys(cls, data: object) -> object:
         """Name the near miss; pydantic's own ``extra='forbid'`` is the backstop."""
         if not isinstance(data, dict):
             return data
@@ -197,7 +197,7 @@ def _missing_null(kind: str, rewrite: str) -> ValueError:
     return ValueError(f'missing: null on {kind} says nothing. {rewrite}')
 
 
-def _also_written_as(
+def _shorthand_schema(
     core_schema: CoreSchema, handler: GetJsonSchemaHandler, shorthand: Mapping[str, object]
 ) -> dict[str, object]:
     """The entry's own schema, widened to a *shorthand* its before-validator takes.
@@ -876,7 +876,7 @@ class ExpressionSpec(_StrictSpec):
     @override
     def __get_pydantic_json_schema__(cls, core_schema: CoreSchema, handler: GetJsonSchemaHandler) -> dict[str, object]:
         """The published schema admits the bare string the one-line form is written as."""
-        return _also_written_as(core_schema, handler, {'type': 'string'})
+        return _shorthand_schema(core_schema, handler, {'type': 'string'})
 
     @model_serializer
     def _as_written(self) -> str | dict[str, object]:
@@ -931,7 +931,7 @@ class ConditionSpec(_StrictSpec):
     @override
     def __get_pydantic_json_schema__(cls, core_schema: CoreSchema, handler: GetJsonSchemaHandler) -> dict[str, object]:
         """The published schema admits the bare string the one-line form is written as."""
-        return _also_written_as(core_schema, handler, {'type': 'string'})
+        return _shorthand_schema(core_schema, handler, {'type': 'string'})
 
     @model_serializer
     def _as_written(self) -> str | dict[str, object]:
@@ -980,7 +980,7 @@ class AssumptionSpec(_StrictSpec):
     @override
     def __get_pydantic_json_schema__(cls, core_schema: CoreSchema, handler: GetJsonSchemaHandler) -> dict[str, object]:
         """The published schema admits the bare string the one-line form is written as."""
-        return _also_written_as(core_schema, handler, {'type': 'string'})
+        return _shorthand_schema(core_schema, handler, {'type': 'string'})
 
     @model_serializer
     def _as_written(self) -> str | dict[str, object]:
@@ -1036,7 +1036,7 @@ class PiecewiseLinkSpec(_StrictSpec):
     def __get_pydantic_json_schema__(cls, core_schema: CoreSchema, handler: GetJsonSchemaHandler) -> dict[str, object]:
         """The published schema admits the ``[expression, values, sign?]`` form every link is written as."""
         list_form = {'type': 'array', 'items': {'type': 'string'}, 'minItems': 2, 'maxItems': 3}
-        return _also_written_as(core_schema, handler, list_form)
+        return _shorthand_schema(core_schema, handler, list_form)
 
     @model_serializer
     def _as_written(self) -> list[str] | dict[str, str]:

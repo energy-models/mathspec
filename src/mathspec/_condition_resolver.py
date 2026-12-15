@@ -505,7 +505,7 @@ class ConditionResolver:
         """``expression <op> expression``: each side read as an expression is, naming no variable and no dual."""
         ns, context = self.ns, self.context
         found = len(self.errors)
-        left, right = (self._comparison_side(side) for side in (node.left, node.right))
+        left, right = (self._comparison_operand(side) for side in (node.left, node.right))
         if len(self.errors) > found:
             return None
         assert left is not None and right is not None, 'a side of a condition builds or refuses, holding no formal'
@@ -547,7 +547,7 @@ class ConditionResolver:
             return None
         return ExpressionComparison(left, node.op, right, sorted_dims(dims))
 
-    def _comparison_side(self, side: ParsedNode) -> Expression | None:
+    def _comparison_operand(self, side: ParsedNode) -> Expression | None:
         """One side of a comparison of expressions, built, or ``None`` with its refusal recorded."""
         if isinstance(side, ColumnsNode):
             self.errors.append(
@@ -615,14 +615,14 @@ class ConditionResolver:
         if (refusal := self._column_of_no_table(plain)) is not None:
             self.errors.append(refusal)
             return None
-        if isinstance(plain.value, _Entry) and (rhs_kind := _side_kind(ns, plain.value)) is not None:
-            if rhs_kind == 'table' and _side_kind(ns, left) == 'table':
+        if isinstance(plain.value, _Entry) and (rhs_kind := _operand_kind(ns, plain.value)) is not None:
+            if rhs_kind == 'table' and _operand_kind(ns, left) == 'table':
                 return self._table_pair(left, op, plain.value)
             given = plain.value.name in ns.spec.given.expressions
             self.errors.append(_declared_rhs_error(context, left, op, plain.value, rhs_kind, given=given))
             return None
         value = plain.value.name if isinstance(plain.value, _Entry) else plain.value
-        match _side_kind(ns, left):
+        match _operand_kind(ns, left):
             case None:
                 self.errors.append(ns.unknown(left.name, context, allow_dims=True))
             case 'parameter':
@@ -655,7 +655,11 @@ class ConditionResolver:
     def _column_of_no_table(self, plain: _Plain) -> str | None:
         """The refusal for a side written ``name[column]`` where *name* has no dimension table, or ``None``."""
         for side in (plain.left, plain.value):
-            if isinstance(side, _Entry) and side.column is not None and (kind := _side_kind(self.ns, side)) != 'table':
+            if (
+                isinstance(side, _Entry)
+                and side.column is not None
+                and (kind := _operand_kind(self.ns, side)) != 'table'
+            ):
                 if kind is None:
                     return self.ns.unknown(side.name, self.context, allow_dims=True)
                 return _no_columns(self.ns, self.context, ColumnsNode(side.name, (side.column,)))
@@ -730,7 +734,7 @@ class ConditionResolver:
         """
         context = self.context
 
-        if op not in ('==', '!=') and dtype not in _INEQUALITY_DTYPES:
+        if op not in ('==', '!=') and dtype not in _ORDERED_DTYPES:
             if dtype == 'bool':
                 rewrite = f"Test the bare name, '{left}' or 'not {left}'"
             elif (
@@ -783,10 +787,10 @@ class ConditionResolver:
         return value
 
 
-_INEQUALITY_DTYPES: tuple[DeclaredDtype, ...] = ('float', 'int', 'datetime')
+_ORDERED_DTYPES: tuple[DeclaredDtype, ...] = ('float', 'int', 'datetime')
 
 
-def _side_kind(ns: Namespace, side: _Entry) -> str | None:
+def _operand_kind(ns: Namespace, side: _Entry) -> str | None:
     """What a side names: a dimension table where it reads a column of one, so ``connection[unit]`` or an alias's ``from_region[region]`` reads the implied dimension table."""
     return 'table' if side.column is not None and side.name in ns.tables else ns.kind(side.name)
 
@@ -866,7 +870,7 @@ def _table_pair_error(
             f"'{right_entry}' (a column over '{rs.dim(right_column)}'). Compare two columns over the same dimension."
         )
     dtype = ns.dtypes[ls.dim(left_column)]
-    if op not in ('==', '!=') and dtype not in _INEQUALITY_DTYPES:
+    if op not in ('==', '!=') and dtype not in _ORDERED_DTYPES:
         return (
             f"{context}: {comparison} compares two columns over '{ls.dim(left_column)}', of dtype '{dtype}', "
             f'on which {op} is not defined. Compare them with == or !=, or precompute the comparison as a '

@@ -66,7 +66,7 @@ def advice(spec: str | Path | Mapping[str, object] | Spec | Program) -> tuple[Ad
         FileNotFoundError: A ``str`` with no newline that names no file.
     """
     program = spec if isinstance(spec, Program) else to_spec(spec).program
-    return tuple(_never_an_axis(program) + _given(program) + unbounded_notes(program))
+    return tuple(_unreached_dimensions(program) + _given(program) + unbounded_notes(program))
 
 
 def _given(program: Program) -> list[Advice]:
@@ -78,8 +78,8 @@ def _given(program: Program) -> list[Advice]:
     given = program.given
     written = {entry.adds_to for entry in program.expressions.values()}
     return [
-        *(Advice('given', name, _given_note('parameter', name)) for name in given.parameters),
-        *(Advice('given', name, _given_note('variable', name)) for name in given.variables),
+        *(Advice('given', name, _given_advice('parameter', name)) for name in given.parameters),
+        *(Advice('given', name, _given_advice('variable', name)) for name in given.variables),
         *(
             Advice(
                 'given',
@@ -89,16 +89,16 @@ def _given(program: Program) -> list[Advice]:
                     f'terms other files add under that name. Until then, the program reads it and does not build it.'
                 )
                 if name in written
-                else _given_note('expression', name),
+                else _given_advice('expression', name),
             )
             for name in given.expressions
         ),
-        *(Advice('given', name, _given_note('row family', name)) for name in given.constraints),
-        *(Advice('given', name, _given_note('condition', name)) for name in given.conditions),
+        *(Advice('given', name, _given_advice('row family', name)) for name in given.constraints),
+        *(Advice('given', name, _given_advice('condition', name)) for name in given.conditions),
     ]
 
 
-def _given_note(kind: str, name: str) -> str:
+def _given_advice(kind: str, name: str) -> str:
     return (
         f"{kind} '{name}' is read here and declared elsewhere: the model this one is layered onto provides it. "
         f'A tool refuses the spec where that model does not, over the same dims. merge() replaces this '
@@ -107,7 +107,7 @@ def _given_note(kind: str, name: str) -> str:
     )
 
 
-def _never_an_axis(program: Program) -> list[Advice]:
+def _unreached_dimensions(program: Program) -> list[Advice]:
     """One piece of advice per dimension nothing reaches.
 
     A dimension a mapping is from or onto is reached, and so is one only a given
@@ -171,7 +171,7 @@ def unbounded_notes(program: Program) -> list[Advice]:
     if program.objective is None:
         return []
     signs: dict[str, Sign] = {}
-    _record_signs(program.objective.expression, '+', signs)
+    _read_signs(program.objective.expression, '+', signs)
     constrained = {entry.variable for entry in program.sos.values()}
     for curve in program.piecewise.values():
         constrained |= variables_of(*(link.expression for link in curve.links))
@@ -197,29 +197,29 @@ def unbounded_notes(program: Program) -> list[Advice]:
     return notes
 
 
-def _flip(sign: Sign) -> Sign:
+def _negated_sign(sign: Sign) -> Sign:
     return None if sign is None else ('-' if sign == '+' else '+')
 
 
-def _times(sign: Sign, other: Sign) -> Sign:
+def _product_sign(sign: Sign, other: Sign) -> Sign:
     return None if sign is None or other is None else ('+' if sign == other else '-')
 
 
-def _coefficient_sign(node: Expression) -> Sign:
+def _sign_of(node: Expression) -> Sign:
     """The sign *node* scales a term by, or ``None`` unless it is a signed constant.
 
     Zero is ``None``: a term multiplied away drives its variable nowhere.
     """
     if isinstance(node, Negate):
-        return _flip(_coefficient_sign(node.operand))
+        return _negated_sign(_sign_of(node.operand))
     if isinstance(node, ExpressionReference):
-        return _coefficient_sign(node.body)
+        return _sign_of(node.body)
     if isinstance(node, Constant) and node.value != 0:
         return '+' if node.value > 0 else '-'
     return None
 
 
-def _record_signs(node: Expression, sign: Sign, signs: dict[str, Sign]) -> None:
+def _read_signs(node: Expression, sign: Sign, signs: dict[str, Sign]) -> None:
     """Record the sign each variable under *node* carries into the objective.
 
     A variable reached with two signs, or an undecidable one, lands on ``None``,
@@ -231,26 +231,26 @@ def _record_signs(node: Expression, sign: Sign, signs: dict[str, Sign]) -> None:
     if isinstance(node, Constant | ParameterReference | Dual):
         return
     if isinstance(node, Negate):
-        _record_signs(node.operand, _flip(sign), signs)
+        _read_signs(node.operand, _negated_sign(sign), signs)
         return
     if isinstance(node, Add):
-        _record_signs(node.left, sign, signs)
-        _record_signs(node.right, sign, signs)
+        _read_signs(node.left, sign, signs)
+        _read_signs(node.right, sign, signs)
         return
     if isinstance(node, Multiply):
-        _record_signs(node.left, _times(sign, _coefficient_sign(node.right)), signs)
-        _record_signs(node.right, _times(sign, _coefficient_sign(node.left)), signs)
+        _read_signs(node.left, _product_sign(sign, _sign_of(node.right)), signs)
+        _read_signs(node.right, _product_sign(sign, _sign_of(node.left)), signs)
         return
     if isinstance(node, Divide):
-        _record_signs(node.numerator, _times(sign, _coefficient_sign(node.divisor)), signs)
-        _record_signs(node.divisor, None, signs)
+        _read_signs(node.numerator, _product_sign(sign, _sign_of(node.divisor)), signs)
+        _read_signs(node.divisor, None, signs)
         return
     if isinstance(node, Power):
-        _record_signs(node.base, None, signs)
-        _record_signs(node.exponent, None, signs)
+        _read_signs(node.base, None, signs)
+        _read_signs(node.exponent, None, signs)
         return
     if isinstance(node, Sum | Join | Translate | WindowSum | Cases | ExpressionReference):
         for child in children(node):
-            _record_signs(child, sign, signs)
+            _read_signs(child, sign, signs)
         return
     assert_never(node)

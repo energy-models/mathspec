@@ -143,7 +143,7 @@ class Legend:
         sets = [
             self._item(
                 self.symbols.set[d],
-                f'index {fmt.math(self.symbols.index[d])} {fmt.dash} {fmt.mono(d)}{self._coords(d, noticed)}',
+                f'index {fmt.math(self.symbols.index[d])} {fmt.dash} {fmt.mono(d)}{self._coordinates(d, noticed)}',
                 entry.description,
             )
             for d, entry in program.dimensions.items()
@@ -278,7 +278,7 @@ class Legend:
             if dim in (subject, table.dim(column))
         ]
 
-    def _coords(self, dim: str, noticed: Noticed) -> str:
+    def _coordinates(self, dim: str, noticed: Noticed) -> str:
         """The dimension's carried structure: the dimension it aliases, its ``one_of`` labels, its members, its mappings, and each mapping that may give no label.
 
         An alias shares the set symbol of the dimension it aliases. A mapping is

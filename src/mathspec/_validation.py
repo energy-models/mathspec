@@ -107,14 +107,14 @@ def reference_errors(spec: Spec) -> list[str]:
         *_name_collisions(spec),
         *_frame_dimensions(spec),
         *_members(spec),
-        *_opaque_tuples(spec),
+        *_frame_overlaps(spec),
         *_mappings(spec),
         *_aliases(spec),
         *_missing_by(spec),
         *_bound_names(spec),
-        *_sos_shapes(spec),
+        *_sos_variables(spec),
         *_sos_bounds(spec),
-        *_piecewise_references(spec),
+        *_piecewise_keys(spec),
         *(
             f"Given constraint '{name}' is also declared under 'constraints:'. Delete one of the two."
             for name in spec.given.constraints
@@ -207,7 +207,7 @@ def _members(spec: Spec) -> Iterator[str]:
         )
 
 
-def _opaque_tuples(spec: Spec) -> Iterator[str]:
+def _frame_overlaps(spec: Spec) -> Iterator[str]:
     """No frame is over dimensions whose cross product pairs tuples that disagree on a member ([`overlaps`][]).
 
     A dimension with members is opaque, so a frame over two that share a member,
@@ -430,7 +430,7 @@ def _bound_names(spec: Spec) -> Iterator[str]:
             yield f"Variable '{vname}' bounds.{side}: {detail}."
 
 
-def _sos_shapes(spec: Spec) -> Iterator[str]:
+def _sos_variables(spec: Spec) -> Iterator[str]:
     """A set runs along one dim of one declared variable, and a variable carries one set."""
     claimed: dict[str, str] = {}
     for sname, entry in spec.sos.items():
@@ -486,7 +486,7 @@ def _sos_bounds(spec: Spec) -> Iterator[str]:
             )
 
 
-def _piecewise_references(spec: Spec) -> Iterator[str]:
+def _piecewise_keys(spec: Spec) -> Iterator[str]:
     """Every entry a curve names by key exists and has the shape the curve needs.
 
     The breakpoint dim, the frame, each link's values parameter and the gate;

@@ -67,9 +67,9 @@ def check_node(node: Sum | Join | Translate | WindowSum, spec: Spec, context: st
             return
         for summed in node.over:
             if summed.dimension not in inner:
-                rewrite = _sum_through(summed.dimension, node, inner, spec)
+                rewrite = _sum_rewrite(summed.dimension, node, inner, spec)
                 raise DimensionError(
-                    _not_carried(
+                    _dim_refusal(
                         context, f'sum(over={summed})', inner, rewrite or 'Remove the sum, or correct the dimension'
                     )
                 )
@@ -79,7 +79,7 @@ def check_node(node: Sum | Join | Translate | WindowSum, spec: Spec, context: st
         verb = 'shift' if isinstance(node, Translate) else 'sum_back'
         if node.along not in inner:
             raise DimensionError(
-                _not_carried(
+                _dim_refusal(
                     context,
                     f'{verb}(along={node.along})',
                     inner,
@@ -92,12 +92,12 @@ def check_node(node: Sum | Join | Translate | WindowSum, spec: Spec, context: st
             _check_joined(f'{verb}(along={node.along}, within={within})', node.partition, inner, context)
 
 
-def _not_carried(context: str, call: str, inner: frozenset[str], rewrite: str) -> str:
+def _dim_refusal(context: str, call: str, inner: frozenset[str], rewrite: str) -> str:
     """The refusal for an operator reaching a dim its operand does not carry; *rewrite* is the operator's own."""
     return f'{context}: {call} but the expression has only the dims {sorted(inner)}. {rewrite}.'
 
 
-def _sum_through(summed: str, node: Sum, inner: frozenset[str], spec: Spec) -> str | None:
+def _sum_rewrite(summed: str, node: Sum, inner: frozenset[str], spec: Spec) -> str | None:
     """The rewrite for the sum *node* over *summed*, which the operand reaches only through its members, or ``None``.
 
     A dimension with members is one dimension in a sum, so a sum over a member
@@ -136,16 +136,16 @@ def join_dims(
     """
     named = columns.dropped if columns.one_row_per_group else columns.added
     call = f'{"at" if columns.one_row_per_group else "sum"}(by={columns.name}[{", ".join(named)}])'
-    if (refusal := _unjoinable(columns, inner, context, operand, call, spec)) is not None:
+    if (refusal := _join_refusal(columns, inner, context, operand, call, spec)) is not None:
         raise DimensionError(refusal)
     _check_joined(call, columns, inner, context)
     result = joined(columns, inner)
-    if (refusal := _joined_overlap(columns, inner, result, f'{context}: {call}', operand, spec, read)) is not None:
+    if (refusal := _joined_overlaps(columns, inner, result, f'{context}: {call}', operand, spec, read)) is not None:
         raise DimensionError(refusal)
     return result
 
 
-def _unjoinable(
+def _join_refusal(
     columns: JoinColumns, inner: frozenset[str], context: str, operand: str, call: str, spec: Spec
 ) -> str | None:
     """Why *operand* cannot be joined: it carries the dimension beside a member, lacks a dim joined on, or carries one added."""
@@ -163,7 +163,7 @@ def _unjoinable(
                 f'{context}: {call} joins on {missing}, which {operand} does not carry (dims '
                 f'{sorted(inner)}). To group by those columns, use sum() instead.'
             )
-        return _not_carried(
+        return _dim_refusal(
             context, f'{call} joins on {missing} to sum it away,', inner, 'Remove the sum, or correct the dimension'
         )
     if clash := sorted((set(columns.added_dims) & inner) - set(columns.dropped_dims)):
@@ -175,7 +175,7 @@ def _unjoinable(
     return None
 
 
-def _joined_overlap(
+def _joined_overlaps(
     columns: JoinColumns,
     inner: frozenset[str],
     result: frozenset[str],
@@ -348,7 +348,7 @@ def _check_named_amount(
 # ---------------------------------------------------------------------------
 
 
-def _bound_outside(
+def _bound_refusal(
     context: str, written: str, bound: Expression, outside: frozenset[str], frame: frozenset[str], spec: Spec
 ) -> str:
     """The refusal of a bound over dims the variable lacks, with the rewrite for where each dim comes from."""
@@ -519,13 +519,13 @@ def _check_variable(
     for side, bound in zip(('lower', 'upper'), bounds, strict=True):
         if bound is not None and (outside := frozenset(bound.dims) - frame):
             written = getattr(declared.bounds, side)
-            raise DimensionError(_bound_outside(f'{context}: bounds.{side}', written, bound, outside, frame, spec))
+            raise DimensionError(_bound_refusal(f'{context}: bounds.{side}', written, bound, outside, frame, spec))
 
 
 def _check_named_expression(name: str, expression: Expression, frame: frozenset[str], spec: Spec) -> None:
     if not isinstance(expression, Cases):
         indexed = _check_value_dims(expression, frame, f"Named expression '{name}'", spec, 'body')
-        _check_dims_are_indexed(name, frame, indexed, 'the expression is not')
+        _check_dims_indexed(name, frame, indexed, 'the expression is not')
         return
     indexed = frozenset[str]()
     for region, label in zip(expression.regions, [*spec.expressions[name].cases, None], strict=True):
@@ -533,7 +533,7 @@ def _check_named_expression(name: str, expression: Expression, frame: frozenset[
         if label is not None:
             _check_condition_dims(region.when, frame, context, spec)
         indexed |= _check_value_dims(region.value, frame, context, spec, 'value') | frozenset(region.when.dims)
-    _check_dims_are_indexed(name, frame, indexed, 'no case value and no `when:` is')
+    _check_dims_indexed(name, frame, indexed, 'no case value and no `when:` is')
 
 
 def _check_constraint(name: str, constraint: Constraint, spec: Spec) -> None:
@@ -565,7 +565,7 @@ def _check_value_dims(node: Expression, frame: frozenset[str], context: str, spe
     return got
 
 
-def _check_dims_are_indexed(name: str, declared: frozenset[str], indexed: frozenset[str], subject: str) -> None:
+def _check_dims_indexed(name: str, declared: frozenset[str], indexed: frozenset[str], subject: str) -> None:
     """A declared ``dims:`` gives only dims the expression is indexed over, so the entry stands for its expression."""
     if extra := sorted(declared - indexed):
         raise DimensionError(

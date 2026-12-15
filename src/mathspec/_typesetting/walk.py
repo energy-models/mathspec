@@ -173,7 +173,7 @@ class _Context:
                 continue
             base = self.walk.format.parenthesise(text) if translated else text
             amount = self.walk.symbols.name[step.by] if isinstance(step.by, str) else str(abs(step.by))
-            text = f'{base} {self.walk._translation(step)} {amount}'
+            text = f'{base} {self.walk._translate(step)} {amount}'
             translated = True
         return text
 
@@ -222,7 +222,7 @@ class Walk:
     def _op(self, name: OperatorName) -> str:
         return self.format.operators[name]
 
-    def _translation(self, step: _Step) -> str:
+    def _translate(self, step: _Step) -> str:
         """The operator for one translation, its fill below and its group above; a named offset is always backward."""
         translations: dict[TranslationPolicy, tuple[OperatorName, OperatorName]] = {
             'plain': ('minus', 'plus'),
@@ -282,7 +282,7 @@ class Walk:
         width the parameter's own symbol. A dual is λ subscripted by the
         constraint's symbol, then the indices of the constraint's own frame.
         """
-        if isinstance(node, ExpressionReference) and (body := self._substituted(node)) is not node:
+        if isinstance(node, ExpressionReference) and (body := self._substitute(node)) is not node:
             return self._arithmetic(body, ctx)
 
         if isinstance(node, ExpressionReference | ParameterReference | VariableReference):
@@ -303,7 +303,7 @@ class Walk:
             return self._sum(node, ctx)
 
         if isinstance(node, Join):
-            read = self._arithmetic(node.operand, self._looked_up(node.columns, ctx))
+            read = self._arithmetic(node.operand, self._lookup(node.columns, ctx))
             if node.fill is None:
                 return read
             defined = self.format.prose(' exists' if carries_variable(node.operand) else ' is defined')
@@ -323,16 +323,16 @@ class Walk:
             step = _Step(1, policy_of(node), within=self._group(node.partition))
             width = node.width
             (source,), inner = ctx.reducing([node.along])
-            lag = f'{ctx.subscript(node.along)} {self._translation(step)} {source}'
+            lag = f'{ctx.subscript(node.along)} {self._translate(step)} {source}'
             domain = (
                 f'{source} {self._op("in")} {self.symbols.set[node.along]} {self._op("such_that")} '
                 f'0 {self._op("le")} {lag} {self._op("lt")} '
                 f'{self.symbols.name[width] if isinstance(width, str) else number(float(width), self.format)}'
             )
-            return self.format.summation(domain, self._reduction_body(node.operand, inner)), _PRECEDENCE['+']
+            return self.format.summation(domain, self._sum_body(node.operand, inner)), _PRECEDENCE['+']
 
         if isinstance(node, Cases):
-            return self.format.cases(self._arms(node, ctx)), _ATOM
+            return self.format.cases(self._regions(node, ctx)), _ATOM
 
         if isinstance(node, Dual):
             frames = {**self.program.constraints, **self.program.given.constraints}
@@ -358,7 +358,7 @@ class Walk:
             return self.format.superscript(base, self._expression(node.exponent, ctx)), _PRECEDENCE['**']
         op: BinaryOperator = '*' if isinstance(node, Multiply) else '+'
         precedence = _PRECEDENCE[op]
-        operand = self._substituted(node.right)
+        operand = self._substitute(node.right)
         if op == '+' and isinstance(operand, Add):
             head = {*node.left.dims, *operand.left.dims}
             joined = Add(node.left, operand.left, dims=tuple(d for d in node.dims if d in head))
@@ -373,7 +373,7 @@ class Walk:
         names: dict[BinaryOperator, OperatorName] = {'*': 'cdot', '+': 'plus', '-': 'minus'}
         return self.format.joined([left, right], self._op(names[op])), precedence
 
-    def _substituted(self, node: Expression) -> Expression:
+    def _substitute(self, node: Expression) -> Expression:
         """*node*, a plain named expression replaced by its body where inlining prints the body.
 
         [`_binary`][] folds the sign of the result, so a substituted term prints as its body written out.
@@ -391,12 +391,12 @@ class Walk:
             columns = node.operand.columns
             reduced, inner = ctx.reducing(columns.dropped_dims)
             dummies = dict(zip(columns.dropped_dims, reduced, strict=True))
-            conditions = list(self._grouping(columns, dummies, ctx))
+            conditions = list(self._group_conditions(columns, dummies, ctx))
             domain = (
                 f'{self.format.joined([self._membership(d, dummies[d]) for d in columns.dropped_dims], "")} '
                 f'{self._op("such_that")} {self.format.joined(conditions, self._op("and"))}'
             )
-            return self.format.summation(domain, self._reduction_body(node.operand.operand, inner)), _PRECEDENCE['+']
+            return self.format.summation(domain, self._sum_body(node.operand.operand, inner)), _PRECEDENCE['+']
         dims = sorted({axis.dimension for axis in node.over})
         reduced, inner = ctx.reducing(dims)
         dummies = dict(zip(dims, reduced, strict=True))
@@ -404,9 +404,9 @@ class Walk:
         entry = self.program.variables.get(operand.name) if isinstance(operand, VariableReference) else None
         sets = self._narrowed(dims, entry.where)[0] if entry is not None else []
         domain = self._ranges(dims, sets, dummies)
-        return self.format.summation(domain, self._reduction_body(node.operand, inner)), _PRECEDENCE['+']
+        return self.format.summation(domain, self._sum_body(node.operand, inner)), _PRECEDENCE['+']
 
-    def _looked_up(self, columns: JoinColumns, ctx: _Context) -> _Context:
+    def _lookup(self, columns: JoinColumns, ctx: _Context) -> _Context:
         """*ctx* with each dimension *columns* drops read at the dimension table, as ``at`` re-indexes a leaf.
 
         A spread reads the dimension at the tuple of its members' indices, ``(p, u)``.
@@ -425,7 +425,7 @@ class Walk:
             ctx = ctx.looked_up(columns.dim(read), rendered)
         return ctx
 
-    def _grouping(self, join: JoinColumns, dummies: Mapping[str, str], ctx: _Context) -> list[str]:
+    def _group_conditions(self, join: JoinColumns, dummies: Mapping[str, str], ctx: _Context) -> list[str]:
         """The conditions a grouped sum's domain carries for one join: each non-key column it names, read at the key, or that the row is there."""
         at = {
             **{r: dummies[join.dim(r)] for r in join.dropped},
@@ -497,7 +497,7 @@ class Walk:
     def _membership(self, dim: str, index: str | None = None) -> str:
         return f'{index or self.symbols.index[dim]} {self._op("in")} {self.symbols.set[dim]}'
 
-    def _reduction_body(self, node: Expression, ctx: _Context) -> str:
+    def _sum_body(self, node: Expression, ctx: _Context) -> str:
         """What sits to the right of a sum: an additive body is bracketed, since a sum binds up to the next ``+`` or ``-``."""
         additive = isinstance(node, Negate | Add)
         return self._expression(node, ctx, need=2 if additive else 0)
@@ -539,7 +539,7 @@ class Walk:
             return self._boolean(node.operand.root, moved)
 
         if isinstance(node, JoinedCondition):
-            return self._boolean(node.operand.root, self._looked_up(node.columns, ctx))
+            return self._boolean(node.operand.root, self._lookup(node.columns, ctx))
 
         if isinstance(node, DimensionTableDefined):
             table = self.program.dimension_table(node.name, node.dims)
@@ -716,7 +716,7 @@ class Walk:
         frame = list(entry.dims)
         ctx = _Context(self, bound=tuple(frame))
         if isinstance(entry.expression, Cases):
-            rendered = self.format.cases(self._arms(entry.expression, ctx))
+            rendered = self.format.cases(self._regions(entry.expression, ctx))
         else:
             rendered = self._expression(entry.expression, ctx)
         return Line(
@@ -767,7 +767,7 @@ class Walk:
             raise SchemaError(msg)
         return kinds[found[0]][1](name)
 
-    def _arms(self, node: Cases, ctx: _Context) -> list[tuple[str, str]]:
+    def _regions(self, node: Cases, ctx: _Context) -> list[tuple[str, str]]:
         """Each region as its value and the words saying where it applies; the last is the ``otherwise``, its mask unprinted."""
         *stated, last = node.regions
         arms = [

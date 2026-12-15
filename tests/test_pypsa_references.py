@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from mathspec import override, to_spec
-from mathspec._exclusivity import Special, Subject, _evaluate, _Grid, _subject_of
+from mathspec._exclusivity import Special, Subject, _Cells, _holds_in, _subject_of
 from mathspec._piecewise import _UNGATED, Emitted
 from tools.gallery import PATCHED, _names_for, _stands_for
 
@@ -213,7 +213,7 @@ def test_every_declared_row_is_built_by_some_reference():
 def _admits(mask: Mask, component: str, unit: dict[str, bool | float]) -> bool:
     """Whether a mask over one component's own parameters holds for a unit with those values, read by the exclusivity check."""
     cell = {Subject('param', f'{component}_{name}'): value for name, value in unit.items()}
-    return _evaluate(mask.root, cell, _Grid({}, {((), id(atom)): _subject_of(atom) for atom in mask.atoms}, {}))
+    return _holds_in(mask.root, cell, _Cells({}, {((), id(atom)): _subject_of(atom) for atom in mask.atoms}, {}))
 
 
 @pytest.mark.parametrize('component', ['Generator', 'Link', 'Process'])
@@ -258,9 +258,9 @@ def test_the_cvar_entries_stand_exactly_where_a_risk_preference_is_set(section: 
     """
     mask = getattr(BASE.program, section)[name].where
     assert mask is not None, 'the entry stands only where a risk preference is set'
-    grid = _Grid({}, {((), id(atom)): _subject_of(atom) for atom in mask.atoms}, {})
+    grid = _Cells({}, {((), id(atom)): _subject_of(atom) for atom in mask.atoms}, {})
     stands = {
-        omega: _evaluate(mask.root, {Subject('param', 'CVaR_omega'): omega}, grid) for omega in (Special.NULL, 0.0, 0.3)
+        omega: _holds_in(mask.root, {Subject('param', 'CVaR_omega'): omega}, grid) for omega in (Special.NULL, 0.0, 0.3)
     }
     assert stands == {Special.NULL: False, 0.0: True, 0.3: True}, (
         'the entry stands under a risk preference of any weight, zero included, and not without one'
@@ -276,9 +276,9 @@ def test_a_delayed_port_assumes_one_generators_weighting_over_the_horizon(compon
     """
     assumed = BASE.assumptions[f'{component}_output_delay_under_uniform_weighting']
     mask = BASE.program.assumptions[f'{component}_output_delay_under_uniform_weighting'].where
-    grid = _Grid({}, {((), id(atom)): _subject_of(atom) for atom in mask.atoms}, {})
+    grid = _Cells({}, {((), id(atom)): _subject_of(atom) for atom in mask.atoms}, {})
     checked = {
-        delay: _evaluate(mask.root, {Subject('param', f'{component}_output_delay'): delay}, grid) for delay in (0, 1)
+        delay: _holds_in(mask.root, {Subject('param', f'{component}_output_delay'): delay}, grid) for delay in (0, 1)
     }
     assert checked == {0: False, 1: True}, (
         'the weighting is checked for a delayed port and not for one that delivers at once'
