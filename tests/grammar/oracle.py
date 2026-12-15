@@ -14,6 +14,7 @@ states rather than by pyparsing's ``QuotedString``:
 - a backslash before any other character is that character, in every
   label of either grammar (#1042);
 - a tab is a tab, where ``parse_string`` expanded it to spaces (#1044).
+- a number past the largest float is refused, where it read as infinity (#1102).
 
 The parse actions build the package's one syntax tree, so a tree from
 either side compares with ``==``: a where string's connectives and
@@ -29,6 +30,7 @@ commit, or the fuzzer reads the change as a regression.
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, cast, get_args
@@ -81,12 +83,20 @@ NAME_LIST = (pp.Suppress('[') + pp.DelimitedList(pp.Regex(NAME)) + pp.Suppress('
 )
 
 
+def _finite_number(tokens: pp.ParseResults) -> NumberNode:
+    """A number past the largest float is refused, as the package refuses it (#1102)."""
+    value = float(tokens[0])
+    if math.isinf(value):
+        msg = f'{tokens[0]} is past the largest float'
+        raise SchemaError(msg)
+    return NumberNode(value)
+
+
 def _build_grammar(esc_char: str | None = None) -> tuple[pp.ParserElement, pp.ParserElement, pp.ParserElement]:
     """The arithmetic grammar, the expression grammar that puts one comparison over it, and a column selection."""
     arith = pp.Forward()
 
-    # pyrefly: ignore[implicit-any-lambda]
-    number = pp.Regex(rf'{REAL}|\d+').set_parse_action(lambda t: NumberNode(float(t[0])))
+    number = pp.Regex(rf'{REAL}|\d+').set_parse_action(_finite_number)
 
     name = pp.Regex(NAME)
 

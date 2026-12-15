@@ -23,7 +23,7 @@ from mathspec._condition_resolver import ConditionResolver
 from mathspec._dimensions import sorted_dims
 from mathspec._exclusivity import overlapping
 from mathspec._expression_resolver import ExpressionResolver
-from mathspec._grammar import parse
+from mathspec._grammar import NO_INFINITY, parse
 from mathspec._syntax import AndNode, ComparisonNode, NameNode, NotNode, OrNode, nodes
 from mathspec.errors import DimensionError, LanguageError, SchemaError, case_context, prefixed, unordered
 from mathspec.program import (
@@ -292,7 +292,8 @@ class Namespace:
             else [('Variables', self.variables), ('Parameters', self.parameters)]
         )
         listing = '\n'.join(f'  {kind}: {sorted(names)}' for kind, names in shown)
-        return f"{context}: '{name}' not found.\n{listing}\nCheck the spelling, or declare '{name}'."
+        rewrite = NO_INFINITY if name == 'inf' else f"Check the spelling, or declare '{name}'."
+        return f"{context}: '{name}' not found.\n{listing}\n{rewrite}"
 
     def unknown_constraint(self, name: str, context: str, *, formals: Iterable[str] = ()) -> str:
         """The refusal for a ``dual(name)`` naming no constraint — nor, inside a template, a formal."""

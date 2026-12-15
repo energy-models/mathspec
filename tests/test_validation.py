@@ -2822,11 +2822,10 @@ class TestAnEntryIsNamed:
     @pytest.mark.parametrize('name', ['and', 'OR', 'Not', 'true', 'False'])
     @pytest.mark.parametrize('section', SECTIONS)
     def test_a_word_of_the_language_is_no_name(self, section: str, name: str):
-        """An entry named `true`, `false` or `inf` loaded, and a read of it was the literal (#1054).
+        """An entry named `true` or `false` loaded, and a read of it was the literal (#1054).
 
         With a `bool` parameter `true`, `where: NOT true` left its variable
-        with no row, and with a parameter `inf`, `p <= inf` was a bound of
-        infinity. An entry named `and`, `or` or `not` loaded and no where
+        with no row. An entry named `and`, `or` or `not` loaded and no where
         string could read it.
         """
         message = _refusal(self._named(section, name))
@@ -3112,7 +3111,7 @@ def test_a_parameter_says_what_a_missing_row_means(dtype, written, read):
         pytest.param('.inf', 'missing is inf, and a parameter has no infinite value. Write absent', id='dot-inf'),
         pytest.param('-.inf', 'missing is -inf, and a parameter has no infinite value', id='minus-dot-inf'),
         pytest.param('1.0e+999', 'missing is inf, and a parameter has no infinite value', id='past-the-largest-float'),
-        pytest.param('inf', "missing is the string 'inf'", id='the-string'),
+        pytest.param('inf', 'missing is inf, and a parameter has no infinite value. Write absent', id='the-string'),
         pytest.param('{by: "g[h]", fill: {north: .inf}}', 'fill.north: missing is inf', id='in-a-fill'),
     ],
 )
@@ -3122,6 +3121,43 @@ def test_an_infinite_missing_is_refused_with_absent(spelling, fragment):
     with pytest.raises(LanguageError) as caught:
         to_spec(parse_yaml(text))
     assert fragment in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    ('patch', 'fragment'),
+    [
+        pytest.param(
+            {'constraints.cap': {'dims': ['g'], 'expression': 'p <= inf'}},
+            'The language has no infinite value, so a side with no limit has no row',
+            id='in-an-expression',
+        ),
+        pytest.param(
+            {'constraints.cap': {'dims': ['g'], 'expression': 'p <= c', 'where': 'c < inf'}},
+            'The language has no infinite value, so a side with no limit has no row',
+            id='in-a-where',
+        ),
+        pytest.param(
+            {'variables.p.bounds': {'upper': 'inf'}},
+            'bounds.upper: inf is no number, and no parameter is named inf. The language has no infinite value. '
+            'For an open side, write upper: null',
+            id='an-upper-bound',
+        ),
+        pytest.param(
+            {'variables.p.bounds': {'lower': '-inf'}},
+            'For an open side, write lower: null',
+            id='a-lower-bound',
+        ),
+    ],
+)
+def test_an_undeclared_inf_is_refused_with_the_rewrite(patch, fragment):
+    """`inf` is a name now, and an undeclared one was refused as a typo, or as no number in a bound (#863)."""
+    assert fragment in _refusal(**patch)
+
+
+def test_a_parameter_named_inf_is_a_bound():
+    """`inf` is an ordinary name, so a declared parameter `inf` bounds a variable (#863)."""
+    spec = to_spec(varied(SMALL_MODEL, **{'parameters.inf': {'dims': ['g']}, 'variables.p.bounds': {'upper': 'inf'}}))
+    assert spec.program.variables['p'].upper is not None, 'the bound reads the parameter'
 
 
 @pytest.mark.parametrize(

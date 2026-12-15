@@ -64,6 +64,12 @@ NAME_RULE = (
 )
 """What a refusal of a name tells the file to write instead."""
 
+NO_INFINITY = (
+    'The language has no infinite value, so a side with no limit has no row. Delete the comparison, or leave '
+    'the row out of the data and declare missing: absent on the parameter.'
+)
+"""What a refusal of a spelling of infinity in an expression tells the file to write instead."""
+
 _GRAMMAR = rf"""
 ?start: disjunction
 ?disjunction: conjunction (_OR conjunction)*
@@ -134,6 +140,7 @@ _HABITS = (
         "'=' is not a comparison. Write == for equality. A single '=' passes a keyword argument, as in sum(x, over=d).",
     ),
     ('^', "power is written '**', not '^'."),
+    ('.inf', f"'.inf' is no number. {NO_INFINITY}"),
     ('&', "'&' is not an operator. Write AND."),
     ('|', "'|' is not an operator. Write OR."),
     ('~', "'~' is not an operator. Write NOT before the condition."),

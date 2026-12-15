@@ -373,10 +373,17 @@ def test_inf_is_a_name():
     assert parse('p <= inf').right == NameNode('inf')
 
 
-@pytest.mark.parametrize('text', ['p <= .inf', 'p <= 1e999'])
-def test_a_spelling_of_infinity_is_refused(text):
+@pytest.mark.parametrize(
+    ('text', 'rewrite'),
+    [
+        pytest.param('p <= .inf', 'declare missing: absent', id='dot-inf'),
+        pytest.param('p >= -.inf', 'declare missing: absent', id='minus-dot-inf'),
+        pytest.param('p <= 1e999', 'Write a smaller number', id='past-the-largest-float'),
+    ],
+)
+def test_a_spelling_of_infinity_is_refused(text, rewrite):
     """`.inf` is no token, and a number past the largest float would be infinity (#863)."""
-    with pytest.raises(SchemaError):
+    with pytest.raises(SchemaError, match=rewrite):
         parse(text)
 
 

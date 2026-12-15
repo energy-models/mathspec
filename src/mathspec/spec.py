@@ -443,17 +443,17 @@ def _a_reading(v: object) -> object:
         raise _missing_null(
             'a parameter', 'Write absent for a row that is not there, or leave the key out for refused.'
         )
+    if (isinstance(v, float) and math.isinf(v)) or (isinstance(v, str) and v.lstrip('+-') in ('inf', '.inf')):
+        msg = (
+            f'missing is {_as_yaml(v)}, and a parameter has no infinite value. Write absent, so that a bound is '
+            f'open and a constraint has no row where the data has none.'
+        )
+        raise ValueError(msg)
     if isinstance(v, str) and v not in get_args(LabelMissing):
         msg = f'missing is the string {v!r}. It takes {_WORDS}, or a value: a number, true or false.'
         raise ValueError(msg)
     if isinstance(v, float) and math.isnan(v):
         msg = 'missing is nan, and a parameter has no nan value. Write a number, or one of ' + _WORDS + '.'
-        raise ValueError(msg)
-    if isinstance(v, float) and math.isinf(v):
-        msg = (
-            f'missing is {_as_yaml(v)}, and a parameter has no infinite value. Write absent, so that a bound is '
-            f'open and a constraint has no row where the data has none.'
-        )
         raise ValueError(msg)
     return v
 

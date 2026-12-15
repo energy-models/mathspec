@@ -21,6 +21,7 @@ import mathspec._degree as degree
 from mathspec._dimensions import join_dims, sorted_dims
 from mathspec._divisors import zero_divisor_refusals
 from mathspec._expression_resolver import ExpressionResolver, condition_compared
+from mathspec._grammar import NO_INFINITY
 from mathspec._operators import CONDITION_CALLS
 from mathspec._syntax import (
     AndNode,
@@ -814,9 +815,10 @@ class ConditionResolver:
             )
             return None
         if dtype in ('int', 'float', 'bool') and isinstance(value, str):
+            rewrite = NO_INFINITY if value == 'inf' else 'Drop the quotes if it is a number.'
             self.errors.append(
                 f"{context}: '{left}' has dtype '{dtype}', so comparing it to the string "
-                f'{value!r} matches nothing. Drop the quotes if it is a number.'
+                f'{value!r} matches nothing. {rewrite}'
             )
             return None
         return value
