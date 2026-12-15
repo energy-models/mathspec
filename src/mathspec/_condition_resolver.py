@@ -37,6 +37,7 @@ from mathspec._syntax import (
     NameListNode,
     NameNode,
     NotNode,
+    NumberNode,
     OrNode,
     ParsedNode,
     literal_number,
@@ -153,14 +154,23 @@ class ConditionResolver:
             return self._column_defined(node)
         if isinstance(node, FunctionCallNode):
             return self._condition_call(node)
+        if isinstance(node, NotNode | AndNode | OrNode):
+            return self._connective(node)
+        self._not_a_condition(node)
+        return None
+
+    def _connective(self, node: NotNode | AndNode | OrNode) -> Condition | None:
+        """``NOT``, ``AND`` or ``OR`` over the conditions its operands stand for."""
         if isinstance(node, NotNode):
             inner = self.build(node.operand)
             return None if inner is None else Not(inner)
-        if isinstance(node, AndNode | OrNode):
-            left, right = self.build(node.left), self.build(node.right)
-            if left is None or right is None:
-                return None
-            return And(left, right) if isinstance(node, AndNode) else Or(left, right)
+        left, right = self.build(node.left), self.build(node.right)
+        if left is None or right is None:
+            return None
+        return And(left, right) if isinstance(node, AndNode) else Or(left, right)
+
+    def _not_a_condition(self, node: ParsedNode) -> None:
+        """Refuse a label, a list or a number written where a condition goes."""
         if isinstance(node, KeywordNode):
             self.errors.append(
                 f'{self.context}: {node} is a quoted label, which is compared against one name. Write the name and '
@@ -176,7 +186,6 @@ class ConditionResolver:
                 f"{self.context}: '{node}' is a number, and a condition is true or false. Compare it: where: "
                 f'"{node} > 0".'
             )
-        return None
 
     @property
     def conditions(self) -> frozenset[str]:
@@ -196,36 +205,9 @@ class ConditionResolver:
             case None:
                 self.errors.append(ns.unknown(name, context, allow_dims=True))
             case 'parameter':
-                declared = ns.spec.parameters.get(name)
-                if (
-                    declared is None
-                    or set(declared.readings) != {'refused'}
-                    or declared.where is not None
-                    or declared.dtype not in ('int', 'str')
-                ):
-                    return ParameterDefined(name, ns.leaf_dims[name])
-                rewrite = (
-                    f'Declare `missing: absent`, or compare the label: where: "{name} == \'...\'".'
-                    if declared.dtype == 'str'
-                    else f'Declare `missing: absent` or a value, or compare the value: where: "{name} > 0".'
-                )
-                self.errors.append(
-                    f"{context}: '{name}' is declared dtype: {declared.dtype}, and missing: refuses every "
-                    f'missing row, so it has a row at every coordinate and the bare name is true at every '
-                    f'coordinate — the mask has no effect. {rewrite}'
-                )
-            case 'dimension' if (members := ns.spec.dimensions[name].members) and name not in (self.frame or ()):
-                self.errors.append(
-                    f"{context}: '{name}' is a dimension with members, and its bare name is one label of "
-                    f'it. Test the tuples it lists by naming every member: where: "{tuples_of(name, members)}".'
-                )
+                return self._parameter_defined(name)
             case 'dimension':
-                members = ns.spec.dimensions[name].members
-                compared = f"{name}[{members[0]}] == '...'" if members else f'{name} > 0'
-                self.errors.append(
-                    f"{context}: '{name}' is a dimension, and a bare dimension name is true at every coordinate. "
-                    f'Remove it, or compare it: where: "{compared}".'
-                )
+                self._bare_dimension(name)
             case 'variable' if name != self.self_variable:
                 return VariableDefined(name, ns.leaf_dims[name])
             case 'variable':
@@ -233,6 +215,44 @@ class ConditionResolver:
                     f"{context}: variable '{name}' tests itself in its own where. Test a parameter, or another variable."
                 )
         return None
+
+    def _parameter_defined(self, name: str) -> Condition | None:
+        """A bare parameter, refused where ``missing:`` gives it a row at every coordinate."""
+        ns, context = self.ns, self.context
+        declared = ns.spec.parameters.get(name)
+        if (
+            declared is None
+            or set(declared.readings) != {'refused'}
+            or declared.where is not None
+            or declared.dtype not in ('int', 'str')
+        ):
+            return ParameterDefined(name, ns.leaf_dims[name])
+        rewrite = (
+            f'Declare `missing: absent`, or compare the label: where: "{name} == \'...\'".'
+            if declared.dtype == 'str'
+            else f'Declare `missing: absent` or a value, or compare the value: where: "{name} > 0".'
+        )
+        self.errors.append(
+            f"{context}: '{name}' is declared dtype: {declared.dtype}, and missing: refuses every "
+            f'missing row, so it has a row at every coordinate and the bare name is true at every '
+            f'coordinate — the mask has no effect. {rewrite}'
+        )
+        return None
+
+    def _bare_dimension(self, name: str) -> None:
+        """Refuse a bare dimension name, which is true at every coordinate or one label of a dimension with members."""
+        ns, context = self.ns, self.context
+        if (members := ns.spec.dimensions[name].members) and name not in (self.frame or ()):
+            self.errors.append(
+                f"{context}: '{name}' is a dimension with members, and its bare name is one label of "
+                f'it. Test the tuples it lists by naming every member: where: "{tuples_of(name, members)}".'
+            )
+            return
+        compared = f"{name}[{members[0]}] == '...'" if members else f'{name} > 0'
+        self.errors.append(
+            f"{context}: '{name}' is a dimension, and a bare dimension name is true at every coordinate. "
+            f'Remove it, or compare it: where: "{compared}".'
+        )
 
     def _operand(self, call: FunctionCallNode) -> Mask | None:
         """The one condition *call* reads, held to the keywords [`CONDITION_CALLS`][] gives the operator over a condition.
@@ -411,6 +431,21 @@ class ConditionResolver:
         """``count(<condition>, over=<dims>) <op> <integer>``: how many coordinates the condition admits, per remaining coordinate."""
         if (mask := self._operand(call)) is None:
             return None
+        if (over := self._count_dims(call)) is None or (value := self._count_value(over, node)) is None:
+            return None
+        if unread := [n for n in over if n not in mask.dims]:
+            read = tuple(sorted(set(over) & set(mask.dims)))
+            rewrite = f'Write over={shown(read)}.' if read else f'Count along one of {listed(mask.dims)}.'
+            self.errors.append(
+                f'{self.context}: count(<condition>, over={shown(over)}) counts along {listed(unread)}, which the '
+                f'condition does not read. {rewrite}'
+            )
+            return None
+        dims = tuple(d for d in mask.dims if d not in over)
+        return CountComparison(mask, over, node.op, value.value, dims)
+
+    def _count_dims(self, call: FunctionCallNode) -> tuple[str, ...] | None:
+        """The dimensions a count runs ``over=``, sorted, each declared and named once."""
         names = names_in(call.kwargs['over'])
         if not names or any(self.ns.kind(n) != 'dimension' for n in names):
             self.errors.append(
@@ -424,7 +459,10 @@ class ConditionResolver:
                 f'over={shown(tuple(sorted(set(names))))}.'
             )
             return None
-        over = tuple(sorted(names))
+        return tuple(sorted(names))
+
+    def _count_value(self, over: tuple[str, ...], node: ComparisonNode) -> NumberNode | None:
+        """The whole number a count is compared against, refused where the comparison is decided at load."""
         value = literal_number(node.right)
         if value is None or not value.value.is_integer():
             self.errors.append(
@@ -442,16 +480,7 @@ class ConditionResolver:
                 f'because a count is never negative. Delete the comparison, or write the bound it means.'
             )
             return None
-        if unread := [n for n in over if n not in mask.dims]:
-            read = tuple(sorted(set(over) & set(mask.dims)))
-            rewrite = f'Write over={shown(read)}.' if read else f'Count along one of {listed(mask.dims)}.'
-            self.errors.append(
-                f'{self.context}: count(<condition>, over={shown(over)}) counts along {listed(unread)}, which the '
-                f'condition does not read. {rewrite}'
-            )
-            return None
-        dims = tuple(d for d in mask.dims if d not in over)
-        return CountComparison(mask, over, node.op, value.value, dims)
+        return value
 
     def _comparison(self, node: ComparisonNode) -> Condition | None:
         """``side <op> side``, read for what each side is.
@@ -503,40 +532,13 @@ class ConditionResolver:
 
     def _expression_comparison(self, node: ComparisonNode) -> ExpressionComparison | None:
         """``expression <op> expression``: each side read as an expression is, naming no variable and no dual."""
-        ns, context = self.ns, self.context
+        context = self.context
         found = len(self.errors)
         left, right = (self._comparison_operand(side) for side in (node.left, node.right))
         if len(self.errors) > found:
             return None
         assert left is not None and right is not None, 'a side of a condition builds or refuses, holding no formal'
-        dims: set[str] = set()
-        for side in (left, right):
-            filled = next((n.fill for n in walk(side) if isinstance(n, Join) and n.fill is not None), None)
-            if given := sorted(variables_of(side) & set(ns.spec.given.expressions)):
-                self.errors.append(
-                    f'{context}: a condition compares expressions, and one side reads the given expression '
-                    f'{given[0]!r}. {GIVEN_IN_A_CONDITION}'
-                )
-                continue
-            if carries_variable(side) or calls_dual(side):
-                read = 'names a variable' if carries_variable(side) else 'reads a dual'
-                self.errors.append(
-                    f'{context}: a condition compares expressions, and one side {read}. Test only parameters '
-                    f'and dimension coordinates.'
-                )
-                continue
-            if filled is not None:
-                self.errors.append(
-                    f'{context}: at(missing={filled:g}) is in a condition, and a lookup in a condition does not '
-                    f"take 'missing='. The comparison is false where the lookup reads nothing. Leave missing= out."
-                )
-                continue
-            try:
-                check_expression(side, context)
-                dims |= set(side.dims)
-            except LanguageError as e:
-                self.errors.append(str(e))
-            self.errors.extend(zero_divisor_refusals(side, context, ns.spec.parameters, {}))
+        dims = {d for side in (left, right) if self._check_operand(side) for d in side.dims}
         if len(self.errors) > found or self._expressions.met(left, right, f'{node.left} {node.op} {node.right}'):
             return None
         if _is_number(left) and _is_number(right):
@@ -546,6 +548,38 @@ class ConditionResolver:
             )
             return None
         return ExpressionComparison(left, node.op, right, sorted_dims(dims))
+
+    def _check_operand(self, side: Expression) -> bool:
+        """Whether one side of a comparison of expressions reads only data, its refusals appended where it does not."""
+        ns, context = self.ns, self.context
+        filled = next((n.fill for n in walk(side) if isinstance(n, Join) and n.fill is not None), None)
+        if given := sorted(variables_of(side) & set(ns.spec.given.expressions)):
+            self.errors.append(
+                f'{context}: a condition compares expressions, and one side reads the given expression '
+                f'{given[0]!r}. {GIVEN_IN_A_CONDITION}'
+            )
+            return False
+        if carries_variable(side) or calls_dual(side):
+            read = 'names a variable' if carries_variable(side) else 'reads a dual'
+            self.errors.append(
+                f'{context}: a condition compares expressions, and one side {read}. Test only parameters '
+                f'and dimension coordinates.'
+            )
+            return False
+        if filled is not None:
+            self.errors.append(
+                f'{context}: at(missing={filled:g}) is in a condition, and a lookup in a condition does not '
+                f"take 'missing='. The comparison is false where the lookup reads nothing. Leave missing= out."
+            )
+            return False
+        checked = True
+        try:
+            check_expression(side, context)
+        except LanguageError as e:
+            self.errors.append(str(e))
+            checked = False
+        self.errors.extend(zero_divisor_refusals(side, context, ns.spec.parameters, {}))
+        return checked
 
     def _comparison_operand(self, side: ParsedNode) -> Expression | None:
         """One side of a comparison of expressions, built, or ``None`` with its refusal recorded."""
@@ -616,11 +650,7 @@ class ConditionResolver:
             self.errors.append(refusal)
             return None
         if isinstance(plain.value, _Entry) and (rhs_kind := _operand_kind(ns, plain.value)) is not None:
-            if rhs_kind == 'table' and _operand_kind(ns, left) == 'table':
-                return self._table_pair(left, op, plain.value)
-            given = plain.value.name in ns.spec.given.expressions
-            self.errors.append(_declared_rhs_error(context, left, op, plain.value, rhs_kind, given=given))
-            return None
+            return self._declared_rhs(plain, plain.value, rhs_kind)
         value = plain.value.name if isinstance(plain.value, _Entry) else plain.value
         match _operand_kind(ns, left):
             case None:
@@ -634,13 +664,7 @@ class ConditionResolver:
                 if (typed := self._checked_value(left, op, value, ns.dtypes[left.name], left.name)) is not None:
                     return DimensionComparison(left.name, op, typed)
             case 'table':
-                if (column := self._table_column(left, op)) is None:
-                    return None
-                shape = self._table(left.name)
-                labelled = shape.dim(column)
-                if (typed := self._checked_value(left, op, value, ns.dtypes[labelled], labelled)) is not None:
-                    keyed = tuple(sorted(shape.dim(k) for k in shape.key))
-                    return DimensionTableComparison(left.name, column, op, typed, keyed)
+                return self._table_comparison(left, op, value)
             case _ if left.name in ns.spec.given.expressions:
                 self.errors.append(
                     f"{context}: where references the given expression '{left.name}'. {GIVEN_IN_A_CONDITION}"
@@ -724,6 +748,25 @@ class ConditionResolver:
             return None
         return column
 
+    def _declared_rhs(self, plain: _Plain, rhs: _Entry, rhs_kind: str) -> Condition | None:
+        """A declared name on the right: two dimension tables compare, and anything else is refused."""
+        if rhs_kind == 'table' and _operand_kind(self.ns, plain.left) == 'table':
+            return self._table_pair(plain.left, plain.op, rhs)
+        given = rhs.name in self.ns.spec.given.expressions
+        self.errors.append(_declared_rhs_error(self.context, plain.left, plain.op, rhs, rhs_kind, given=given))
+        return None
+
+    def _table_comparison(self, left: _Entry, op: ComparisonOperator, value: float | str) -> Condition | None:
+        """``table[column] <op> literal``, the literal checked against the column's dimension."""
+        if (column := self._table_column(left, op)) is None:
+            return None
+        shape = self._table(left.name)
+        labelled = shape.dim(column)
+        if (typed := self._checked_value(left, op, value, self.ns.dtypes[labelled], labelled)) is None:
+            return None
+        keyed = tuple(sorted(shape.dim(k) for k in shape.key))
+        return DimensionTableComparison(left.name, column, op, typed, keyed)
+
     def _typed_literal(
         self, left: _Entry, op: ComparisonOperator, value: float | str, dtype: DeclaredDtype
     ) -> float | str | datetime.date | None:
@@ -733,43 +776,11 @@ class ConditionResolver:
         epoch offset (#460).
         """
         context = self.context
-
         if op not in ('==', '!=') and dtype not in _ORDERED_DTYPES:
-            if dtype == 'bool':
-                rewrite = f"Test the bare name, '{left}' or 'not {left}'"
-            elif (
-                left.column is None
-                and self.ns.kind(left.name) == 'dimension'
-                and not unordered('', '', left.name, self.ns.spec)
-            ):
-                rewrite = (
-                    f'Select members by their place with position({left.name}) {op} n, or compare it with == or !='
-                )
-            else:
-                rewrite = 'Compare it with == or !=, or precompute the comparison as a boolean parameter'
-            self.errors.append(f"{context}: '{left}' has dtype '{dtype}', on which {op} is not defined. {rewrite}.")
+            self._unordered_dtype(left, op, dtype)
             return None
-
         if dtype == 'datetime':
-            if not isinstance(value, str):
-                self.errors.append(
-                    f"{self.context}: '{left}' is a datetime dimension, so comparing it to "
-                    f'{value!r} compares against 1970-01-01. Quote an ISO date instead: '
-                    f"{left} {op} '2030-01-01'."
-                )
-                return None
-            try:
-                return (
-                    datetime.datetime.fromisoformat(value)
-                    if re.search(r'[T ]\d', value)
-                    else datetime.date.fromisoformat(value)
-                )
-            except ValueError:
-                self.errors.append(
-                    f"{self.context}: '{left}' is a datetime dimension and {value!r} is not an "
-                    f"ISO date. Write '2030-01-01' or '2030-01-01T06:00'."
-                )
-                return None
+            return self._dated_literal(left, op, value)
         if dtype == 'str' and not isinstance(value, str):
             self.errors.append(
                 f"{context}: '{left}' has dtype 'str', so comparing it to the number "
@@ -785,6 +796,44 @@ class ConditionResolver:
             )
             return None
         return value
+
+    def _unordered_dtype(self, left: _Entry, op: ComparisonOperator, dtype: DeclaredDtype) -> None:
+        """Refuse an inequality on a dtype with no order, naming the test that reads it."""
+        if dtype == 'bool':
+            rewrite = f"Test the bare name, '{left}' or 'not {left}'"
+        elif (
+            left.column is None
+            and self.ns.kind(left.name) == 'dimension'
+            and not unordered('', '', left.name, self.ns.spec)
+        ):
+            rewrite = f'Select members by their place with position({left.name}) {op} n, or compare it with == or !='
+        else:
+            rewrite = 'Compare it with == or !=, or precompute the comparison as a boolean parameter'
+        self.errors.append(f"{self.context}: '{left}' has dtype '{dtype}', on which {op} is not defined. {rewrite}.")
+
+    def _dated_literal(
+        self, left: _Entry, op: ComparisonOperator, value: float | str
+    ) -> datetime.date | datetime.datetime | None:
+        """A quoted ISO date or datetime; a number would read as an offset from 1970-01-01."""
+        if not isinstance(value, str):
+            self.errors.append(
+                f"{self.context}: '{left}' is a datetime dimension, so comparing it to "
+                f'{value!r} compares against 1970-01-01. Quote an ISO date instead: '
+                f"{left} {op} '2030-01-01'."
+            )
+            return None
+        try:
+            return (
+                datetime.datetime.fromisoformat(value)
+                if re.search(r'[T ]\d', value)
+                else datetime.date.fromisoformat(value)
+            )
+        except ValueError:
+            self.errors.append(
+                f"{self.context}: '{left}' is a datetime dimension and {value!r} is not an "
+                f"ISO date. Write '2030-01-01' or '2030-01-01T06:00'."
+            )
+            return None
 
 
 _ORDERED_DTYPES: tuple[DeclaredDtype, ...] = ('float', 'int', 'datetime')
