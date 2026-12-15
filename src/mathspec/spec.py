@@ -599,9 +599,9 @@ class ParameterSpec(_StrictSpec):
 class BoundsSpec(_StrictSpec):
     """Variable bounds — each side is a finite number, a parameter name, ``at(parameter, by=subject[mapping])``, or ``None`` where it is open.
 
-    An omitted bound leaves the variable unbounded on that side, not
-    implicitly non-negative. An infinity is refused: an open side is ``null``,
-    and the other infinity leaves no value at all.
+    An omitted or ``null`` bound leaves the variable unbounded on that side,
+    not implicitly non-negative. mathspec refuses an infinite bound, because
+    the language has no infinite value.
     """
 
     _label: ClassVar[str] = "a variable's 'bounds:'"
