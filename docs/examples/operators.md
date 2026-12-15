@@ -300,9 +300,10 @@ $`f_{l} \le \mathrm{cap}_{\mathrm{bus0}(l)} \qquad \forall\, l \in \mathcal{L}`$
 
 ```yaml
 description: >-
-  A lookup that states what stands where it reads nothing:
+  A lookup with a value where it reads nothing:
   `at(array, by=dimension[c], missing=v)` is `v` at a `snapshot` whose
-  `period` has no `cap`, where the bare `at` would be absent and drop the row.
+  `period` has no `cap`. There the bare `at` is absent, and the constraint
+  has no row.
 
 dimensions:
   snapshot: { dtype: int }

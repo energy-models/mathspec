@@ -436,7 +436,7 @@ its entry.
 | `expression OP expression`               | arithmetic over parameters      | It compares coordinate by coordinate, over every dimension either side is over ([arithmetic in a comparison](#arithmetic-in-a-comparison)). A side with no value at a coordinate compares false                                                                                |
 | `position(name) OP i`                    | dimension                       | It tests where the row sits along the dimension's own order. `0` is first, and a negative number counts from the end                                                                                                                                                           |
 | `position(name, within=d[c])`            | dimension                       | It tests the same, counted within each group that column `c` of the dimension table of `d` makes                                                                                                                                                                               |
-| `count(condition, over=name) OP i`       | condition                       | It compares how many coordinates along the dimension, or combinations along a list of dimensions, the condition admits ([`count`](#count))                                                                                                                                     |
+| `count(condition, over=name) OP i`       | condition                       | It compares how many coordinates along the dimension the condition admits, or how many combinations along a list of dimensions ([`count`](#count))                                                                                                                             |
 | `shift(condition, along=name, offset=i)` | condition                       | It is the condition `i` coordinates back, and false at the first `i` coordinates                                                                                                                                                                                               |
 | `at(condition, by=d[c])`                 | condition                       | It is the condition through the dimension table of `d` ([`at` in a condition](#at-in-a-condition)), and false where the column has no label                                                                                                                                    |
 | `AND` `OR` `NOT`                         |                                 | They are case-insensitive. `NOT` applies before `AND`, and `AND` before `OR`                                                                                                                                                                                                   |
@@ -511,8 +511,8 @@ condition above has one count per generator, and the condition is over
 `generator` alone.
 
 `over=` also takes a list of dimensions, as `sum(over=)` does. The count is
-then of the combinations of their labels, and each dimension in the list is
-removed. In the spec below, `build` exists in each region with at least one
+then the number of combinations of their labels, and it removes each dimension
+in the list. In the spec below, `build` exists in each region with at least one
 route, whatever its plant and site:
 
 ```yaml
@@ -535,9 +535,9 @@ objective:
 \mathit{build}_{r} \ge 0 \qquad \forall\, r \in \mathcal{R} \,:\, \lvert \{ p \in \mathcal{P},\ s \in \mathcal{S} \,:\, \left( p,\ r,\ s \right) \in \mathcal{O} \} \rvert \ge 1
 ```
 
-The test `route[plant, region, site]` names every member of `route`, and the
-count removes the two that `build` is not over
-([an entry over the members](dimensions.md#an-entry-over-the-members)).
+The test `route[plant, region, site]`
+[lists every member](dimensions.md#an-entry-over-the-members) of `route`, and
+the count removes the two dimensions that `build` is not over.
 
 mathspec refuses a count along a dimension that the condition is not over.
 With `p`

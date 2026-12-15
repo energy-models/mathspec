@@ -29,7 +29,7 @@ A file cannot add an operator, and only
 | `sum(array, over=dim, by=dimension[c])`                     | `sum` removes `dim`, and groups the result by the column `c` of the [dimension table](mappings.md#the-dimension-table) of `dimension`. The call joins on the other key columns, so `array` and the result are indexed over them |
 | `sum(array, over=[dim, …], by=dimension[c, …])`             | The call does the same with several dimensions and several columns of one dimension table, joins on them together, and groups by their product                            |
 | `at(array, by=dimension[c])`                                | The result is `array` read at the label in column `c` of the dimension table of `dimension`, once per label of `dimension`. The result gains `dimension`                                                |
-| `at(array, by=dimension[c], missing=v)`                     | The same, with the number `v` where the bare `at` is [absent](absence.md): where the dimension table has no row, or `array` has no value at the label |
+| `at(array, by=dimension[c], missing=v)`                     | The result is the same, with the number `v` where the bare `at` is [absent](absence.md): where the dimension table has no row, or `array` has no value at the label |
 | `shift(array, along=dim, offset=n)`                        | The result is the value `n` positions earlier along `dim`, and the vacated edge is [absent](absence.md)                                                                         |
 | `shift(array, along=dim, offset=n, edge='wrap')`           | The result is the value `n` positions earlier, counted cyclically, so nothing is vacated                                                                                    |
 | `shift(array, along=dim, offset=n, edge=v)`                | The result is the value `n` positions earlier, with the number `v` at the vacated edge                                                                                      |
@@ -246,18 +246,36 @@ Named expression 'local': at(by=zoning[snapshot, zone]) is over 'zoning' and its
 
 ### `missing=`
 
-`at` is absent where it reads nothing: where the dimension table has no row for the
-label, or the expression has no value at the label the row gives. `missing=`
-states a number for those places instead, and the row stays. In `meter`
-in [`at` by the members of a dimension](#at-by-the-members-of-a-dimension), `at(flow, by=connection[unit, port], missing=0)` gives `meter` a row
-for `u2` and `in`, `metered[u2, in] == 0`, which the `sum` by the same columns
-also gives:
+`missing=` sets a number for `at` where the lookup reads nothing, so the row
+stays where the bare `at` is absent. A lookup reads nothing where the dimension
+table has no row for the label, or where the expression has no value at the
+label in that row. Where the lookup reads a value, `missing=` changes nothing.
+With `missing=0`, the constraint `meter` from
+[`at` by the members of a dimension](#at-by-the-members-of-a-dimension) is:
+
+```yaml
+dimensions:
+  unit: { dtype: str }
+  port: { dtype: str }
+  connection: { over: [unit, port] }
+variables:
+  flow: { dims: [connection], bounds: { lower: 0 } }
+  metered: { dims: [unit, port], bounds: { lower: 0 } }
+constraints:
+  meter:
+    dims: [unit, port]
+    expression: metered == at(flow, by=connection[unit, port], missing=0)
+objective: { sense: minimize, expression: sum(metered) }
+```
 
 ```math
 \mathit{metered}_{p,u} = \begin{cases} \mathit{flow}_{\left( p,\ u \right)} & \text{if } \mathit{flow}_{\left( p,\ u \right)} \text{ exists} \\ 0 & \text{otherwise} \end{cases} \qquad \forall\, p \in \mathcal{P},\ u \in \mathcal{U}
 ```
 
-`missing=` takes a number, or `'absent'`, which is what leaving it out says.
+With three connections of data, `meter` has a row for `u2` and `in`,
+`metered[u2, in] == 0`, which the `sum` by the same columns also has.
+
+`missing=` takes a number, or `'absent'`, which is the same as leaving it out.
 Over a variable it takes `0` only, as [`edge=`](#shift) does. With
 `missing=1` in `meter`, mathspec prints:
 
@@ -265,9 +283,12 @@ Over a variable it takes `0` only, as [`edge=`](#shift) does. With
 Constraint 'meter': at(missing=1) reads a variable, and over a variable only missing=0 is allowed. Write missing=0, and add the constant to the expression.
 ```
 
-In a `where:`, a lookup that reads nothing is false, so `at` there takes no
-`missing=`. An engine that cannot fill a lookup finds the dimension tables it would
-fill in [`footprint.fills`](../reading.md#footprint).
+A lookup in a `where:` is false where it reads nothing, and takes no
+`missing=`.
+
+For a tool that builds the model (an [engine](../glossary.md#tool)) and cannot
+fill a lookup, [`footprint.fills`](../reading.md#footprint) lists the dimension
+tables that `at` with `missing=` reads through.
 
 ## `shift`
 

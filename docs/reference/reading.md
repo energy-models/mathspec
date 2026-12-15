@@ -372,10 +372,11 @@ its members, as `at(flow, by=connection[unit, port])` does. A spread is a
 refuses a program where this field is not empty. Like `kinds`, it leaves out
 `where:` conditions.
 
-`footprint.fills` lists each dimension table that a row or a bound reads through with
-`at(x, by=…, missing=v)`. A filled lookup is a `Join` among the kinds, whose
-`fill` is the number `v`, so an engine that leaves the row out where a lookup
-reads nothing refuses a program where this field is not empty.
+`footprint.fills` lists each dimension table that a filled lookup,
+`at(x, by=…, missing=v)`, reads through in a row or a bound. A filled lookup is
+a `Join` among the kinds, and its `fill` is the number `v`. An engine that
+leaves out the row where a lookup reads nothing refuses a program where this
+field is not empty.
 
 Each engine decides whether its solver takes a construct. The footprint has no field for convexity.
 
