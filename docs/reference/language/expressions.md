@@ -324,7 +324,7 @@ parameters: 'true' is not a name. Start it with a letter or an underscore, then 
 ```
 
 mathspec suggests the rewrite: a name of letters, digits and underscores that
-is none of the six.
+is none of the five.
 
 The place of a name in a string sets which kinds of name it may be:
 

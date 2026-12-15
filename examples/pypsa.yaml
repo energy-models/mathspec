@@ -1419,14 +1419,14 @@ parameters:
       the least a varying transformer's phase shift may take, in degrees. It
       is PyPSA's `phase_shift_min`. Where it is below `phase_shift_max` the
       shift is a decision, otherwise the transformer keeps its fixed
-      `phase_shift`. One without a lower limit has no row here
+      `phase_shift`. A transformer without a lower limit has no row here
     dims: [scenario, transformer]
     missing: absent
   Transformer_phase_shift_max:
     description: >-
       the most a varying transformer's phase shift may take, in degrees. It is
       PyPSA's `phase_shift_max`. Equal to `phase_shift_min` for a fixed
-      transformer. One without an upper limit has no row here
+      transformer. A transformer without an upper limit has no row here
     dims: [scenario, transformer]
     missing: absent
   Transformer_phase_shift_fixed:

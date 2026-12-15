@@ -295,8 +295,8 @@ With data attached, a tool requires the column to match the `dtype`:
 When the data is attached, a tool **refuses** a null value, a not-a-number
 value (NaN), `inf` and `-inf`, so a coordinate with no value has no row. A
 spec and its data contain no infinite value. Where a value would be infinite,
-such as a cap that does not apply, leave out the row and declare
-[`missing: absent`](#missing). That side of a bound is then open, and a
+such as a cap that does not apply, the data has no row. Under
+[`missing: absent`](#missing), that side of a bound is then open, and a
 constraint has no row there.
 
 Only a `float` or an `int` parameter is a number. A `str` parameter is a label
@@ -375,12 +375,14 @@ A value has the `dtype` of the parameter:
 | `bool`  | `true` or `false`                  |
 | `str`   | none. A label has no value to fill |
 
-mathspec refuses `missing: .inf` and `-.inf` at load, and gives `absent` as
-the rewrite:
+mathspec refuses `missing: .inf` and `-.inf` at load. For `p_nom_max` above
+with `missing: .inf`, mathspec prints:
 
 ```text
-parameters.cap.missing: missing is inf, and a parameter has no infinite value. Write absent, so that a bound is open and a constraint has no row where the data has none.
+parameters.p_nom_max.missing: missing is inf, and a parameter has no infinite value. Write absent, so that a bound is open and a constraint has no row where the data has none.
 ```
+
+mathspec suggests the rewrite: `missing: absent`.
 
 #### A reading per label
 
