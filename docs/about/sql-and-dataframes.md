@@ -61,7 +61,7 @@ is a table indexed by its `dims`. `load` is a table with the columns
 `(snapshot, bus)`.
 
 A gap in the data is a row that is not in the table. With data attached, a tool
-refuses a null value, so leave the row out instead of writing a null. The
+refuses a null, NaN or infinite value, so leave the row out instead of writing one. The
 [`missing:`](../reference/language/absence.md#missing-on-a-parameter) key of the
 parameter sets what the gap means.
 
