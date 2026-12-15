@@ -3199,6 +3199,27 @@ def test_a_bare_parameter_refused_at_every_label_is_refused(dtype: str):
     assert f"'n' is declared dtype: {dtype}, and missing: refuses every missing row" in message
 
 
+_COUNTED = {'constraints.c': {'dims': [], 'expression': 'sum(p) >= 0'}}
+
+
+@pytest.mark.parametrize('dtype', ['int', 'str'])
+def test_a_count_of_a_bare_parameter_under_refused_loads(dtype: str):
+    """`count(n, over=g) > 1` was refused as a mask with no effect, yet under `refused` it counts the labels of `g`.
+
+    The bare name is counted there rather than dropping rows, so the count is the number of coordinates (#1104).
+    """
+    patch = {'parameters.n': {'dims': ['g'], 'dtype': dtype}, 'constraints.c.where': 'count(n, over=g) > 1'}
+    spec = to_spec(varied(SMALL_MODEL, **_COUNTED, **patch))
+    assert spec.program.constraints['c'].where is not None, 'the count stays a condition'
+
+
+def test_a_bare_parameter_under_refused_inside_a_counted_condition_is_refused():
+    """Beside another condition, the bare name drops no row of what is counted, so it is refused as in a `where:`."""
+    patch = {'parameters.n': {'dims': ['g'], 'dtype': 'int'}, 'constraints.c.where': 'count(n AND c > 0, over=g) > 1'}
+    message = _refusal(**_COUNTED, **patch)
+    assert "'n' is declared dtype: int, and missing: refuses every missing row" in message
+
+
 #: A parameter over the pairs of `g` and `h` that a dimension with members lists, with a fill.
 _MASKED = {
     'dimensions.pair': {'over': ['g', 'h'], 'missing': 'absent'},

@@ -359,6 +359,9 @@ A condition treats a missing row in one of three ways:
   `where: p_nom_max` selects the rows that the data contains. Unless the
   parameter has a [`where:`](#where), mathspec refuses a bare `int` or `str`
   name under `refused` at load, because the condition would be true everywhere.
+  As the whole condition of a [`count`](expressions.md#count), such as
+  `count(n, over=g) > 1`, the name loads, because the count is then the number
+  of coordinates along `g`.
 - A comparison uses the value. So `where: efficiency <= 1` is true at a
   missing row of `efficiency` above, which is `1` there. Under `absent`, a
   comparison at a missing row is false.

@@ -127,7 +127,9 @@ class ConditionResolver:
     ([`view`][mathspec.program.DimensionTable.view]): keyed by its dimension where the
     frame is over the dimension, and by its members otherwise. A side
     that is an expression is built by an [`ExpressionResolver`][] over
-    the same namespace.
+    the same namespace. ``counted`` is the name a ``count`` takes as its
+    whole operand, which counts coordinates rather than dropping them, so
+    it loads under ``missing: refused``.
     """
 
     ns: Namespace
@@ -135,6 +137,7 @@ class ConditionResolver:
     errors: list[str]
     self_variable: str | None = None
     frame: frozenset[str] | None = None
+    counted: str | None = None
 
     @property
     def _expressions(self) -> ExpressionResolver:
@@ -205,6 +208,7 @@ class ConditionResolver:
                     and set(declared.readings) == {'refused'}
                     and declared.where is None
                     and declared.dtype in ('int', 'str')
+                    and node.name != self.counted
                 ):
                     rewrite = (
                         f'Declare `missing: absent`, or compare the label: where: "{node.name} == \'...\'".'
@@ -440,7 +444,8 @@ class ConditionResolver:
         word for the group.
         """
         context = self.context
-        if (mask := self._operand(call)) is None:
+        whole = call.args[0].name if len(call.args) == 1 and isinstance(call.args[0], NameNode) else None
+        if (mask := replace(self, counted=whole)._operand(call)) is None:
             return None
         over = call.kwargs['over']
         if not isinstance(over, NameNode) or self.ns.kind(over.name) != 'dimension':
