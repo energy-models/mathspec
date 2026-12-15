@@ -117,6 +117,13 @@ def resolve(program: Program, fmt: Format, table: SymbolTable) -> Symbols:
             f'Write a {fmt.notation} table.'
         )
         raise SchemaError(msg)
+    name, constraint = _name_symbols(program, fmt, table)
+    index, sets = _dimension_symbols(program, fmt, table, {s for s in name.values() if len(s) == 1})
+    return Symbols(name, constraint, index, sets)
+
+
+def _name_symbols(program: Program, fmt: Format, table: SymbolTable) -> tuple[dict[str, str], dict[str, str]]:
+    """Each entry's symbol and each constraint's label; a name the model does not choose prints upright."""
     chosen = (
         frozenset(program.variables)
         | frozenset(program.given.variables)
@@ -134,17 +141,21 @@ def resolve(program: Program, fmt: Format, table: SymbolTable) -> Symbols:
         *program.given.conditions,
     )
     declared = frozenset(names)
-
     name = {
         n: table.names[n] if n in table.names else _derive_name_symbol(n, declared, fmt, upright=n not in chosen)
         for n in names
     }
-    spoken_for = {s for s in name.values() if len(s) == 1}
     constraint = {
         n: table.names[n] if n in table.names else _derive_name_symbol(n, declared, fmt, upright=True)
         for n in (*program.constraints, *program.given.constraints)
     }
+    return name, constraint
 
+
+def _dimension_symbols(
+    program: Program, fmt: Format, table: SymbolTable, spoken_for: set[str]
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Each dimension's index letter and set, a letter an entry speaks for left free; an alias is its target primed."""
     index: dict[str, str] = {}
     sets: dict[str, str] = {}
     taken_index, taken_set = {*spoken_for, *table.indices.values()}, set()
@@ -164,7 +175,7 @@ def resolve(program: Program, fmt: Format, table: SymbolTable) -> Symbols:
         target = aliases[dim]
         index[dim] = table.indices.get(dim, index[target] + primes)
         sets[dim] = table.sets.get(dim, sets[target])
-    return Symbols(name, constraint, index, sets)
+    return index, sets
 
 
 def _primed(aliases: dict[str, str]) -> dict[str, str]:

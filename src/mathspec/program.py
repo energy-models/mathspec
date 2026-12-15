@@ -1971,106 +1971,103 @@ def _separabilities(program: Program) -> dict[str, Separability]:
     an objective separable, so ``reductions_couple`` is the block's position.
     Each coupling carries the one change to the spec that would lift it.
     """
-    ahead = dict.fromkeys(program.dimensions, 0)
-    reasons: dict[str, dict[str, dict[str, list[str]]]] = {
-        kind: {dimension: {} for dimension in program.dimensions} for kind in ('coupled', 'restarts')
-    }
-    undecided: dict[str, dict[Reach, None]] = {dimension: {} for dimension in program.dimensions}
-    rows: dict[str, str] = {}
+    ties = _Ties(program)
+    for block in _built_blocks(program):
+        ties.block(block)
+    for name, entry in program.sos.items():
+        ties.report(
+            'coupled', entry.along, f"set '{name}'", f'is a set along {entry.along} (cut only between whole sets)'
+        )
+    return {dimension: ties.verdict(dimension) for dimension in program.dimensions}
 
-    def report(kind: str, dimension: str, label: str, reason: str) -> None:
-        reasons[kind][dimension].setdefault(label, []).append(reason)
 
-    def waits_on(dimension: str, label: str, name: str, kind: Literal['offset', 'partition', 'coordinate']) -> None:
-        undecided[dimension][Reach(label, name, kind)] = None
+class _Ties:
+    """What the walk has found to tie each axis so far, keyed by the block that ties it."""
 
-    for label, row, nodes, mask, reductions_couple in _built_blocks(program):
-        if row is not None:
-            rows[label] = row
-        masks: list[Mask | None] = [mask]
-        for node in walk(*nodes):
+    def __init__(self, program: Program) -> None:
+        self.program = program
+        self.ahead = dict.fromkeys(program.dimensions, 0)
+        self.reasons: dict[str, dict[str, dict[str, list[str]]]] = {
+            kind: {dimension: {} for dimension in program.dimensions} for kind in ('coupled', 'restarts')
+        }
+        self.undecided: dict[str, dict[Reach, None]] = {dimension: {} for dimension in program.dimensions}
+        self.rows: dict[str, str] = {}
+
+    def report(self, kind: str, dimension: str, label: str, reason: str) -> None:
+        self.reasons[kind][dimension].setdefault(label, []).append(reason)
+
+    def waits_on(
+        self, dimension: str, label: str, name: str, kind: Literal['offset', 'partition', 'coordinate']
+    ) -> None:
+        self.undecided[dimension][Reach(label, name, kind)] = None
+
+    def block(self, block: _Block) -> None:
+        if block.row is not None:
+            self.rows[block.label] = block.row
+        masks: list[Mask | None] = [block.mask]
+        for node in walk(*block.nodes):
             if isinstance(node, Cases):
                 masks.extend(region.when for region in node.regions)
             elif isinstance(node, Sum):
-                for axis in node.over:
-                    if axis.column is not None:
-                        assert isinstance(node.operand, Join), 'a join axis is opened by the join the sum stands over'
-                        report(
-                            'coupled',
-                            axis.dimension,
-                            label,
-                            f'groups {axis.dimension} into {", ".join(node.operand.columns.added_dims)} (window that '
-                            f'dimension instead, or cut only at the group edges)',
-                        )
-                    elif reductions_couple:
-                        report(
-                            'coupled',
-                            axis.dimension,
-                            label,
-                            f'sums over {axis.dimension} (use sum_back(window=n) for a rolling sum)',
-                        )
+                self.sum(node, block.label, reductions_couple=block.reductions_couple)
             elif isinstance(node, Join) and not node.columns.axes:
                 for dimension in node.columns.dropped_dims:
-                    waits_on(dimension, label, _read_through(node.columns), 'coordinate')
+                    self.waits_on(dimension, block.label, _read_through(node.columns), 'coordinate')
             elif isinstance(node, (Translate, WindowSum)):
-                dimension = node.along
-                if node.wrap:
-                    report(
-                        'coupled',
-                        dimension,
-                        label,
-                        f'wraps around {dimension} (replace the wrap with an opening state at '
-                        f'position({dimension}) == 0)',
-                    )
-                    continue
-                if node.partition is not None:
-                    through = f'{node.partition.name}[{", ".join(node.partition.grouped)}]'
-                    waits_on(dimension, label, through, 'partition')
-                if isinstance(node, WindowSum):
-                    continue
-                if isinstance(node.offset, str):
-                    waits_on(dimension, label, node.offset, 'offset')
-                else:
-                    ahead[dimension] = max(ahead[dimension], -node.offset)
+                self.step(node, block.label)
         for candidate in masks:
             for atom in candidate.atoms if candidate is not None else ():
                 if isinstance(atom, DimensionPosition):
-                    report('restarts', atom.name, label, f'counts a position along {atom.name}')
+                    self.report('restarts', atom.name, block.label, f'counts a position along {atom.name}')
 
-    for name, entry in program.sos.items():
-        report(
-            'coupled',
-            entry.along,
-            f"set '{name}'",
-            f'is a set along {entry.along} (cut only between whole sets)',
-        )
+    def sum(self, node: Sum, label: str, *, reductions_couple: bool) -> None:
+        for axis in node.over:
+            if axis.column is not None:
+                assert isinstance(node.operand, Join), 'a join axis is opened by the join the sum stands over'
+                grouped = ', '.join(node.operand.columns.added_dims)
+                reason = f'groups {axis.dimension} into {grouped} (window that dimension instead, or cut only at the group edges)'
+                self.report('coupled', axis.dimension, label, reason)
+            elif reductions_couple:
+                reason = f'sums over {axis.dimension} (use sum_back(window=n) for a rolling sum)'
+                self.report('coupled', axis.dimension, label, reason)
 
-    def joined(kind: str, dimension: str) -> dict[str, str]:
-        return {label: ', '.join(dict.fromkeys(found)) for label, found in reasons[kind][dimension].items()}
+    def step(self, node: Translate | WindowSum, label: str) -> None:
+        dimension = node.along
+        if node.wrap:
+            reason = f'wraps around {dimension} (replace the wrap with an opening state at position({dimension}) == 0)'
+            self.report('coupled', dimension, label, reason)
+            return
+        if node.partition is not None:
+            self.waits_on(dimension, label, f'{node.partition.name}[{", ".join(node.partition.grouped)}]', 'partition')
+        if isinstance(node, WindowSum):
+            return
+        if isinstance(node.offset, str):
+            self.waits_on(dimension, label, node.offset, 'offset')
+        else:
+            self.ahead[dimension] = max(self.ahead[dimension], -node.offset)
 
-    def linking_rows(dimension: str) -> tuple[str, ...]:
-        """Each constraint no one window of *dimension* holds whole, sorted by name: one the axis does not index, or one a coupling names."""
-        coupled = {rows[label] for label in reasons['coupled'][dimension] if label in rows}
-        return tuple(
-            name
-            for name, constraint in program.constraints.items()
-            if dimension not in constraint.dims or name in coupled
-        )
+    def joined(self, kind: str, dimension: str) -> dict[str, str]:
+        return {label: ', '.join(dict.fromkeys(found)) for label, found in self.reasons[kind][dimension].items()}
 
-    return {
-        dimension: Separability(
+    def verdict(self, dimension: str) -> Separability:
+        """The axis's verdict; a linking row is a constraint the axis does not index, or one a coupling names."""
+        program = self.program
+        coupled = {self.rows[label] for label in self.reasons['coupled'][dimension] if label in self.rows}
+        return Separability(
             dimension=dimension,
-            ahead=ahead[dimension],
-            coupled=joined('coupled', dimension),
-            undecided=tuple(undecided[dimension]),
-            restarts=joined('restarts', dimension),
-            linking_rows=linking_rows(dimension),
+            ahead=self.ahead[dimension],
+            coupled=self.joined('coupled', dimension),
+            undecided=tuple(self.undecided[dimension]),
+            restarts=self.joined('restarts', dimension),
+            linking_rows=tuple(
+                name
+                for name, constraint in program.constraints.items()
+                if dimension not in constraint.dims or name in coupled
+            ),
             linking_columns=tuple(
                 name for name, variable in program.variables.items() if dimension not in variable.dims
             ),
         )
-        for dimension in program.dimensions
-    }
 
 
 def _read_through(columns: JoinColumns) -> str:

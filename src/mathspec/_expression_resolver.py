@@ -12,7 +12,7 @@ doors that call this.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, assert_never, cast
 
 from mathspec._dimensions import check_meeting, check_node, joined, operand_over, sorted_dims
@@ -92,6 +92,20 @@ if TYPE_CHECKING:
 
 
 _Edge = tuple[bool, float | None]
+
+
+@dataclass
+class _Kwargs:
+    """An operator call's kwargs as read; ``unread`` where one of them was refused."""
+
+    along: str | None = None
+    over: tuple[str, ...] | None = None
+    amounts: dict[str, int | str | None] = field(default_factory=dict)
+    edge: _Edge | None = None
+    fill: float | None = None
+    columns: ColumnsNode | None = None
+    unread: bool = False
+
 
 MAX_RESOLVED_DEPTH = 3 * MAX_DEPTH
 
@@ -263,57 +277,58 @@ class ExpressionResolver:
         if node.name not in BUILTINS:
             self.errors.append(f'{self.context}: {unknown_operator_message(node.name)}')
             return None
-        builtin = BUILTINS[node.name]
         shape_error = call_shape_error(node.name, len(node.args), node.kwargs)
         if shape_error is not None:
             self.errors.append(f'{self.context}: {shape_error}')
         if node.name == 'dual':
             return None if shape_error is not None else self._dual(node)
         args = [self.arith(a) for a in node.args]
-        along: str | None = None
-        over: tuple[str, ...] | None = None
-        amounts: dict[str, int | str | None] = {}
-        edge: _Edge | None = None
-        missing: float | str = MISSING_ABSENT
-        unread = False
-        for key, value in node.kwargs.items():
-            match builtin.kind_of(key):
-                case 'edge':
-                    edge = self._edge(value, node.name)
-                    unread |= edge is None
-                case 'missing':
-                    read = self._missing(value)
-                    unread |= read is None
-                    missing = MISSING_ABSENT if read is None else read
-                case 'dimension':
-                    if key == 'along':
-                        along = self._dim_ref(value, node.name, key)
-                        unread |= along is None
-                    else:
-                        over = self._over(value, node.name, table='by' in node.kwargs)
-                        unread |= over is None
-                case 'value':
-                    amounts[key] = self._amount(value, node.name, key)
-                    unread |= amounts[key] is None
-                case 'columns' | None:
-                    pass
-        columns = None
-        if (key := next((k for k in builtin.column_kwargs if k in node.kwargs), None)) is not None:
-            columns = self.columns_ref(node.kwargs[key], node.name, key)
-            unread |= columns is None
-        if shape_error is not None or unread or not args or args[0] is None:
+        kwargs = self._kwargs(node)
+        if shape_error is not None or kwargs.unread or not args or args[0] is None:
             return None
         operand = args[0]
         if node.name == 'sum':
-            return self._sum(operand, over, columns)
+            return self._sum(operand, kwargs.over, kwargs.columns)
         if node.name == 'at':
-            assert columns is not None, 'the call shape requires at(by=)'
-            return self._at(operand, columns, None if missing == MISSING_ABSENT else float(missing))
-        assert along is not None, 'the call shape requires along='
+            assert kwargs.columns is not None, 'the call shape requires at(by=)'
+            return self._at(operand, kwargs.columns, kwargs.fill)
+        assert kwargs.along is not None, 'the call shape requires along='
         partition = None
-        if columns is not None and (partition := self.partition(columns, node.name, along, operand.dims)) is None:
+        columns = kwargs.columns
+        if (
+            columns is not None
+            and (partition := self.partition(columns, node.name, kwargs.along, operand.dims)) is None
+        ):
             return None
-        return self._translation(node.name, operand, along, amounts, edge, partition)
+        return self._translation(node.name, operand, kwargs, partition)
+
+    def _kwargs(self, node: FunctionCallNode) -> _Kwargs:
+        """Every kwarg of *node*, each read by the kind its operator declares."""
+        builtin, read = BUILTINS[node.name], _Kwargs()
+        for key, value in node.kwargs.items():
+            match builtin.kind_of(key):
+                case 'edge':
+                    read.edge = self._edge(value, node.name)
+                    read.unread |= read.edge is None
+                case 'missing':
+                    missing = self._missing(value)
+                    read.unread |= missing is None
+                    read.fill = None if missing is None or missing == MISSING_ABSENT else float(missing)
+                case 'dimension' if key == 'along':
+                    read.along = self._dim_ref(value, node.name, key)
+                    read.unread |= read.along is None
+                case 'dimension':
+                    read.over = self._over(value, node.name, table='by' in node.kwargs)
+                    read.unread |= read.over is None
+                case 'value':
+                    read.amounts[key] = self._amount(value, node.name, key)
+                    read.unread |= read.amounts[key] is None
+                case 'columns' | None:
+                    pass
+        if (key := next((k for k in builtin.column_kwargs if k in node.kwargs), None)) is not None:
+            read.columns = self.columns_ref(node.kwargs[key], node.name, key)
+            read.unread |= read.columns is None
+        return read
 
     def _sum(self, operand: Expression, over: tuple[str, ...] | None, columns: ColumnsNode | None) -> Expression | None:
         """A plain sum over the dims *over* names, or a sum through a dimension table grouped by *columns*, which closes every axis it opens."""
@@ -369,12 +384,12 @@ class ExpressionResolver:
         self,
         operator: str,
         operand: Expression,
-        along: str,
-        amounts: Mapping[str, int | str | None],
-        edge: _Edge | None,
+        kwargs: _Kwargs,
         partition: Partition | None,
     ) -> Expression | None:
         """``shift`` or ``sum_back`` from its read arguments, or ``None`` with the refusal appended."""
+        along, amounts, edge = kwargs.along, kwargs.amounts, kwargs.edge
+        assert along is not None, 'the call shape requires along='
         if self.ns.unordered(along):
             self.errors.append(self.ns.unordered_refusal(self.context, f'{operator}(along={along})', along))
             return None
@@ -630,18 +645,47 @@ class ExpressionResolver:
         otherwise, summed after the group-by. Every column a call touches is written
         in it, so a table may gain a column without changing what the call means.
         """
-        name, into_roles = columns.table, columns.columns
-        ns, shape = self.ns, self.ns.tables[name].view(operand.dims)
-        call = f'sum(by={columns})'
+        shape = self.ns.tables[columns.table].view(operand.dims)
         from_roles = tuple(n for n in over if n in shape.roles)
         plain = tuple(n for n in over if n not in shape.roles)
-        if unknown := [n for n in plain if n not in ns.dimensions]:
+        if (refusal := self._ungrouped(columns, over, operand, shape, from_roles)) is not None:
+            self.errors.append(refusal)
+            return None
+        join = self._checked_join(columns.table, shape, f'sum(by={columns})', from_roles, columns.columns)
+        if join is None:
+            return None
+        if (refusal := self._unjoined(columns, operand, shape, join, plain)) is not None:
+            self.refuse_dims(refusal)
+            return None
+        if join.one_row_per_group:
+            name = columns.table
+            carried = (r for r in shape.key if shape.key != (name,) and shape.dim(r) in operand.dims)
             self.errors.append(
+                f'{self.context}: sum(by={columns}): the columns this sum groups by, {list(join.grouped)}, hold the '
+                f'whole key {list(shape.key)}, so every group is one row and the sum adds nothing. Write '
+                f'{_lookup_rewrite(name, (*carried, *from_roles), plain, spelled(operand))}, or group by another '
+                f"column of '{name}'."
+            )
+            return None
+        return join, plain
+
+    def _ungrouped(
+        self,
+        columns: ColumnsNode,
+        over: tuple[str, ...],
+        operand: Expression,
+        shape: DimensionTable,
+        from_roles: tuple[str, ...],
+    ) -> str | None:
+        """Why *over* reads no column of the table, or names a member of a table that is one dimension here."""
+        name, ns, call = columns.table, self.ns, f'sum(by={columns})'
+        plain = tuple(n for n in over if n not in shape.roles)
+        if unknown := [n for n in plain if n not in ns.dimensions]:
+            return (
                 f"{self.context}: {call}: over={unknown[0]} names no column of '{name}', whose columns are "
                 f'{list(shape.roles)}, and no dimension{_or_a_formal(self.formals)}. '
                 f'{did_you_mean(unknown[0], [*shape.roles, *ns.dimensions], label="Names")}'
             )
-            return None
         if not from_roles:
             listing = [
                 f"{n!r} is a member of '{r}', which is one dimension here, so write over={r}"
@@ -649,45 +693,42 @@ class ExpressionResolver:
                 for r in shape.roles
                 if n in ns.spec.dimensions[shape.dim(r)].members
             ]
-            self.errors.append(
+            return (
                 f"{self.context}: {call}: over={shown(over)} names no column of '{name}', so the sum reads nothing "
                 f"through '{name}'. Name in over= the column that the operand is joined on: "
                 f'{listing[0] if listing else _columns_over(shape, plain)}.'
             )
+        if shape.key != (name,) or not _has_fixed_columns(ns, name) or name in (*from_roles, *columns.columns):
             return None
-        if shape.key == (name,) and _has_fixed_columns(ns, name) and name not in (*from_roles, *into_roles):
-            if name in operand.dims:
-                rewrite = f'sum({spelled(operand)}, over={name}, by={columns})'
-            else:
-                read = operand_over((operand,), (shape.dim(r) for r in from_roles), name)
-                rewrite = f'sum(at({read}, by={name}[{", ".join(from_roles)}]), over={name}, by={columns})'
-            self.errors.append(
-                f"{self.context}: {call}: over={shown(from_roles)} names a member of '{name}', which is one "
-                f'dimension here. Write {rewrite}.'
-            )
+        if name in operand.dims:
+            rewrite = f'sum({spelled(operand)}, over={name}, by={columns})'
+        else:
+            read = operand_over((operand,), (shape.dim(r) for r in from_roles), name)
+            rewrite = f'sum(at({read}, by={name}[{", ".join(from_roles)}]), over={name}, by={columns})'
+        return (
+            f"{self.context}: {call}: over={shown(from_roles)} names a member of '{name}', which is one "
+            f'dimension here. Write {rewrite}.'
+        )
+
+    def _unjoined(
+        self,
+        columns: ColumnsNode,
+        operand: Expression,
+        shape: DimensionTable,
+        join: JoinColumns,
+        plain: tuple[str, ...],
+    ) -> str | None:
+        """Why the operand cannot be joined on every key column the sum keeps: it lacks a dim one of them is over."""
+        name = columns.table
+        if shape.key == (name,) or not (lacking := [r for r in join.kept if shape.dim(r) not in operand.dims]):
             return None
-        join = self._checked_join(name, shape, call, from_roles, into_roles)
-        if join is None:
-            return None
-        if shape.key != (name,) and (lacking := [r for r in join.kept if shape.dim(r) not in operand.dims]):
-            held = [r for r in shape.key if shape.dim(r) in operand.dims]
-            through = f'sum(at({spelled(operand)}, by={name}[{", ".join(held)}]), over={name}, by={columns})'
-            self.refuse_dims(
-                f'{self.context}: {call}: the operand is over {listed(held)} and not over {listed(lacking)}, '
-                f"and a label of '{name}' has one label of each. Read the operand at each label of '{name}' first: "
-                f'{f"sum({through}, over={shown(plain)})" if plain else through}.'
-            )
-            return None
-        if join.one_row_per_group:
-            carried = (r for r in shape.key if shape.key != (name,) and shape.dim(r) in operand.dims)
-            read = (*carried, *from_roles)
-            self.errors.append(
-                f'{self.context}: {call}: the columns this sum groups by, {list(join.grouped)}, hold the whole key '
-                f'{list(shape.key)}, so every group is one row and the sum adds nothing. Write '
-                f"{_lookup_rewrite(name, read, plain, spelled(operand))}, or group by another column of '{name}'."
-            )
-            return None
-        return join, plain
+        held = [r for r in shape.key if shape.dim(r) in operand.dims]
+        through = f'sum(at({spelled(operand)}, by={name}[{", ".join(held)}]), over={name}, by={columns})'
+        return (
+            f'{self.context}: sum(by={columns}): the operand is over {listed(held)} and not over {listed(lacking)}, '
+            f"and a label of '{name}' has one label of each. Read the operand at each label of '{name}' first: "
+            f'{f"sum({through}, over={shown(plain)})" if plain else through}.'
+        )
 
     def lookup(
         self, columns: ColumnsNode, inner: frozenset[str], operand: Expression | None = None

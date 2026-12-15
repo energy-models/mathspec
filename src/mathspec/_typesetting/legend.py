@@ -172,7 +172,31 @@ class Legend:
             )
             for v, entry in program.variables.items()
         ]
-        given = [
+        shown = set(defined)
+        definitions = [
+            self._item(self.symbols.name[e], f'{fmt.mono(e)}{self._over(list(entry.dims))}', entry.description)
+            for e, entry in program.expressions.items()
+            if e in shown
+        ]
+        conditions = [
+            self._item(self.symbols.name[m], f'{fmt.mono(m)}{self._over(list(entry.dims))}', entry.description)
+            for m, entry in program.conditions.items()
+        ]
+        groups = (
+            ('Given', self._given_items()),
+            ('Sets', sets),
+            ('Parameters', parameters),
+            ('Conditions', conditions),
+            ('Variables', variables),
+            ('Definitions', definitions),
+            ('Notation', self._notation(noticed)),
+        )
+        return [(title, items) for title, items in groups if items]
+
+    def _given_items(self) -> list[LegendItem]:
+        """Each entry another file declares, saying what kind of entry it is; an expression names the terms this file adds."""
+        fmt, program = self.format, self.program
+        return [
             *(
                 self._item(
                     self.symbols.name[g],
@@ -215,26 +239,6 @@ class Legend:
                 for g, entry in program.given.conditions.items()
             ),
         ]
-        shown = set(defined)
-        definitions = [
-            self._item(self.symbols.name[e], f'{fmt.mono(e)}{self._over(list(entry.dims))}', entry.description)
-            for e, entry in program.expressions.items()
-            if e in shown
-        ]
-        conditions = [
-            self._item(self.symbols.name[m], f'{fmt.mono(m)}{self._over(list(entry.dims))}', entry.description)
-            for m, entry in program.conditions.items()
-        ]
-        groups = (
-            ('Given', given),
-            ('Sets', sets),
-            ('Parameters', parameters),
-            ('Conditions', conditions),
-            ('Variables', variables),
-            ('Definitions', definitions),
-            ('Notation', self._notation(noticed)),
-        )
-        return [(title, items) for title, items in groups if items]
 
     def _item(self, symbol: str, what: str, description: str | None) -> LegendItem:
         meaning = f'{what} {self.format.dash} {self.format.escape(description)}' if description else what

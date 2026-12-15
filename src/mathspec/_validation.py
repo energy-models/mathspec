@@ -540,26 +540,31 @@ def _piecewise_references(spec: Spec) -> Iterator[str]:
             yield f'{context}: dims repeats a dimension: {list(pw.dims)}. Write each dimension once.'
         for key, link in pw.links.items():
             yield from _piecewise_link_shape(spec, name, pw, key, link)
-        if pw.activity is None:
-            continue
-        if (activity := gate_of(pw.activity)) is None:
-            yield (
-                f'{context}: activity: {pw.activity!r} is neither a variable nor one read through a mapping. '
-                f'Write activity: <variable>, or activity: at(<variable>, by=<subject>[<mapping>]).'
-            )
-            continue
-        if activity not in spec.variables:
-            yield (
-                f"{context}: activity '{activity}' is not a declared variable. Declare it as a binary "
-                f'variable, or delete activity:.'
-            )
-        elif (domain := spec.variables[activity].domain) == 'continuous':
-            yield f"{context}: activity variable '{activity}' is continuous. Declare it domain: binary."
-        elif domain == 'integer' and pw.method != 'incremental':
-            yield (
-                f"{context}: activity variable '{activity}' is integer, and method: {pw.method} takes a binary "
-                f"gate only. Write method: incremental, or declare '{activity}' domain: binary."
-            )
+        yield from _piecewise_activity(spec, context, pw)
+
+
+def _piecewise_activity(spec: Spec, context: str, pw: PiecewiseSpec) -> Iterator[str]:
+    """The gate is a binary variable, or an integer one under ``method: incremental``."""
+    if pw.activity is None:
+        return
+    if (activity := gate_of(pw.activity)) is None:
+        yield (
+            f'{context}: activity: {pw.activity!r} is neither a variable nor one read through a mapping. '
+            f'Write activity: <variable>, or activity: at(<variable>, by=<subject>[<mapping>]).'
+        )
+        return
+    if activity not in spec.variables:
+        yield (
+            f"{context}: activity '{activity}' is not a declared variable. Declare it as a binary "
+            f'variable, or delete activity:.'
+        )
+    elif (domain := spec.variables[activity].domain) == 'continuous':
+        yield f"{context}: activity variable '{activity}' is continuous. Declare it domain: binary."
+    elif domain == 'integer' and pw.method != 'incremental':
+        yield (
+            f"{context}: activity variable '{activity}' is integer, and method: {pw.method} takes a binary "
+            f"gate only. Write method: incremental, or declare '{activity}' domain: binary."
+        )
 
 
 def _piecewise_link_shape(spec: Spec, name: str, pw: PiecewiseSpec, key: str, link: PiecewiseLinkSpec) -> Iterator[str]:

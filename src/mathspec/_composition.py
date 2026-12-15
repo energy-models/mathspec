@@ -917,14 +917,30 @@ def _checked(names: Mapping[str, str | None], declared: Mapping[str, str], spec:
     is a macro argument, or a mapping named after something else, would change
     an expression silently.
     """
+    changed = {old: new for old, new in names.items() if new is not None and new != old}
+    refusal = (
+        _not_declared(names, declared)
+        or _changes_text(changed, declared, spec)
+        or _taken(changed, declared)
+        or _shared_name(changed)
+    )
+    if refusal is not None:
+        raise LanguageError(refusal)
+    return changed
+
+
+def _not_declared(names: Mapping[str, str | None], declared: Mapping[str, str]) -> str | None:
     for old in names:
         if old not in declared:
-            msg = (
+            return (
                 f"rename cannot change '{old}', which the spec neither declares nor lists under 'given:'. "
                 f'{did_you_mean(old, declared, label="Names")}'
             )
-            raise LanguageError(msg)
-    changed = {old: new for old, new in names.items() if new is not None and new != old}
+    return None
+
+
+def _changes_text(changed: Mapping[str, str], declared: Mapping[str, str], spec: Spec) -> str | None:
+    """A new name a macro template would read as its argument, or a rename that touches a mapping's name."""
     columns = {
         name: subject
         for subject, mappings in spec.mappings.items()
@@ -934,32 +950,36 @@ def _checked(names: Mapping[str, str | None], declared: Mapping[str, str], spec:
     for old, new in changed.items():
         for macro, entry in spec.macros.items():
             if new in (*entry.args, *entry.kwargs) and old in _names_in(entry.template):
-                msg = (
+                return (
                     f"rename gives the {declared[old]} '{old}' the name '{new}', which is an argument of the macro "
                     f"'{macro}', whose template uses '{old}'. Choose another name."
                 )
-                raise LanguageError(msg)
         if (column := old if old in columns else new) in columns:
-            msg = (
+            return (
                 f"rename changes '{old}' to '{new}', and '{column}' is also a mapping of '{columns[column]}'. "
                 f'Give the mapping another name in the file, or choose another name.'
             )
-            raise LanguageError(msg)
+    return None
+
+
+def _taken(changed: Mapping[str, str], declared: Mapping[str, str]) -> str | None:
     for old, new in changed.items():
         if new in declared and new not in changed:
-            msg = (
+            return (
                 f"rename gives the {declared[old]} '{old}' the name '{new}', which the {declared[new]} '{new}' "
                 f'already has. Rename that one too, or choose another name.'
             )
-            raise LanguageError(msg)
+    return None
+
+
+def _shared_name(changed: Mapping[str, str]) -> str | None:
     for new, count in Counter(changed.values()).items():
         if count > 1:
             olds = [f"'{old}'" for old, to in changed.items() if to == new]
-            msg = (
+            return (
                 f"rename gives {', '.join(olds[:-1])} and {olds[-1]} the one name '{new}'. Give each a name of its own."
             )
-            raise LanguageError(msg)
-    return changed
+    return None
 
 
 def _renamed(cls: type[BaseModel], entry: object, names: Mapping[str, str]) -> object:

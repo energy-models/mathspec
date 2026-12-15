@@ -81,39 +81,20 @@ from mathspec.spec import MissingBySpec
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-    from mathspec.program import Condition, Expression, Gate, JoinColumns, ParameterMissing, ParameterReading
+    from mathspec.program import Condition, Expression, Gate, JoinColumns, ParameterMissing, ParameterReading, Piecewise
     from mathspec.spec import AssumptionSpec, Spec
 
 
 def lower(spec: Spec) -> Program:
     """Lower *spec*'s own entries, checking every rule decidable without data.
 
-    What is checked:
-
-    - every rule one entry is held to against the others
-      ([`reference_errors`][]), before any expression
-      is read, since resolution assumes each of them;
-    - the expression parses, and constraints hold exactly one comparison where
-      objectives hold none;
-    - every referenced name resolves, and every operator is a built-in whose
-      dimension arguments name declared dimensions;
-    - conditions parse *and* resolve — an unknown name there is an error,
-      not a silently-empty mask;
-    - macro formals may shadow the spec's names but not a declared dimension, since
-      ``over=snapshot`` under a formal ``snapshot`` cannot say which it means;
-    - no name a set or curve writes out is one the file declares
-      ([`emitted_name_errors`][]), read off the
-      curve as lowered;
-    - every dim rule (``dimensions.check_spec``), once names resolve.
-
-    A ``piecewise:`` entry's links and ``where:`` are resolved here, and each
-    link's row and its fit decided, on the link the file wrote, so the
-    expansion writes rows the language has already held to every rule; what its method assumes of the breakpoints
-    stands under the program's assumptions with the file's own, so a spec
-    states what it assumes whether or not its curves are written out.
-
-    Returns:
-        The program of what *spec* declares, section for section.
+    The rules one entry is held to against the others
+    ([`reference_errors`][]) come first, since resolution assumes them. Then
+    every expression and condition is parsed, expanded and resolved, each
+    section in file order, so every refusal of one load is listed together;
+    the dim rules run once every name resolves. A curve's links and
+    ``where:`` are decided here on what the file wrote, and what its method
+    assumes of the breakpoints stands under the program's assumptions.
 
     Raises:
         SchemaError: Listing every problem found, one per line. A name a set
@@ -123,127 +104,30 @@ def lower(spec: Spec) -> Program:
             nothing else is wrong; else the first rule an entry breaks, once
             every name resolves.
     """
-    errors = reference_errors(spec)
-    if errors:
+    if errors := reference_errors(spec):
         raise SchemaError('\n'.join(errors))
-
     ns = Namespace(spec)
-    for mname, macro in spec.macros.items():
-        context = f"Macro '{mname}'"
-        formals = frozenset((*macro.args, *macro.kwargs))
-        try:
-            body_ast = parse_template(mname, macro, context)
-        except ValueError as e:
-            errors.append(prefixed(context, e))
-            continue
-        errors.extend(
-            f"{context}: formal '{f}' collides with declared dimension '{f}'. Rename the formal."
-            for f in sorted(formals & ns.dimensions)
-        )
-        resolve_expression(body_ast, ns, context, errors, formals=formals)
-
-    entries: dict[str, ExpressionReference] = {}
-    for ename in spec.expressions:
-        node, refusals = ns.named_entry(ename)
-        errors.extend(refusals)
-        if node is not None:
-            entries[ename] = node
-
+    _check_macros(spec, ns, errors)
+    entries = _named_expressions(spec, ns, errors)
     terms = _terms(entries, spec, ns, errors)
-
-    conditions: dict[str, NamedCondition] = {}
-    for mname, mdef in spec.conditions.items():
-        named, refusals = ns.condition_entry(mname)
-        errors.extend(refusals)
-        if named is not None:
-            body = Mask(named.body)
-            conditions[mname] = NamedCondition(body, body.dims, mdef.description)
-
+    conditions = _named_conditions(spec, ns, errors)
     parameter_masks = _parameter_masks(spec, ns, errors)
-
-    variables = {}
-    declared: dict[str, tuple[Expression | None, Expression | None]] = {}
-    for vname, vdef in spec.variables.items():
-        where = resolve_condition_text(vdef.where, ns, f"Variable '{vname}'", errors, vname, vdef.dims)
-        if where is not None and (refusal := self_existence(where, vname, f"Variable '{vname}'")) is not None:
-            errors.append(refusal)
-        context = f"Variable '{vname}' bounds"
-        declared[vname] = (
-            _bound(vdef.bounds.lower, ns, f'{context}.lower', errors),
-            _bound(vdef.bounds.upper, ns, f'{context}.upper', errors),
-        )
-        lower_bound, upper_bound = (
-            (Constant(0.0, dims=()), Constant(1.0, dims=())) if vdef.domain == 'binary' else declared[vname]
-        )
-        variables[vname] = Variable(
-            vdef.dims,
-            where=mask_of(where),
-            lower=lower_bound,
-            upper=upper_bound,
-            domain=vdef.domain,
-            missing=vdef.missing,
-            description=vdef.description,
-        )
-
-    constraints: dict[str, Constraint] = {}
-    for cname, cdef in spec.constraints.items():
-        context = f"Constraint '{cname}'"
-        where = resolve_condition_text(cdef.where, ns, context, errors, frame=cdef.dims)
-        if (sides := resolve_constraint_text(cdef.expression, ns, context, errors, cdef.dims)) is not None:
-            lhs, sense, rhs = sides
-            mask = mask_of(where)
-            errors.extend(_unreached_branch_refusals(context, mask, (lhs, rhs)))
-            constraints[cname] = Constraint(cdef.dims, lhs, sense, rhs, mask, description=cdef.description)
-
-    objective = None
-    if spec.objective is not None:
-        expression = resolve_expression_text(spec.objective.expression, ns, 'The objective', errors, ceiling=2)
-        if expression is not None:
-            objective = Objective(spec.objective.sense, expression, spec.objective.description)
-
-    assumptions: dict[str, Assumption] = {}
-    for aname, adef in spec.assumptions.items():
-        if (assumption := _assumption(aname, adef, ns, errors)) is not None:
-            assumptions[aname] = assumption
-
-    curves: dict[str, tuple[tuple[Expression, ...], dict[str, JoinColumns], Mask | None, Gate | None]] = {}
-    for pname, pdef in spec.piecewise.items():
-        links = resolve_links(pname, pdef, ns, errors)
-        walks = resolve_walks(pname, pdef, ns, errors)
-        where = mask_of(
-            resolve_condition_text(pdef.where, ns, f"piecewise '{pname}' where", errors, frame=(*pdef.dims, pdef.along))
-        )
-        gate = None
-        if pdef.activity is not None:
-            gate = resolve_gate(pname, pdef, variables, ns, errors)
-            if gate is None:
-                continue
-        if links is None or walks is None:
-            continue
-        if pdef.method == 'lp' and (refusal := lp_domain_refusal(pname, pdef, links)) is not None:
-            errors.append(refusal)
-        curves[pname] = (links, walks, where, gate)
-
-    linked = {pname: links for pname, (links, *_) in curves.items()}
+    variables, declared = _variables(spec, ns, errors)
+    constraints = _constraints(spec, ns, errors)
+    objective = _objective(spec, ns, errors)
+    assumptions = {
+        name: assumption
+        for name, entry in spec.assumptions.items()
+        if (assumption := _assumption(name, entry, ns, errors)) is not None
+    }
+    curves = _curves(spec, variables, ns, errors)
+    linked = {name: links for name, (links, *_) in curves.items()}
     errors.extend(_zero_divisor_refusals(spec, variables, entries, constraints, objective, linked))
     if errors:
         raise ns.error(errors)
 
-    roots = [side for c in constraints.values() for side in (c.lhs, c.rhs)]
-    if objective is not None:
-        roots.append(objective.expression)
-    roots.extend(link for links in linked.values() for link in links)
-    roots.extend(terms)
-    in_math = frozenset(node.name for node in walk(*roots) if isinstance(node, ExpressionReference))
-
-    piecewise = {}
-    for pname, (links, walks, where, gate) in curves.items():
-        piecewise[pname] = declaration_of(pname, spec.piecewise[pname], links, walks, where, gate, spec)
-        for aname, assumed in assumptions_of(pname, piecewise[pname], spec.piecewise[pname].where).items():
-            assumption = _assumption(aname, assumed, ns, errors)
-            assert assumption is not None and not errors, f'what a method assumes is stated in the language: {errors}'
-            assumptions[aname] = assumption
-
+    piecewise = _declarations(spec, curves, ns, assumptions)
+    in_math = _read_in_math(constraints, objective, linked, terms)
     program = Program(
         parameters={
             name: Parameter(pdef.dims, pdef.dtype, _missing(pdef.missing), pdef.description, parameter_masks.get(name))
@@ -252,18 +136,7 @@ def lower(spec: Spec) -> Program:
         variables=variables,
         constraints=constraints,
         objective=objective,
-        dimensions={
-            name: Dimension(
-                dtype=(labels := labels_of(spec, name)).dtype,
-                one_of=labels.one_of,
-                ordered=labels.ordered,
-                alias=ddef.alias,
-                over=ddef.members,
-                missing=ddef.missing,
-                description=ddef.description,
-            )
-            for name, ddef in spec.dimensions.items()
-        },
+        dimensions={name: _dimension(spec, name) for name in spec.dimensions},
         dimension_tables=ns.tables,
         sos={
             name: Sos(sdef.variable, sdef.along, sos_type=sdef.type, description=sdef.description)
@@ -282,21 +155,181 @@ def lower(spec: Spec) -> Program:
             for name, entry in entries.items()
         },
         conditions=conditions,
-        given=GivenTargets(
-            parameters={
-                name: GivenParameter(g.dims, g.dtype, g.description) for name, g in spec.given.parameters.items()
-            },
-            variables={name: Given(g.dims, g.description) for name, g in spec.given.variables.items()},
-            constraints={name: Given(g.dims, g.description) for name, g in spec.given.constraints.items()},
-            expressions={name: Given(g.dims, g.description) for name, g in spec.given.expressions.items()},
-            conditions={name: Given(g.dims, g.description) for name, g in spec.given.conditions.items()},
-        ),
+        given=_given(spec),
         description=spec.description,
     )
     if errors := [*emitted_name_errors(spec, program), *refused_under_where(program, spec)]:
         raise SchemaError('\n'.join(errors))
     check_spec(spec, program, declared)
     return program
+
+
+def _declarations(
+    spec: Spec,
+    curves: Mapping[str, tuple[tuple[Expression, ...], dict[str, JoinColumns], Mask | None, Gate | None]],
+    ns: Namespace,
+    assumptions: dict[str, Assumption],
+) -> dict[str, Piecewise]:
+    """Each curve's declaration; what its method assumes of the breakpoints joins *assumptions*."""
+    piecewise = {}
+    for name, (links, walks, where, gate) in curves.items():
+        piecewise[name] = declaration_of(name, spec.piecewise[name], links, walks, where, gate, spec)
+        for aname, assumed in assumptions_of(name, piecewise[name], spec.piecewise[name].where).items():
+            errors: list[str] = []
+            assumption = _assumption(aname, assumed, ns, errors)
+            assert assumption is not None and not errors, f'what a method assumes is stated in the language: {errors}'
+            assumptions[aname] = assumption
+    return piecewise
+
+
+def _read_in_math(
+    constraints: Mapping[str, Constraint],
+    objective: Objective | None,
+    linked: Mapping[str, tuple[Expression, ...]],
+    terms: Iterable[Expression],
+) -> frozenset[str]:
+    """The named expressions a constraint, the objective, a curve's link or a contribution reads."""
+    roots = [side for c in constraints.values() for side in (c.lhs, c.rhs)]
+    roots += [objective.expression] if objective is not None else []
+    roots += [link for links in linked.values() for link in links]
+    return frozenset(node.name for node in walk(*roots, *terms) if isinstance(node, ExpressionReference))
+
+
+def _check_macros(spec: Spec, ns: Namespace, errors: list[str]) -> None:
+    """Each macro template, checked by the rules a call site is before anything calls it.
+
+    A formal may shadow the spec's names but not a declared dimension, since
+    ``over=snapshot`` under a formal ``snapshot`` cannot say which it means.
+    """
+    for name, macro in spec.macros.items():
+        context = f"Macro '{name}'"
+        formals = frozenset((*macro.args, *macro.kwargs))
+        try:
+            body = parse_template(name, macro, context)
+        except ValueError as e:
+            errors.append(prefixed(context, e))
+            continue
+        errors.extend(
+            f"{context}: formal '{f}' collides with declared dimension '{f}'. Rename the formal."
+            for f in sorted(formals & ns.dimensions)
+        )
+        resolve_expression(body, ns, context, errors, formals=formals)
+
+
+def _named_expressions(spec: Spec, ns: Namespace, errors: list[str]) -> dict[str, ExpressionReference]:
+    entries: dict[str, ExpressionReference] = {}
+    for name in spec.expressions:
+        node, refusals = ns.named_entry(name)
+        errors.extend(refusals)
+        if node is not None:
+            entries[name] = node
+    return entries
+
+
+def _named_conditions(spec: Spec, ns: Namespace, errors: list[str]) -> dict[str, NamedCondition]:
+    conditions: dict[str, NamedCondition] = {}
+    for name, entry in spec.conditions.items():
+        named, refusals = ns.condition_entry(name)
+        errors.extend(refusals)
+        if named is not None:
+            body = Mask(named.body)
+            conditions[name] = NamedCondition(body, body.dims, entry.description)
+    return conditions
+
+
+def _variables(
+    spec: Spec, ns: Namespace, errors: list[str]
+) -> tuple[dict[str, Variable], dict[str, tuple[Expression | None, Expression | None]]]:
+    """Each variable, and the bounds it declares, which a binary's domain overrides in the program."""
+    variables: dict[str, Variable] = {}
+    declared: dict[str, tuple[Expression | None, Expression | None]] = {}
+    for name, vdef in spec.variables.items():
+        context = f"Variable '{name}'"
+        where = resolve_condition_text(vdef.where, ns, context, errors, name, vdef.dims)
+        if where is not None and (refusal := self_existence(where, name, context)) is not None:
+            errors.append(refusal)
+        declared[name] = (
+            _bound(vdef.bounds.lower, ns, f'{context} bounds.lower', errors),
+            _bound(vdef.bounds.upper, ns, f'{context} bounds.upper', errors),
+        )
+        lower_bound, upper_bound = (
+            (Constant(0.0, dims=()), Constant(1.0, dims=())) if vdef.domain == 'binary' else declared[name]
+        )
+        variables[name] = Variable(
+            vdef.dims,
+            where=mask_of(where),
+            lower=lower_bound,
+            upper=upper_bound,
+            domain=vdef.domain,
+            missing=vdef.missing,
+            description=vdef.description,
+        )
+    return variables, declared
+
+
+def _constraints(spec: Spec, ns: Namespace, errors: list[str]) -> dict[str, Constraint]:
+    constraints: dict[str, Constraint] = {}
+    for name, cdef in spec.constraints.items():
+        context = f"Constraint '{name}'"
+        where = resolve_condition_text(cdef.where, ns, context, errors, frame=cdef.dims)
+        if (sides := resolve_constraint_text(cdef.expression, ns, context, errors, cdef.dims)) is not None:
+            lhs, sense, rhs = sides
+            mask = mask_of(where)
+            errors.extend(_unreached_branch_refusals(context, mask, (lhs, rhs)))
+            constraints[name] = Constraint(cdef.dims, lhs, sense, rhs, mask, description=cdef.description)
+    return constraints
+
+
+def _objective(spec: Spec, ns: Namespace, errors: list[str]) -> Objective | None:
+    if spec.objective is None:
+        return None
+    expression = resolve_expression_text(spec.objective.expression, ns, 'The objective', errors, ceiling=2)
+    return None if expression is None else Objective(spec.objective.sense, expression, spec.objective.description)
+
+
+def _curves(
+    spec: Spec, variables: Mapping[str, Variable], ns: Namespace, errors: list[str]
+) -> dict[str, tuple[tuple[Expression, ...], dict[str, JoinColumns], Mask | None, Gate | None]]:
+    """Each ``piecewise:`` entry's links, walks, mask and gate, where every one of them resolves."""
+    curves = {}
+    for name, pdef in spec.piecewise.items():
+        links = resolve_links(name, pdef, ns, errors)
+        walks = resolve_walks(name, pdef, ns, errors)
+        context = f"piecewise '{name}' where"
+        where = mask_of(resolve_condition_text(pdef.where, ns, context, errors, frame=(*pdef.dims, pdef.along)))
+        gate = None
+        if pdef.activity is not None and (gate := resolve_gate(name, pdef, variables, ns, errors)) is None:
+            continue
+        if links is None or walks is None:
+            continue
+        if pdef.method == 'lp' and (refusal := lp_domain_refusal(name, pdef, links)) is not None:
+            errors.append(refusal)
+        curves[name] = (links, walks, where, gate)
+    return curves
+
+
+def _dimension(spec: Spec, name: str) -> Dimension:
+    declared, labels = spec.dimensions[name], labels_of(spec, name)
+    return Dimension(
+        dtype=labels.dtype,
+        one_of=labels.one_of,
+        ordered=labels.ordered,
+        alias=declared.alias,
+        over=declared.members,
+        missing=declared.missing,
+        description=declared.description,
+    )
+
+
+def _given(spec: Spec) -> GivenTargets:
+    given = spec.given
+    return GivenTargets(
+        parameters={name: GivenParameter(g.dims, g.dtype, g.description) for name, g in given.parameters.items()},
+        variables={name: Given(g.dims, g.description) for name, g in given.variables.items()},
+        constraints={name: Given(g.dims, g.description) for name, g in given.constraints.items()},
+        expressions={name: Given(g.dims, g.description) for name, g in given.expressions.items()},
+        conditions={name: Given(g.dims, g.description) for name, g in given.conditions.items()},
+    )
 
 
 def _terms(entries: Iterable[str], spec: Spec, ns: Namespace, errors: list[str]) -> list[ExpressionReference]:

@@ -506,19 +506,7 @@ def _named(name: str, entry: ExpressionSpec, ns: Namespace, errors: list[str]) -
         return None if body is None else ExpressionReference(name, body, dims=body.dims)
 
     found = len(errors)
-    regions: list[Region] = []
-    masks: dict[str, Condition] = {}
-    frame = entry.dims if entry.dims is not None else _valued_frame(entry, ns)
-    for case_name, case in entry.cases.items():
-        arm_context = case_context(name, case_name)
-        when = resolve_condition_text(case.when, ns, arm_context, errors, frame=frame)
-        if isinstance(when, BooleanLiteral):
-            errors.append(_constant_arm(arm_context, value=when.value))
-        elif when is not None:
-            masks[case_name] = when
-        value = resolve_expression_text(case.expression, ns, arm_context, errors, ceiling=None)
-        if when is not None and value is not None:
-            regions.append(Region(Mask(when), value))
+    regions, masks = _arms(name, entry, ns, errors)
     assert entry.otherwise is not None
     fallback = resolve_expression_text(entry.otherwise, ns, case_context(name, None), errors, ceiling=None)
     if len(errors) > found or fallback is None:
@@ -530,6 +518,27 @@ def _named(name: str, entry: ExpressionSpec, ns: Namespace, errors: list[str]) -
     every = (*regions, left_over)
     cases = Cases(every, dims=sorted_dims(*(r.value.dims for r in every), *(r.when.dims for r in every)))
     return ExpressionReference(name, cases, dims=cases.dims)
+
+
+def _arms(
+    name: str, entry: ExpressionSpec, ns: Namespace, errors: list[str]
+) -> tuple[list[Region], dict[str, Condition]]:
+    """Each case's region, and each condition not decided at load, read over the entry's frame."""
+    assert entry.cases is not None
+    regions: list[Region] = []
+    masks: dict[str, Condition] = {}
+    frame = entry.dims if entry.dims is not None else _valued_frame(entry, ns)
+    for case_name, case in entry.cases.items():
+        context = case_context(name, case_name)
+        when = resolve_condition_text(case.when, ns, context, errors, frame=frame)
+        if isinstance(when, BooleanLiteral):
+            errors.append(_constant_arm(context, value=when.value))
+        elif when is not None:
+            masks[case_name] = when
+        value = resolve_expression_text(case.expression, ns, context, errors, ceiling=None)
+        if when is not None and value is not None:
+            regions.append(Region(Mask(when), value))
+    return regions, masks
 
 
 def _valued_frame(entry: ExpressionSpec, ns: Namespace) -> frozenset[str] | None:

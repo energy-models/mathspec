@@ -659,7 +659,13 @@ def _atom(node: TypedCondition, cell: dict[Subject, Cell], grid: _Grid, through:
     subject = grid.subjects[through, id(node)]
     if None in rows or None in labels or subject not in cell:
         return None
-    value = _read(node, cell[subject], grid)
+    return _truth(node, _read(node, cell[subject], grid), cell, grid, through)
+
+
+def _truth(
+    node: TypedCondition, value: Cell, cell: dict[Subject, Cell], grid: _Grid, through: tuple[Lookup, ...]
+) -> bool | None:
+    """*node*'s truth where it reads *value*; a joined condition reads on through its lookup."""
     match node:
         case JoinedCondition(operand=operand, columns=columns):
             return value is not Special.NULL and _evaluate(operand.root, cell, grid, (*through, Lookup.of(columns)))
@@ -671,11 +677,10 @@ def _atom(node: TypedCondition, cell: dict[Subject, Cell], grid: _Grid, through:
             return bool(value)
         case DimensionTablePairComparison(op=op):
             return bool(value) if op == '==' else not value
-        case ExpressionComparison():
-            msg = 'a comparison of expressions is refused as undecidable before any cell is read'
-            raise AssertionError(msg)
-        case CountComparison() | TranslatedCondition():
-            msg = 'a condition read as a count or at a neighbour is refused as undecidable before any cell is read'
+        case ExpressionComparison() | CountComparison() | TranslatedCondition():
+            msg = (
+                'a comparison of expressions, a count or a neighbour is refused as undecidable before any cell is read'
+            )
             raise AssertionError(msg)
         case DimensionPosition(op=op, position=position):
             return _compare(value, op, position)

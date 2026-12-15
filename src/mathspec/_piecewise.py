@@ -139,6 +139,37 @@ def assumptions_of(name: str, curve: Piecewise, where: str | None) -> dict[str, 
     """
     d = curve.along
     mask, frame, exists = _masks(where, d, ragged=curve.ragged)
+    assumed = _completeness(name, curve, where, mask)
+    curvature = _curvature_required(curve)
+    if curvature is not None:
+        x, y = (link.values for link in curve.curve)
+        assumed[f'{name}_increasing'] = AssumptionSpec(
+            holds=f'{_back(x, d, 1)} < {x}',
+            where=_all_of(frame, _neighbours(d, mask)),
+            description=f"piecewise '{name}': method: {curve.method} requires strictly increasing breakpoints "
+            f"in '{x}' along '{d}'",
+        )
+        assumed[f'{name}_curvature'] = _bends(name, curve, x, y, curvature, mask=mask, frame=frame, exists=exists)
+    if curve.method == 'lp':
+        assumed[f'{name}_breakpoints'] = AssumptionSpec(
+            holds=f'count({mask or curve.curve[0].values}, over={d}) >= 2',
+            where=exists,
+            description=f"piecewise '{name}': method: lp needs at least two breakpoints per curve. Use method: "
+            f'adjacency, sos2 or convex, which hold the link to the points the curve does have.',
+        )
+    if mask is not None:
+        assumed[f'{name}_contiguous'] = AssumptionSpec(
+            holds=f'count({_edge(d, mask, "first")}, over={d}) == 1',
+            where=exists,
+            description=f"piecewise '{name}': where: {mask!r} must mark a consecutive run of at least one "
+            f'breakpoint per curve, because {_GAP[curve.method]}.',
+        )
+    return assumed
+
+
+def _completeness(name: str, curve: Piecewise, where: str | None, mask: str | None) -> dict[str, AssumptionSpec]:
+    """That every breakpoint the curve runs through has its row: one assumption for the unwalked links, one per walked link."""
+    d = curve.along
     if mask is not None:
         rewrite = f'Attach the rows, or narrow where: {mask!r} to where the curve runs.'
     elif where is not None:
@@ -164,30 +195,6 @@ def assumptions_of(name: str, curve: Piecewise, where: str | None) -> dict[str, 
                 f"row in '{link.values}' at every row of the link. A missing row does not shorten "
                 f'the curve. {rewrite}',
             )
-    curvature = _curvature_required(curve)
-    if curvature is not None:
-        x, y = (link.values for link in curve.curve)
-        assumed[f'{name}_increasing'] = AssumptionSpec(
-            holds=f'{_back(x, d, 1)} < {x}',
-            where=_all_of(frame, _neighbours(d, mask)),
-            description=f"piecewise '{name}': method: {curve.method} requires strictly increasing breakpoints "
-            f"in '{x}' along '{d}'",
-        )
-        assumed[f'{name}_curvature'] = _bends(name, curve, x, y, curvature, mask=mask, frame=frame, exists=exists)
-    if curve.method == 'lp':
-        assumed[f'{name}_breakpoints'] = AssumptionSpec(
-            holds=f'count({mask or curve.curve[0].values}, over={d}) >= 2',
-            where=exists,
-            description=f"piecewise '{name}': method: lp needs at least two breakpoints per curve. Use method: "
-            f'adjacency, sos2 or convex, which hold the link to the points the curve does have.',
-        )
-    if mask is not None:
-        assumed[f'{name}_contiguous'] = AssumptionSpec(
-            holds=f'count({_edge(d, mask, "first")}, over={d}) == 1',
-            where=exists,
-            description=f"piecewise '{name}': where: {mask!r} must mark a consecutive run of at least one "
-            f'breakpoint per curve, because {_GAP[curve.method]}.',
-        )
     return assumed
 
 

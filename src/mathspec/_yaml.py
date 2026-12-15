@@ -354,21 +354,29 @@ def normalised(node: ParsedNode) -> ParsedNode:
             terms.extend(_signed_terms(normalised(term), sign))
         return _sum(sorted(terms, key=_order))
     if isinstance(node, BinaryOperatorNode) and node.op == '*':
-        factors: list[ParsedNode] = []
-        for factor in _factors(node):
-            factors.extend(_factors(normalised(factor)))
-        factors.sort(key=str)
-        product = factors[0]
-        for factor in factors[1:]:
-            product = BinaryOperatorNode('*', product, factor)
-        return product
+        return _normalised_product(node)
     if isinstance(node, (AndNode, OrNode)):
-        items = sorted((normalised(item) for item in _chain(node)), key=partial(_chained, chain=node))
-        chained = items[0]
-        for item in items[1:]:
-            chained = type(node)(chained, item)
-        return chained
+        return _normalised_chain(node)
     return with_children(node, normalised)
+
+
+def _normalised_product(node: BinaryOperatorNode) -> ParsedNode:
+    factors: list[ParsedNode] = []
+    for factor in _factors(node):
+        factors.extend(_factors(normalised(factor)))
+    factors.sort(key=str)
+    product = factors[0]
+    for factor in factors[1:]:
+        product = BinaryOperatorNode('*', product, factor)
+    return product
+
+
+def _normalised_chain(node: AndNode | OrNode) -> ParsedNode:
+    items = sorted((normalised(item) for item in _chain(node)), key=partial(_chained, chain=node))
+    chained = items[0]
+    for item in items[1:]:
+        chained = type(node)(chained, item)
+    return chained
 
 
 def _chained(item: ParsedNode, chain: AndNode | OrNode) -> str:
