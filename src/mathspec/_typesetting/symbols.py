@@ -27,9 +27,6 @@ if TYPE_CHECKING:
 
 __all__ = ['SymbolTable', 'Symbols', 'resolve']
 
-_INDEX_ALIASES = {'snapshot': 't', 'snapshots': 't', 'time': 't', 'timestep': 't', 'timesteps': 't'}
-
-
 _GREEK = frozenset(
     {
         'alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta', 'eta', 'theta',
@@ -108,6 +105,8 @@ class Symbols:
 def resolve(program: Program, fmt: Format, table: SymbolTable) -> Symbols:
     """The [`Symbols`][] *program* prints with in *fmt*, *table* overriding the derivation.
 
+    A name the model does not choose prints upright.
+
     Raises:
         SchemaError: If *table* is written in a notation *fmt* does not read.
     """
@@ -117,13 +116,6 @@ def resolve(program: Program, fmt: Format, table: SymbolTable) -> Symbols:
             f'Write a {fmt.notation} table.'
         )
         raise SchemaError(msg)
-    name, constraint = _name_symbols(program, fmt, table)
-    index, sets = _dimension_symbols(program, fmt, table, {s for s in name.values() if len(s) == 1})
-    return Symbols(name, constraint, index, sets)
-
-
-def _name_symbols(program: Program, fmt: Format, table: SymbolTable) -> tuple[dict[str, str], dict[str, str]]:
-    """Each entry's symbol and each constraint's label; a name the model does not choose prints upright."""
     chosen = (
         frozenset(program.variables)
         | frozenset(program.given.variables)
@@ -149,55 +141,45 @@ def _name_symbols(program: Program, fmt: Format, table: SymbolTable) -> tuple[di
         n: table.names[n] if n in table.names else _derive_name_symbol(n, declared, fmt, upright=True)
         for n in (*program.constraints, *program.given.constraints)
     }
-    return name, constraint
+    index, sets = _dimension_symbols(program, fmt, table, {s for s in name.values() if len(s) == 1})
+    return Symbols(name, constraint, index, sets)
 
 
 def _dimension_symbols(
     program: Program, fmt: Format, table: SymbolTable, spoken_for: set[str]
 ) -> tuple[dict[str, str], dict[str, str]]:
-    """Each dimension's index letter and set, a letter an entry speaks for left free; an alias is its target primed."""
+    """Each dimension's index letter and set, a letter an entry speaks for left free.
+
+    An alias is its target primed: once for the first alias of a dimension by
+    name, twice for the second, and so on.
+    """
     index: dict[str, str] = {}
     sets: dict[str, str] = {}
-    taken_index, taken_set = {*spoken_for, *table.indices.values()}, set()
+    taken_index = spoken_for | set(table.indices.values())
+    taken_set: set[str] = set()
     aliases = {d: entry.alias for d, entry in program.dimensions.items() if entry.alias is not None}
     chosen = [dim for dim in program.dimensions if dim in table.indices]
     for dim in (*chosen, *(dim for dim in program.dimensions if dim not in table.indices)):
         if dim in aliases:
             continue
         overridden = dim in table.indices
-        letter = table.indices[dim] if overridden else _first_free(_index_candidates(dim), taken_index)
+        alias = {'snapshot': 't', 'snapshots': 't', 'time': 't', 'timestep': 't', 'timesteps': 't'}.get(dim)
+        letters = [*filter(str.isalpha, (alias or '') + dim.lower()), *string.ascii_lowercase, dim]
+        letter = table.indices[dim] if overridden else _first_free(letters, taken_index)
         taken_index.add(letter)
         index[dim] = letter if len(letter) <= 1 or overridden else fmt.upright(letter)
-        upper = _first_free(_set_candidates(dim, letter), taken_set)
+        first = next(filter(str.isalpha, letter), '')
+        uppers = [*map(str.upper, filter(str.isalpha, first + dim)), *string.ascii_uppercase]
+        upper = _first_free(uppers, taken_set)
         taken_set.add(upper)
         sets[dim] = table.sets[dim] if dim in table.sets else fmt.script(upper)
-    for dim, primes in _primed(aliases).items():
+    counts: dict[str, int] = {}
+    for dim in sorted(aliases):
         target = aliases[dim]
-        index[dim] = table.indices.get(dim, index[target] + primes)
+        counts[target] = counts.get(target, 0) + 1
+        index[dim] = table.indices.get(dim, index[target] + "'" * counts[target])
         sets[dim] = table.sets.get(dim, sets[target])
     return index, sets
-
-
-def _primed(aliases: dict[str, str]) -> dict[str, str]:
-    """Each alias's primes: one for the first alias of a dimension by name, two for the second, and so on."""
-    counts: dict[str, int] = {}
-    primed: dict[str, str] = {}
-    for dim in sorted(aliases):
-        counts[aliases[dim]] = counts.get(aliases[dim], 0) + 1
-        primed[dim] = "'" * counts[aliases[dim]]
-    return primed
-
-
-def _index_candidates(dim: str) -> list[str]:
-    alias = _INDEX_ALIASES.get(dim)
-    letters = [c for c in dim.lower() if c.isalpha()]
-    return [*([alias] if alias else []), *letters, *string.ascii_lowercase, dim]
-
-
-def _set_candidates(dim: str, index_letter: str) -> list[str]:
-    first = next((c for c in index_letter if c.isalpha()), '')
-    letters = [c.upper() for c in dim if c.isalpha()]
-    return [*([first.upper()] if first else []), *letters, *string.ascii_uppercase]
 
 
 def _first_free(candidates: list[str], taken: set[str]) -> str:
@@ -287,7 +269,31 @@ class SymbolTable:
         them, and the rows [`expand`][mathspec.spec.Spec.expand] writes out.
         """
         dims = set(program.dimensions)
-        everything = dims | _declared(program) | _emitted(program)
+        curves = (
+            Emitted.of(name, curve).written(
+                curve.method,
+                gated=curve.activity is not None,
+                ungated=curve.activity is not None and curve.activity.exists is not None,
+            )
+            for name, curve in program.piecewise.items()
+        )
+        sets = (EmittedSet.of(name, entry.sos_type).by_kind for name, entry in program.sos.items())
+        given = program.given
+        everything = {
+            *dims,
+            *program.parameters,
+            *given.parameters,
+            *program.variables,
+            *given.variables,
+            *program.expressions,
+            *given.expressions,
+            *program.conditions,
+            *given.conditions,
+            *program.constraints,
+            *given.constraints,
+            *(name for names in curves for name in names),
+            *(name for by_kind in sets for _, names in by_kind for name in names),
+        }
         errors = [
             *(_unknown_entry(d, 'dimensions', dims) for d in {*self.indices, *self.sets} - dims),
             *(_unknown_entry(n, 'names', everything - dims) for n in set(self.names) - everything),
@@ -295,39 +301,6 @@ class SymbolTable:
         if errors:
             raise SchemaError('\n'.join(sorted(errors)))
         return self
-
-
-def _declared(program: Program) -> set[str]:
-    """Every name *program* declares that a table entry may spell."""
-    return (
-        set(program.parameters)
-        | set(program.given.parameters)
-        | set(program.variables)
-        | set(program.given.variables)
-        | set(program.expressions)
-        | set(program.given.expressions)
-        | set(program.conditions)
-        | set(program.given.conditions)
-        | set(program.constraints)
-        | set(program.given.constraints)
-    )
-
-
-def _emitted(program: Program) -> set[str]:
-    """Every variable and constraint writing *program*'s curves and sets out would declare."""
-    curves = (
-        Emitted.of(name, curve).written(
-            curve.method,
-            gated=curve.activity is not None,
-            ungated=curve.activity is not None and curve.activity.exists is not None,
-        )
-        for name, curve in program.piecewise.items()
-    )
-    sets = (EmittedSet.of(name, entry.sos_type).by_kind for name, entry in program.sos.items())
-    return {
-        *(name for names in curves for name in names),
-        *(name for by_kind in sets for _, names in by_kind for name in names),
-    }
 
 
 def _section(raw: Mapping[str, object], name: str) -> Mapping[str, object]:
