@@ -1186,6 +1186,10 @@ class Separability:
             couples the axis without building a row, so it stands in neither
             field. The form is exactly that where [`ahead`][] is ``0``: a
             positive lookahead is neighbouring blocks overlapping by that much.
+
+    A dimension with members runs over each member, so an entry over it is
+    indexed by each member, and a sum over it ties each member it does not
+    group by.
     """
 
     dimension: str
