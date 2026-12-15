@@ -251,7 +251,7 @@ class ConditionResolver:
         condition answers the vacated coordinate itself and a grouped form
         has nobody asking for it yet.
         """
-        name = call.name.lower()
+        name = call.name
         required, usage = CONDITION_CALLS[name]
         if len(call.args) != 1:
             self.errors.append(
@@ -493,7 +493,7 @@ class ConditionResolver:
         however plain it looks. Everything else is a comparison of
         expressions.
         """
-        if isinstance(node.left, FunctionCallNode) and node.left.name.lower() == 'count':
+        if isinstance(node.left, FunctionCallNode) and node.left.name == 'count':
             return self._count(node.left, node)
         if isinstance(node.left, FunctionCallNode) and node.left.name == 'position':
             return self._position(node.left, node)
