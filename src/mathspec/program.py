@@ -24,7 +24,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields, replace
 from functools import cached_property
-from typing import TYPE_CHECKING, Literal, NamedTuple, assert_never
+from typing import TYPE_CHECKING, Literal, assert_never
 
 from mathspec._frozen import Frozen
 from mathspec.errors import did_you_mean
@@ -1757,7 +1757,10 @@ def _atom_names(atom: TypedCondition) -> frozenset[str]:
     """One leaf's entries, its dimension apart, the rule [`Mask.names_read`][] is the union of.
 
     A comparison on a dimension names no entry, since a coordinate is not data
-    to feed. Closed by ``assert_never``, as [`_atom_dims`][] is.
+    to feed. A comparison of expressions names, beyond [`parameters_of`][], the
+    table an operator reads through or is partitioned by, a named offset or
+    width, and what decides a cased value's region. Closed by
+    ``assert_never``, as [`_atom_dims`][] is.
     """
     match atom:
         case (
@@ -1771,7 +1774,19 @@ def _atom_names(atom: TypedCondition) -> frozenset[str]:
         case DimensionTablePairComparison():
             return frozenset({atom.name, atom.other})
         case ExpressionComparison():
-            return _names_under(atom.left, atom.right)
+            names: set[str] = set(parameters_of(atom.left, atom.right))
+            for node in walk(atom.left, atom.right):
+                if isinstance(node, Cases):
+                    names.update(*(region.when.names_read for region in node.regions))
+                elif isinstance(node, Join):
+                    names.add(node.columns.name)
+                elif isinstance(node, (Translate, WindowSum)):
+                    if node.partition is not None:
+                        names.add(node.partition.name)
+                    amount = node.offset if isinstance(node, Translate) else node.width
+                    if isinstance(amount, str):
+                        names.add(amount)
+            return frozenset(names)
         case CountComparison():
             return atom.condition.names_read
         case TranslatedCondition():
@@ -1782,27 +1797,6 @@ def _atom_names(atom: TypedCondition) -> frozenset[str]:
             return frozenset()
         case _:
             assert_never(atom)
-
-
-def _names_under(*expressions: Expression) -> frozenset[str]:
-    """Every parameter and dimension table the data has to supply for *expressions*, what a mask's ``names_read`` promises.
-
-    Beyond [`parameters_of`][]: the table an operator reads through or is
-    partitioned by, a named offset or width, and what decides a cased value's region.
-    """
-    names: set[str] = set(parameters_of(*expressions))
-    for node in walk(*expressions):
-        if isinstance(node, Cases):
-            names.update(*(region.when.names_read for region in node.regions))
-        elif isinstance(node, Join):
-            names.add(node.columns.name)
-        elif isinstance(node, (Translate, WindowSum)):
-            if node.partition is not None:
-                names.add(node.partition.name)
-            amount = node.offset if isinstance(node, Translate) else node.width
-            if isinstance(amount, str):
-                names.add(amount)
-    return frozenset(names)
 
 
 def _conjuncts(where: Condition) -> tuple[Condition, ...]:
@@ -1939,41 +1933,21 @@ class Advice:
 # ---------------------------------------------------------------------------
 
 
-class _Block(NamedTuple):
-    """One group of expressions the walk judges together, as the lowering's own messages label it.
-
-    ``row`` is the constraint whose rows the block builds, or ``None``: a
-    coupling reported against a block without a row is never a linking row.
-    """
-
-    label: str
-    row: str | None
-    nodes: tuple[Expression, ...]
-    mask: Mask | None
-    reductions_couple: bool
-
-
-def _built_blocks(program: Program) -> Iterator[_Block]:
-    """Every block that builds rows; a named expression is reached through the sides that read it."""
-    for name, constraint in program.constraints.items():
-        yield _Block(f"constraint '{name}'", name, (constraint.lhs, constraint.rhs), constraint.where, True)
-    for name, variable in program.variables.items():
-        bounds = tuple(side for side in (variable.lower, variable.upper) if side is not None)
-        yield _Block(f"variable '{name}'", None, bounds, variable.where, True)
-    if program.objective is not None:
-        yield _Block('the objective', None, (program.objective.expression,), None, False)
-
-
 def _separabilities(program: Program) -> dict[str, Separability]:
-    """Every axis's verdict, in one walk, since every construct that ties an axis names the axis it ties.
+    """Every axis's verdict, in one walk over every block that builds rows, since every construct that ties an axis names the axis it ties.
 
-    A sum over the axis couples a constraint row to the whole horizon and leaves
+    A named expression is reached through the sides that read it. A sum over the axis couples a constraint row to the whole horizon and leaves
     an objective separable, so ``reductions_couple`` is the block's position.
     Each coupling carries the one change to the spec that would lift it.
     """
     ties = _Ties(program)
-    for block in _built_blocks(program):
-        ties.block(block)
+    for name, constraint in program.constraints.items():
+        ties.block(f"constraint '{name}'", name, (constraint.lhs, constraint.rhs), constraint.where)
+    for name, variable in program.variables.items():
+        bounds = tuple(side for side in (variable.lower, variable.upper) if side is not None)
+        ties.block(f"variable '{name}'", None, bounds, variable.where)
+    if program.objective is not None:
+        ties.block('the objective', None, (program.objective.expression,), None, reductions_couple=False)
     for name, entry in program.sos.items():
         ties.report(
             'coupled', entry.along, f"set '{name}'", f'is a set along {entry.along} (cut only between whole sets)'
@@ -2001,24 +1975,42 @@ class _Ties:
     ) -> None:
         self.undecided[dimension][Reach(label, name, kind)] = None
 
-    def block(self, block: _Block) -> None:
-        if block.row is not None:
-            self.rows[block.label] = block.row
-        masks: list[Mask | None] = [block.mask]
-        for node in walk(*block.nodes):
+    def block(
+        self,
+        label: str,
+        row: str | None,
+        nodes: tuple[Expression, ...],
+        mask: Mask | None,
+        *,
+        reductions_couple: bool = True,
+    ) -> None:
+        """One group of expressions judged together, labelled as the lowering's own messages label it.
+
+        *row* is the constraint whose rows the block builds, or ``None``: a
+        coupling reported against a block without a row is never a linking row.
+        A coordinate read through a dimension table waits on the table and the
+        non-key columns whose labels decide the reach, as a file writes them.
+        """
+        if row is not None:
+            self.rows[label] = row
+        masks: list[Mask | None] = [mask]
+        for node in walk(*nodes):
             if isinstance(node, Cases):
                 masks.extend(region.when for region in node.regions)
             elif isinstance(node, Sum):
-                self.sum(node, block.label, reductions_couple=block.reductions_couple)
+                self.sum(node, label, reductions_couple=reductions_couple)
             elif isinstance(node, Join) and not node.columns.axes:
-                for dimension in node.columns.dropped_dims:
-                    self.waits_on(dimension, block.label, _read_through(node.columns), 'coordinate')
+                columns = node.columns
+                read = [role for role in (*columns.joined, *columns.grouped) if role in columns.table.values]
+                through = f'{columns.name}[{", ".join(read)}]' if read else columns.name
+                for dimension in columns.dropped_dims:
+                    self.waits_on(dimension, label, through, 'coordinate')
             elif isinstance(node, (Translate, WindowSum)):
-                self.step(node, block.label)
+                self.step(node, label)
         for candidate in masks:
             for atom in candidate.atoms if candidate is not None else ():
                 if isinstance(atom, DimensionPosition):
-                    self.report('restarts', atom.name, block.label, f'counts a position along {atom.name}')
+                    self.report('restarts', atom.name, label, f'counts a position along {atom.name}')
 
     def sum(self, node: Sum, label: str, *, reductions_couple: bool) -> None:
         for axis in node.over:
@@ -2068,9 +2060,3 @@ class _Ties:
                 name for name, variable in program.variables.items() if dimension not in variable.dims
             ),
         )
-
-
-def _read_through(columns: JoinColumns) -> str:
-    """The dimension whose dimension table *columns* reads, with the non-key columns whose labels decide the reach, as a file writes them."""
-    read = [role for role in (*columns.joined, *columns.grouped) if role in columns.table.values]
-    return f'{columns.name}[{", ".join(read)}]' if read else columns.name
