@@ -24,7 +24,7 @@ from mathspec._exclusivity import overlapping
 from mathspec._expression_resolver import ExpressionResolver, check_expression
 from mathspec._frozen import Frozen
 from mathspec._grammar import NO_INFINITY, parse
-from mathspec._messages import case_context, prefixed, unordered
+from mathspec._messages import case_context, prefixed
 from mathspec._syntax import AndNode, ComparisonNode, NameNode, NotNode, OrNode, nodes
 from mathspec.errors import DimensionError, LanguageError, SchemaError
 from mathspec.program import (
@@ -38,7 +38,6 @@ from mathspec.program import (
     ExpressionReference,
     Mask,
     Region,
-    VariableDefined,
     carries_variable,
 )
 from mathspec.spec import MissingBySpec
@@ -256,18 +255,6 @@ class Namespace:
         names = (n.name for n in nodes(*read) if isinstance(n, NameNode) and n.name in self.bodies)
         return tuple(dict.fromkeys(names))
 
-    def unordered(self, name: str) -> bool:
-        """Whether the declared dimension *name* is one whose order the file does not declare part of the model."""
-        return not labels_of(self.spec, name).ordered
-
-    def unordered_refusal(self, context: str, construct: str, name: str) -> str:
-        """The refusal for *construct* reading the order of the dimension *name*, with the rewrite its entry allows."""
-        return unordered(context, construct, name, self.alias_of(name), self.spec.dimensions[name].members)
-
-    def alias_of(self, name: str) -> str | None:
-        """The dimension that the declared dimension *name* is an alias of, or ``None``."""
-        return self.spec.dimensions[name].alias
-
     def kind(self, name: str) -> Literal['variable', 'parameter', 'dimension'] | None:
         """What *name* was declared as, or ``None`` where the file declares it nowhere."""
         if name in self.variables:
@@ -438,8 +425,13 @@ def resolve_constraint_text(
             f'{context}: the constraint has no comparison operator.\nGot: {text!r}\nWrite <=, >= or == between two sides.'
         )
         return None
+    if ast.op == '!=':
+        errors.append(
+            f"{context}: '!=' is not a constraint sense. Write <=, >= or ==, or move the != test to where:.\nGot: {text!r}"
+        )
+        return None
     if ast.op not in get_args(ConstraintSense):
-        errors.append(f'{context}: {_not_a_sense(ast.op)}\nGot: {text!r}')
+        errors.append(f"{context}: '{ast.op}' is not a constraint sense. Write '{ast.op}=' instead.\nGot: {text!r}")
         return None
     sense = cast('ConstraintSense', ast.op)
     found = len(errors)
@@ -457,13 +449,6 @@ def resolve_constraint_text(
         )
         return None
     return left, sense, right
-
-
-def _not_a_sense(op: str) -> str:
-    """The refusal for a constraint written with ``<``, ``>`` or ``!=``, which a solver has no row for."""
-    if op == '!=':
-        return "'!=' is not a constraint sense. Write <=, >= or ==, or move the != test to where:."
-    return f"'{op}' is not a constraint sense. Write '{op}=' instead."
 
 
 def _parsed(text: str, ns: Namespace, context: str, errors: list[str]) -> ParsedNode | None:
@@ -524,8 +509,15 @@ def _arms(
     for case_name, case in entry.cases.items():
         context = case_context(name, case_name)
         when = resolve_condition_text(case.when, ns, context, errors, frame=frame)
-        if isinstance(when, BooleanLiteral):
-            errors.append(_constant_arm(context, value=when.value))
+        if isinstance(when, BooleanLiteral) and when.value:
+            errors.append(
+                f'{context}: the mask admits every row, so no other arm can hold anywhere and `otherwise:` covers '
+                f'nothing. Write the expression without `cases:`, or narrow the `when`.'
+            )
+        elif isinstance(when, BooleanLiteral):
+            errors.append(
+                f'{context}: the mask admits no row, so this arm never applies. Delete the arm, or widen the `when`.'
+            )
         elif when is not None:
             masks[case_name] = when
         value = resolve_expression_text(case.expression, ns, context, errors, ceiling=None)
@@ -561,29 +553,3 @@ def _named_condition(
         )
         return None
     return ConditionReference(name, body)
-
-
-def self_existence(where: Condition, variable: str, context: str) -> str | None:
-    """The refusal for a variable whose own ``where:`` asks, through a named condition, whether it exists, or ``None``."""
-    if not any(isinstance(atom, VariableDefined) and atom.name == variable for atom in Mask(where).atoms):
-        return None
-    return (
-        f"{context}: variable '{variable}' asks whether it exists in its own `where:`, through a named condition, which "
-        f'nothing can answer — its `where:` is what decides where it exists. Test a parameter, or another '
-        f'variable.'
-    )
-
-
-def _constant_arm(context: str, *, value: bool) -> str:
-    """The refusal for a case arm whose mask the connectives already decided.
-
-    Cases are proved apart rather than ranked, so an always-true arm leaves
-    ``otherwise`` nothing, and an always-false one never applies.
-    """
-    if value:
-        return (
-            f'{context}: the mask admits every row, so no other arm can hold anywhere '
-            f'and `otherwise:` covers nothing. Write the expression without `cases:`, '
-            f'or narrow the `when`.'
-        )
-    return f'{context}: the mask admits no row, so this arm never applies. Delete the arm, or widen the `when`.'

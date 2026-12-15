@@ -27,7 +27,7 @@ from mathspec._grammar import (
     parse,
     unknown_operator_message,
 )
-from mathspec._messages import listed, prefixed, spelled
+from mathspec._messages import listed, prefixed, spelled, unordered
 from mathspec._syntax import (
     MAX_DEPTH,
     AndNode,
@@ -390,8 +390,8 @@ class ExpressionResolver:
         """``shift`` or ``sum_back`` from its read arguments, or ``None`` with the refusal appended."""
         along, amounts, edge = kwargs.along, kwargs.amounts, kwargs.edge
         assert along is not None, 'the call shape requires along='
-        if self.ns.unordered(along):
-            self.errors.append(self.ns.unordered_refusal(self.context, f'{operator}(along={along})', along))
+        if refusal := unordered(self.context, f'{operator}(along={along})', along, self.ns.spec):
+            self.errors.append(refusal)
             return None
         wrap, fill = edge if edge is not None else (False, None)
         if operator == 'shift':
@@ -833,7 +833,7 @@ class ExpressionResolver:
         shape = self.ns.tables[name].view(inner)
         call = f'{operator}(within={columns})'
         if shape.key == (name,) and self.ns.spec.dimensions[name].members:
-            self.errors.append(self.ns.unordered_refusal(context, call, name))
+            self.errors.append(cast('str', unordered(context, call, name, self.ns.spec)))
             return None
         if not shape.values:
             self.errors.append(

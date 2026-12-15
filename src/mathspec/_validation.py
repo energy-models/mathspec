@@ -87,23 +87,18 @@ def emitted_name_errors(spec: Spec, program: Program) -> list[str]:
         for name, curve in program.piecewise.items()
         for row in EmittedCurve.of(name, curve).reused
     ]
-    for context, by_kind in emitters:
-        errors.extend(_collisions(spec, context, by_kind))
-    errors.extend(_shared(emitters))
-    return errors
-
-
-def _shared(emitters: Iterable[tuple[str, Iterable[tuple[str, Iterable[str]]]]]) -> Iterator[str]:
-    """The refusal for each name two expansions both write, since the second would overwrite the first."""
     first: dict[tuple[str, str], str] = {}
     for context, by_kind in emitters:
-        for kind, names in by_kind:
-            for one in names:
-                if (owner := first.setdefault((kind, one), context)) != context:
-                    yield (
-                        f"{context}: its expansion writes {kind} '{one}', which {owner} also writes. Rename one of "
-                        f'the entries, or the link whose row it is.'
-                    )
+        errors.extend(_collisions(spec, context, by_kind))
+    errors.extend(
+        f"{context}: its expansion writes {kind} '{one}', which {owner} also writes. Rename one of "
+        f'the entries, or the link whose row it is.'
+        for context, by_kind in emitters
+        for kind, names in by_kind
+        for one in names
+        if (owner := first.setdefault((kind, one), context)) != context
+    )
+    return errors
 
 
 def reference_errors(spec: Spec) -> list[str]:
@@ -120,7 +115,11 @@ def reference_errors(spec: Spec) -> list[str]:
         *_sos_shapes(spec),
         *_sos_bounds(spec),
         *_piecewise_references(spec),
-        *_given_constraint_collisions(spec),
+        *(
+            f"Given constraint '{name}' is also declared under 'constraints:'. Delete one of the two."
+            for name in spec.given.constraints
+            if name in spec.constraints
+        ),
     ]
 
 
@@ -160,13 +159,6 @@ def _name_collisions(spec: Spec) -> Iterator[str]:
                 )
             else:
                 seen[name] = kind
-
-
-def _given_constraint_collisions(spec: Spec) -> Iterator[str]:
-    """A row family is either built here or given, never both; constraints sit outside the flat namespace."""
-    for name in spec.given.constraints:
-        if name in spec.constraints:
-            yield f"Given constraint '{name}' is also declared under 'constraints:'. Delete one of the two."
 
 
 def _frames(spec: Spec) -> list[tuple[str, str, Iterable[str]]]:
@@ -328,8 +320,20 @@ def _missing_by(spec: Spec) -> Iterator[str]:
         target = tables[selected.table].view(p.dims).dim(selected.columns[0])
         if target not in spec.dimensions:
             continue
-        if (labels := labels_of(spec, target).one_of) is None:
-            yield f"Parameter '{name}': missing: by: {by.by} reads dimension {_no_labels(spec, target)}"
+        declared = labels_of(spec, target)
+        if (labels := declared.one_of) is None:
+            alias = spec.dimensions[target].alias
+            source = alias if alias in spec.dimensions else target
+            shown = f"'{target}'," if source == target else f"'{target}', an alias of '{source}',"
+            head = f"Parameter '{name}': missing: by: {by.by} reads dimension {shown}"
+            if declared.members:
+                why = 'whose label is a tuple of its members, and a tuple takes no one_of'
+            elif declared.dtype != 'str':
+                why = f'of dtype {declared.dtype}, and one_of takes only str labels'
+            else:
+                yield f"{head} which lists no labels, so fill: cannot be checked. Declare one_of on '{source}'."
+                continue
+            yield f'{head} {why}, so fill: cannot be checked. Name a column over a str dimension that declares one_of.'
             continue
         yield from (
             f"Parameter '{name}': missing: by: {by.by}, and fill: names '{label}', which is not a label of "
@@ -337,21 +341,6 @@ def _missing_by(spec: Spec) -> Iterator[str]:
             for label in by.fill
             if label not in labels
         )
-
-
-def _no_labels(spec: Spec, target: str) -> str:
-    """Why *target* lists no labels, and the rewrite: ``one_of`` where the dimension that sets its labels takes one."""
-    declared = labels_of(spec, target)
-    alias = spec.dimensions[target].alias
-    source = alias if alias in spec.dimensions else target
-    shown = f"'{target}'," if source == target else f"'{target}', an alias of '{source}',"
-    if declared.members:
-        why = 'whose label is a tuple of its members, and a tuple takes no one_of'
-    elif declared.dtype != 'str':
-        why = f'of dtype {declared.dtype}, and one_of takes only str labels'
-    else:
-        return f"{shown} which lists no labels, so fill: cannot be checked. Declare one_of on '{source}'."
-    return f'{shown} {why}, so fill: cannot be checked. Name a column over a str dimension that declares one_of.'
 
 
 def _by_column(name: str, dims: Sequence[str], by: str, tables: Mapping[str, DimensionTable]) -> ColumnsNode | str:
@@ -417,10 +406,13 @@ def _bound_names(spec: Spec) -> Iterator[str]:
                 )
                 continue
             try:
-                name = _bound_parameter(val)
+                node = parse(val)
             except SchemaError as error:
                 yield f"Variable '{vname}' bounds.{side}: {error}"
                 continue
+            if isinstance(node, FunctionCallNode) and node.name == 'at' and node.args:
+                node = node.args[0]
+            name = node.name if isinstance(node, NameNode) else None
             if name in parameters:
                 dtype = parameters[name].dtype
                 if dtype not in NUMERIC_DTYPES:
@@ -436,14 +428,6 @@ def _bound_names(spec: Spec) -> Iterator[str]:
                 f'expression (got {val!r}). Precompute it as a parameter'
             )
             yield f"Variable '{vname}' bounds.{side}: {detail}."
-
-
-def _bound_parameter(text: str) -> str | None:
-    """The name a bound reads, bare or as the operand of ``at``; ``None`` for any other expression it parses to."""
-    node = parse(text)
-    if isinstance(node, FunctionCallNode) and node.name == 'at' and node.args:
-        node = node.args[0]
-    return node.name if isinstance(node, NameNode) else None
 
 
 def _sos_shapes(spec: Spec) -> Iterator[str]:
@@ -465,14 +449,8 @@ def _sos_shapes(spec: Spec) -> Iterator[str]:
                 f"'{entry.variable}' (dims {list(spec.variables[entry.variable].dims)}). Set 'along:' "
                 f'to one of these dims.'
             )
-        elif entry.type == 2 and not labels_of(spec, entry.along).ordered:
-            yield unordered(
-                context,
-                f'type: 2 along {entry.along}',
-                entry.along,
-                spec.dimensions[entry.along].alias,
-                spec.dimensions[entry.along].members,
-            )
+        elif entry.type == 2 and (refusal := unordered(context, f'type: 2 along {entry.along}', entry.along, spec)):
+            yield refusal
         elif entry.variable in claimed:
             yield (
                 f"{context}: variable '{entry.variable}' already carries the set declared by "
@@ -520,14 +498,8 @@ def _piecewise_references(spec: Spec) -> Iterator[str]:
         if pw.along not in spec.dimensions:
             yield undeclared_dimension('piecewise', name, pw.along)
             continue
-        if not labels_of(spec, pw.along).ordered:
-            yield unordered(
-                context,
-                f'along: {pw.along}',
-                pw.along,
-                spec.dimensions[pw.along].alias,
-                spec.dimensions[pw.along].members,
-            )
+        if refusal := unordered(context, f'along: {pw.along}', pw.along, spec):
+            yield refusal
         for d in pw.dims:
             if d not in spec.dimensions:
                 yield undeclared_dimension('piecewise', name, d)

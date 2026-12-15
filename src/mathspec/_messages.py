@@ -34,6 +34,8 @@ if TYPE_CHECKING:
 
     from pydantic import ValidationError
 
+    from mathspec.spec import Spec
+
 
 def listed(items: Iterable[str], *, quoted: bool = True) -> str:
     """``'a'``, ``'a' and 'b'``, ``'a', 'b' and 'c'``: one rule, so every message reads the same.
@@ -51,15 +53,17 @@ def tuples_of(dimension: str, members: Iterable[str]) -> str:
     return f'{dimension}[{", ".join(sorted(members))}]'
 
 
-def unordered(
-    context: str, construct: str, dimension: str, alias: str | None = None, members: Iterable[str] = ()
-) -> str:
-    """The refusal for *construct* reading the order of *dimension*, which is not declared ordered.
+def unordered(context: str, construct: str, dimension: str, spec: Spec) -> str | None:
+    """The refusal for *construct* reading the order of *dimension*, or ``None`` where *spec* declares it ordered.
 
-    The rewrite names the dimension *alias* is an alias of, since an alias takes
-    its order from it, and the entry over *members* where the dimension has them.
+    An alias takes its order from the dimension it aliases, so the rewrite
+    names that one, and the entry over the members where the dimension has them.
     """
-    if over := sorted(members):
+    declared = spec.dimensions[dimension]
+    alias = declared.alias
+    if spec.dimensions.get(alias or dimension, declared).ordered:
+        return None
+    if over := sorted(declared.members):
         return (
             f"{context}: {construct} reads the order of '{dimension}', which lists its members, and mathspec "
             f'orders no dimension with members. Declare the entry over {over}, with '

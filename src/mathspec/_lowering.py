@@ -39,7 +39,6 @@ from mathspec._resolution import (
     resolve_constraint_text,
     resolve_expression,
     resolve_expression_text,
-    self_existence,
 )
 from mathspec._validation import emitted_name_errors, reference_errors
 from mathspec.errors import SchemaError, did_you_mean
@@ -108,13 +107,28 @@ def lower(spec: Spec) -> Program:
         raise SchemaError('\n'.join(errors))
     ns = Namespace(spec)
     _check_macros(spec, ns, errors)
-    entries = _named_expressions(spec, ns, errors)
+    entries: dict[str, ExpressionReference] = {}
+    for name in spec.expressions:
+        node, refusals = ns.named_entry(name)
+        errors.extend(refusals)
+        if node is not None:
+            entries[name] = node
     terms = _terms(entries, spec, ns, errors)
-    conditions = _named_conditions(spec, ns, errors)
+    conditions: dict[str, NamedCondition] = {}
+    for name, entry in spec.conditions.items():
+        named, refusals = ns.condition_entry(name)
+        errors.extend(refusals)
+        if named is not None:
+            body = Mask(named.body)
+            conditions[name] = NamedCondition(body, body.dims, entry.description)
     parameter_masks = _parameter_masks(spec, ns, errors)
     variables, declared = _variables(spec, ns, errors)
     constraints = _constraints(spec, ns, errors)
-    objective = _objective(spec, ns, errors)
+    objective = None
+    if spec.objective is not None:
+        expression = resolve_expression_text(spec.objective.expression, ns, 'The objective', errors, ceiling=2)
+        if expression is not None:
+            objective = Objective(spec.objective.sense, expression, spec.objective.description)
     assumptions = {
         name: assumption
         for name, entry in spec.assumptions.items()
@@ -136,7 +150,18 @@ def lower(spec: Spec) -> Program:
         variables=variables,
         constraints=constraints,
         objective=objective,
-        dimensions={name: _dimension(spec, name) for name in spec.dimensions},
+        dimensions={
+            name: Dimension(
+                dtype=labels_of(spec, name).dtype,
+                one_of=labels_of(spec, name).one_of,
+                ordered=labels_of(spec, name).ordered,
+                alias=declared.alias,
+                over=declared.members,
+                missing=declared.missing,
+                description=declared.description,
+            )
+            for name, declared in spec.dimensions.items()
+        },
         dimension_tables=ns.tables,
         sos={
             name: Sos(sdef.variable, sdef.along, sos_type=sdef.type, description=sdef.description)
@@ -155,7 +180,13 @@ def lower(spec: Spec) -> Program:
             for name, entry in entries.items()
         },
         conditions=conditions,
-        given=_given(spec),
+        given=GivenTargets(
+            parameters={n: GivenParameter(g.dims, g.dtype, g.description) for n, g in spec.given.parameters.items()},
+            variables={n: Given(g.dims, g.description) for n, g in spec.given.variables.items()},
+            constraints={n: Given(g.dims, g.description) for n, g in spec.given.constraints.items()},
+            expressions={n: Given(g.dims, g.description) for n, g in spec.given.expressions.items()},
+            conditions={n: Given(g.dims, g.description) for n, g in spec.given.conditions.items()},
+        ),
         description=spec.description,
     )
     if errors := [*emitted_name_errors(spec, program), *refused_under_where(program, spec)]:
@@ -216,27 +247,6 @@ def _check_macros(spec: Spec, ns: Namespace, errors: list[str]) -> None:
         resolve_expression(body, ns, context, errors, formals=formals)
 
 
-def _named_expressions(spec: Spec, ns: Namespace, errors: list[str]) -> dict[str, ExpressionReference]:
-    entries: dict[str, ExpressionReference] = {}
-    for name in spec.expressions:
-        node, refusals = ns.named_entry(name)
-        errors.extend(refusals)
-        if node is not None:
-            entries[name] = node
-    return entries
-
-
-def _named_conditions(spec: Spec, ns: Namespace, errors: list[str]) -> dict[str, NamedCondition]:
-    conditions: dict[str, NamedCondition] = {}
-    for name, entry in spec.conditions.items():
-        named, refusals = ns.condition_entry(name)
-        errors.extend(refusals)
-        if named is not None:
-            body = Mask(named.body)
-            conditions[name] = NamedCondition(body, body.dims, entry.description)
-    return conditions
-
-
 def _variables(
     spec: Spec, ns: Namespace, errors: list[str]
 ) -> tuple[dict[str, Variable], dict[str, tuple[Expression | None, Expression | None]]]:
@@ -246,8 +256,14 @@ def _variables(
     for name, vdef in spec.variables.items():
         context = f"Variable '{name}'"
         where = resolve_condition_text(vdef.where, ns, context, errors, name, vdef.dims)
-        if where is not None and (refusal := self_existence(where, name, context)) is not None:
-            errors.append(refusal)
+        if where is not None and any(
+            isinstance(atom, VariableDefined) and atom.name == name for atom in Mask(where).atoms
+        ):
+            errors.append(
+                f"{context}: variable '{name}' asks whether it exists in its own `where:`, through a named "
+                f'condition, which nothing can answer — its `where:` is what decides where it exists. Test a '
+                f'parameter, or another variable.'
+            )
         declared[name] = (
             _bound(vdef.bounds.lower, ns, f'{context} bounds.lower', errors),
             _bound(vdef.bounds.upper, ns, f'{context} bounds.upper', errors),
@@ -280,13 +296,6 @@ def _constraints(spec: Spec, ns: Namespace, errors: list[str]) -> dict[str, Cons
     return constraints
 
 
-def _objective(spec: Spec, ns: Namespace, errors: list[str]) -> Objective | None:
-    if spec.objective is None:
-        return None
-    expression = resolve_expression_text(spec.objective.expression, ns, 'The objective', errors, ceiling=2)
-    return None if expression is None else Objective(spec.objective.sense, expression, spec.objective.description)
-
-
 def _curves(
     spec: Spec, variables: Mapping[str, Variable], ns: Namespace, errors: list[str]
 ) -> dict[str, tuple[tuple[Expression, ...], dict[str, JoinColumns], Mask | None, Gate | None]]:
@@ -306,30 +315,6 @@ def _curves(
             errors.append(refusal)
         curves[name] = (links, walks, where, gate)
     return curves
-
-
-def _dimension(spec: Spec, name: str) -> Dimension:
-    declared, labels = spec.dimensions[name], labels_of(spec, name)
-    return Dimension(
-        dtype=labels.dtype,
-        one_of=labels.one_of,
-        ordered=labels.ordered,
-        alias=declared.alias,
-        over=declared.members,
-        missing=declared.missing,
-        description=declared.description,
-    )
-
-
-def _given(spec: Spec) -> GivenTargets:
-    given = spec.given
-    return GivenTargets(
-        parameters={name: GivenParameter(g.dims, g.dtype, g.description) for name, g in given.parameters.items()},
-        variables={name: Given(g.dims, g.description) for name, g in given.variables.items()},
-        constraints={name: Given(g.dims, g.description) for name, g in given.constraints.items()},
-        expressions={name: Given(g.dims, g.description) for name, g in given.expressions.items()},
-        conditions={name: Given(g.dims, g.description) for name, g in given.conditions.items()},
-    )
 
 
 def _terms(entries: Iterable[str], spec: Spec, ns: Namespace, errors: list[str]) -> list[ExpressionReference]:
@@ -483,10 +468,21 @@ def _assumption(name: str, entry: AssumptionSpec, ns: Namespace, errors: list[st
     found = len(errors)
     holds, where = _assumed(entry, ns, context, errors)
     if isinstance(holds, BooleanLiteral):
-        errors.append(_decided_assumption(context, entry.holds, value=holds.value))
+        errors.append(
+            f'{context}: the condition {entry.holds!r} folds to true, so it assumes nothing of the data. '
+            f'Delete it, or name a parameter it constrains.'
+            if holds.value
+            else f'{context}: the condition {entry.holds!r} folds to false, so it holds on no data at all. '
+            f'Delete it, or write the condition the data can satisfy.'
+        )
     if isinstance(where, BooleanLiteral):
-        assert entry.where is not None, 'a `where:` the file did not write resolves to nothing'
-        errors.append(_decided_where(context, entry.where, value=where.value))
+        errors.append(
+            f'{context}: the `where:` condition {entry.where!r} folds to true, so it narrows nothing. Delete the '
+            f'`where:`.'
+            if where.value
+            else f'{context}: the `where:` condition {entry.where!r} folds to false, so the assumption is checked '
+            f'on no row. Delete the entry, or write a `where:` condition the data can satisfy.'
+        )
     for mask, key in ((holds, 'holds'), (where, 'where')):
         if mask is None or isinstance(mask, BooleanLiteral):
             continue
@@ -525,29 +521,6 @@ def _assumed(
     )
 
 
-def _decided_assumption(context: str, text: str, *, value: bool) -> str:
-    """The refusal for a condition the connectives already decided, whose data is never read."""
-    if value:
-        return (
-            f'{context}: the condition {text!r} folds to true, so it assumes nothing of the data. '
-            f'Delete it, or name a parameter it constrains.'
-        )
-    return (
-        f'{context}: the condition {text!r} folds to false, so it holds on no data at all. '
-        f'Delete it, or write the condition the data can satisfy.'
-    )
-
-
-def _decided_where(context: str, text: str, *, value: bool) -> str:
-    """The refusal for a ``where`` the connectives already decided, which narrows nothing or everything."""
-    if value:
-        return f'{context}: the `where:` condition {text!r} folds to true, so it narrows nothing. Delete the `where:`.'
-    return (
-        f'{context}: the `where:` condition {text!r} folds to false, so the assumption is checked on no row. '
-        f'Delete the entry, or write a `where:` condition the data can satisfy.'
-    )
-
-
 def _missing(missing: ParameterReading | MissingBySpec) -> ParameterMissing:
     """The program's ``missing``: a [`MissingBySpec`][mathspec.spec.MissingBySpec] sealed into a [`MissingBy`][mathspec.program.MissingBy]."""
     if isinstance(missing, MissingBySpec):
@@ -578,11 +551,21 @@ def _unreached_branch_refusals(context: str, mask: Mask | None, sides: Iterable[
         {atom.name for atom in _flattened(branch, And) if isinstance(atom, DimensionTableDefined)}
         for branch in _flattened(mask.root, Or)
     ]
-    return [
-        _branch_refusal(context, join, name in divided)
-        for name, join in sorted(spreads.items())
-        if any(t and name not in t for t in tested)
-    ]
+    refusals = []
+    for name, join in sorted(spreads.items()):
+        if not any(t and name not in t for t in tested):
+            continue
+        test = f'{join.columns.name}[{", ".join(sorted(join.columns.grouped))}]'
+        rewrite = (
+            f"Test '{test}' in every branch."
+            if name in divided
+            else f"Keep those rows at 0 with {spelled(replace(join, fill=0.0))}, or test '{test}' in every branch."
+        )
+        refusals.append(
+            f"{context}: where: is an OR, and a branch of it does not test '{test}', where {spelled(join)} is absent "
+            f'and the row with it. That branch adds no row there. {rewrite}'
+        )
+    return refusals
 
 
 def _carried(e: Expression) -> list[Join]:
@@ -608,16 +591,3 @@ def _flattened(c: Condition, kind: type[And | Or]) -> list[Condition]:
     if isinstance(c, kind):
         return _flattened(c.left, kind) + _flattened(c.right, kind)
     return [c]
-
-
-def _branch_refusal(context: str, join: Join, divided: bool) -> str:
-    test = f'{join.columns.name}[{", ".join(sorted(join.columns.grouped))}]'
-    rewrite = (
-        f"Test '{test}' in every branch."
-        if divided
-        else f"Keep those rows at 0 with {spelled(replace(join, fill=0.0))}, or test '{test}' in every branch."
-    )
-    return (
-        f"{context}: where: is an OR, and a branch of it does not test '{test}', where {spelled(join)} is absent "
-        f'and the row with it. That branch adds no row there. {rewrite}'
-    )

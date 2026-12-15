@@ -26,7 +26,7 @@ from mathspec._expression_resolver import (
     zero_divisor_refusals,
 )
 from mathspec._grammar import CONDITION_CALLS, NO_INFINITY
-from mathspec._messages import listed, tuples_of
+from mathspec._messages import listed, tuples_of, unordered
 from mathspec._syntax import (
     AndNode,
     BooleanNode,
@@ -381,10 +381,8 @@ class ConditionResolver:
                 f'not read. Step along one of {listed(list(mask.dims))}.'
             )
             return None
-        if self.ns.unordered(along.name):
-            self.errors.append(
-                self.ns.unordered_refusal(context, f'shift(<condition>, along={along.name})', along.name)
-            )
+        if refusal := unordered(context, f'shift(<condition>, along={along.name})', along.name, self.ns.spec):
+            self.errors.append(refusal)
             return None
         return TranslatedCondition(mask, along.name, int(offset.value), mask.dims)
 
@@ -595,8 +593,8 @@ class ConditionResolver:
                 f'{did_you_mean(dimension, ns.dimensions, label="Dimensions")}'
             )
             return None
-        if ns.unordered(dimension):
-            self.errors.append(ns.unordered_refusal(context, f'position({dimension})', dimension))
+        if refusal := unordered(context, f'position({dimension})', dimension, ns.spec):
+            self.errors.append(refusal)
             return None
         if within is None:
             return DimensionPosition(dimension, node.op, position)
@@ -681,7 +679,7 @@ class ConditionResolver:
         if (typed := self._typed_literal(left, op, value, dtype)) is None:
             return None
         if labelled in ns.one_of and typed not in ns.one_of[labelled]:
-            alias = ns.alias_of(labelled)
+            alias = ns.spec.dimensions[labelled].alias
             named = f"'{labelled}', an alias of '{alias}'" if alias else f"'{labelled}'"
             self.errors.append(
                 f'{context}: {typed!r} is not a label of {named}, which allows only '
@@ -726,7 +724,7 @@ class ConditionResolver:
         if dtype == 'bool':
             return f"Test the bare name, '{left}' or 'not {left}'"
         name = left.name
-        if left.column is None and self.ns.kind(name) == 'dimension' and not self.ns.unordered(name):
+        if left.column is None and self.ns.kind(name) == 'dimension' and not unordered('', '', name, self.ns.spec):
             return f'Select members by their place with position({name}) {op} n, or compare it with == or !='
         return 'Compare it with == or !=, or precompute the comparison as a boolean parameter'
 
