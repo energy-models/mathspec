@@ -142,11 +142,13 @@ def join_dims(
     lookup = columns.one_row_per_group
     named = columns.dropped if lookup else columns.added
     call = f'{"at" if lookup else "sum"}(by={columns.name}[{", ".join(named)}])'
+    declared = spec.dimensions[columns.name]
+    kind = 'its member' if declared.members else 'the dimension it is an alias of,' if declared.alias else 'its alias'
     fixed = set(fixed_columns(columns.name, spec))
     if columns.name in inner and (both := sorted(inner & fixed)):
         raise DimensionError(
             f"{context}: {call} reads through '{columns.name}', and {operand} carries both '{columns.name}' and "
-            f'its member {both} (dims {sorted(inner)}). Sum {both} out of the operand first, or declare the '
+            f'{kind} {both} (dims {sorted(inner)}). Sum {both} out of the operand first, or declare the '
             f"operand over '{columns.name}' without {both}."
         )
     if missing := sorted(set(columns.dropped_dims) - inner):

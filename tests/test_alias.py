@@ -224,3 +224,39 @@ def test_a_mapping_named_after_an_alias_of_its_subject_is_refused(dim: str):
 def test_a_mapping_named_after_an_alias_of_another_dimension_loads():
     spec = to_spec(varied(TWICE, **{'mappings.h.from_g': {'dim': 'from_g'}}))
     assert spec.program.mappings_of('h') == ('from_g',), 'the alias of g is a free mapping name under h'
+
+
+@pytest.mark.parametrize(
+    ('patch', 'message'),
+    [
+        pytest.param(
+            {
+                'mappings.g.zone': {'dim': 'h'},
+                'expressions.e': {'dims': ['h'], 'expression': 'sum(r, over=h, by=g[zone])'},
+            },
+            "sum(by=g[zone]): the columns this sum groups by, ['g', 'zone'], hold the whole key ['g']",
+            id='a-mapping-beside-an-alias',
+        ),
+        pytest.param(
+            {
+                'variables.w': {'dims': ['from_g', 'g']},
+                'expressions.e': {'dims': ['g'], 'expression': 'at(w, by=g[from_g])'},
+            },
+            "at(by=g[from_g]) reads through 'g', and the expression carries both 'g' and its alias ['from_g']",
+            id='the-dimension-beside-its-alias',
+        ),
+        pytest.param(
+            {
+                'variables.w': {'dims': ['from_g', 'g']},
+                'expressions.e': {'dims': ['g'], 'expression': 'at(w, by=from_g[g])'},
+            },
+            "and the expression carries both 'from_g' and the dimension it is an alias of, ['g']",
+            id='the-alias-beside-its-dimension',
+        ),
+    ],
+)
+def test_a_refusal_names_an_alias_as_an_alias(patch: dict[str, Any], message: str):
+    """An alias was named as a member, and a mapping beside an alias was refused as a member of the dimension."""
+    with pytest.raises(LanguageError) as caught:
+        to_spec(varied(TWICE, **patch))
+    assert message in str(caught.value)

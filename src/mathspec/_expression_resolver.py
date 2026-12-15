@@ -15,7 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, assert_never, cast
 
-from mathspec._dimensions import check_meeting, check_node, fixed_columns, joined, operand_over, sorted_dims
+from mathspec._dimensions import check_meeting, check_node, joined, operand_over, sorted_dims
 from mathspec._expansion import expand
 from mathspec._grammar import RESERVED_WORDS
 from mathspec._messages import listed, prefixed
@@ -700,7 +700,7 @@ class ExpressionResolver:
                 f'{listing[0] if listing else _columns_over(shape, plain)}.'
             )
             return None
-        if shape.key == (name,) and fixed_columns(name, ns.spec) and name not in (*from_roles, *into_roles):
+        if shape.key == (name,) and _has_fixed_columns(ns, name) and name not in (*from_roles, *into_roles):
             if name in operand.dims:
                 rewrite = f'sum({spelled(operand)}, over={name}, by={columns})'
             else:
@@ -919,6 +919,12 @@ def _lookup_rewrite(name: str, columns: tuple[str, ...], plain: tuple[str, ...],
     """
     lookup = f'at({operand}, by={name}[{", ".join(columns)}])'
     return f'sum({lookup}, over={shown(plain)})' if plain else lookup
+
+
+def _has_fixed_columns(ns: Namespace, name: str) -> bool:
+    """Whether the dimension *name* has members or is an alias, so its dimension table has a column the file does not declare."""
+    declared = ns.spec.dimensions[name]
+    return bool(declared.members) or declared.alias is not None
 
 
 def _columns_over(shape: DimensionTable, dims: tuple[str, ...]) -> str:

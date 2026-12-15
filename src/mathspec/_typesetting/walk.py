@@ -298,8 +298,8 @@ class Walk:
         alias sends each label to itself, so its read is the index it is read
         at.
         """
-        alias_of = {d: entry.alias for d, entry in self.program.dimensions.items()}
-        if read == alias_of.get(name) or name == alias_of.get(read):
+        dimensions = self.program.dimensions
+        if any((d := dimensions.get(a)) is not None and d.alias == b for a, b in ((name, read), (read, name))):
             return at[name]
         return self.format.apply(self.format.upright(read), self.format.joined([at[k] for k in table.key], ''))
 

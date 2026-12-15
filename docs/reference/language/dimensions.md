@@ -233,9 +233,9 @@ reads a mapping:
 | `sum(limit, over=from_region, by=from_region[region])` | `limit` added up to each `region`, one term each                |
 | `where: "from_region[region] == 'north'"`              | the label `north` of `from_region`                              |
 
-The second and third rows have the same result. The `at` is a lookup, which
-the typesetter prints as $`\mathrm{limit}_{r}`$, and the `sum` prints as a
-sum with one term for each region.
+The second and third rows have the same result. The typesetter prints the
+`at` as a lookup, $`\mathrm{limit}_{r}`$, and the `sum` as a sum with one
+term for each region.
 
 The two columns are the only link between the alias and its dimension. mathspec
 aligns no operand over `region` with an entry over `from_region`. With
