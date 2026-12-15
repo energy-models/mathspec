@@ -36,7 +36,7 @@ every character a notation escapes, set as text: link\_to, 100% & \#1 costs \$5 
 / $upright("p")^(upright("min"))$: `p_min` over $cal(G)$
 / $upright("susceptance")$: `susceptance` over $cal(U) times cal(U)$, $0$ where the data has no row
 / $upright("tech_cap")$: `tech_cap` over $cal(U) times cal(E)$, `absent` where the data has no row
-/ $upright("zone_cap")$: `zone_cap` over $cal(Z)$
+/ $upright("zone_cap")$: `zone_cap` over $cal(Z)$, `absent` where the data has no row
 
 == Conditions
 / $upright("dispatchable")$: `dispatchable` over $cal(G)$ --- a unit that dispatches and cannot be turned down
@@ -87,7 +87,7 @@ $ upright("dispatchable") & upright("dispatchable")_(g) & arrow.l.r.double.long 
 #set math.equation(numbering: "(1)")
 $ upright("bus_out") & 0 <= italic("bus_out")_(u,t) & <= upright("zone_cap")_(upright("zone")(u)) & forall u in cal(U), t in cal(T) \
   upright("fuel") & italic("fuel")_(g,t) & >= 0 & forall g in cal(G), t in cal(T) \
-  upright("headroom") & italic("headroom") & >= 0 & upright("where ") upright("budget") upright(" is defined") \
+  upright("headroom") & italic("headroom") & >= 0 & upright("where ") upright("budget") > 0 \
   upright("heat") & italic("heat")_(g,t) & >= 0 & forall g in cal(G), t in cal(T) \
   upright("on") & italic("on")_(g,t) & in {0, 1} & forall g in cal(G), t in cal(T) \
   upright("op_cost") & italic("op_cost")_(g,t) & >= 0 & forall g in cal(G), t in cal(T) \
@@ -196,11 +196,11 @@ $ upright("bounds_do_not_cross") & upright("p")^(upright("min"))_(g) & <= uprigh
   upright("ramps_are_gentle") & upright("load")_(u,t) - upright("load")_(u,t minus.square_(0) 1) & <= upright("budget") & forall u in cal(U), t in cal(T) colon upright("pos")(t) > 0 \
   upright("zones_agree") & upright("zone")(u) & = upright("area")(u) & forall u in cal(U) \
   upright("bus_curve_p_complete") & upright("bp_x")_(b,g) upright(" is defined") &  & forall b in cal(B), g in cal(G), t in cal(T) colon upright("load")_(upright("bus")(g),t) upright(" is defined") \
-  upright("chp_curve_complete") & upright("bp_x")_(b,g) upright(" is defined") and upright("bp_y")_(b,g) upright(" is defined") and upright("bp_heat")_(b,g) upright(" is defined") &  & forall b in cal(B), g in cal(G) \
+  upright("chp_curve_complete") & upright("bp_x")_(b,g) upright(" is defined") and upright("bp_y")_(b,g) upright(" is defined") &  & forall b in cal(B), g in cal(G) \
   upright("cost_curve_complete") & upright("bp_x")_(b,g) upright(" is defined") and upright("bp_y")_(b,g) upright(" is defined") &  & forall b in cal(B), g in cal(G) colon upright("bp_run")_(b,g) \
   upright("cost_curve_contiguous") & abs({b in cal(B) colon upright("bp_run")_(b,g) and not upright("bp_run")_(b - 1,g)}) & = 1 & forall g in cal(G) colon abs({b in cal(B) colon upright("bp_run")_(b,g)}) > 0 \
-  upright("fuel_curve_complete") & upright("bp_x")_(b,g) upright(" is defined") and upright("bp_y")_(b,g) upright(" is defined") and upright("bp_heat")_(b,g) upright(" is defined") &  & forall b in cal(B), g in cal(G) \
-  upright("hull_curve_complete") & upright("bp_x")_(b,g) upright(" is defined") and upright("bp_heat")_(b,g) upright(" is defined") &  & forall b in cal(B), g in cal(G) \
+  upright("fuel_curve_complete") & upright("bp_x")_(b,g) upright(" is defined") and upright("bp_y")_(b,g) upright(" is defined") &  & forall b in cal(B), g in cal(G) \
+  upright("hull_curve_complete") & upright("bp_x")_(b,g) upright(" is defined") &  & forall b in cal(B), g in cal(G) \
   upright("hull_curve_increasing") & upright("bp_x")_(b minus.square_(0) 1,g) & < upright("bp_x")_(b,g) & forall b in cal(B), g in cal(G) colon upright("pos")(b) > 0 \
   upright("hull_curve_curvature") & abs({b in cal(B) colon (upright("bp_heat")_(b,g) - upright("bp_heat")_(b minus.square_(0) 1,g)) dot (upright("bp_x")_(b plus.square_(0) 1,g) - upright("bp_x")_(b,g)) > (upright("bp_heat")_(b plus.square_(0) 1,g) - upright("bp_heat")_(b,g)) dot (upright("bp_x")_(b,g) - upright("bp_x")_(b minus.square_(0) 1,g)) and upright("pos")(b) > 0 and upright("pos")(b) != abs(cal(B)) - 1}) = 0 or abs({b in cal(B) colon (upright("bp_heat")_(b,g) - upright("bp_heat")_(b minus.square_(0) 1,g)) dot (upright("bp_x")_(b plus.square_(0) 1,g) - upright("bp_x")_(b,g)) < (upright("bp_heat")_(b plus.square_(0) 1,g) - upright("bp_heat")_(b,g)) dot (upright("bp_x")_(b,g) - upright("bp_x")_(b minus.square_(0) 1,g)) and upright("pos")(b) > 0 and upright("pos")(b) != abs(cal(B)) - 1}) = 0 &  & forall g in cal(G) \
   upright("lp_curve_complete") & upright("bp_x")_(b,g) upright(" is defined") and upright("bp_y")_(b,g) upright(" is defined") &  & forall b in cal(B), g in cal(G) colon upright("bp_x")_(b,g) upright(" is defined") \
@@ -210,7 +210,7 @@ $ upright("bounds_do_not_cross") & upright("p")^(upright("min"))_(g) & <= uprigh
   upright("lp_curve_contiguous") & abs({b in cal(B) colon upright("bp_x")_(b,g) upright(" is defined") and not (upright("bp_x")_(b - 1,g) upright(" is defined"))}) & = 1 & forall g in cal(G) colon abs({b in cal(B) colon upright("bp_x")_(b,g) upright(" is defined")}) > 0 \
   upright("module_curve_complete") & upright("bp_x")_(b,g) upright(" is defined") and upright("bp_y")_(b,g) upright(" is defined") &  & forall b in cal(B), g in cal(G) colon upright("bp_run")_(b,g) \
   upright("module_curve_contiguous") & abs({b in cal(B) colon upright("bp_run")_(b,g) and not upright("bp_run")_(b - 1,g)}) & = 1 & forall g in cal(G) colon abs({b in cal(B) colon upright("bp_run")_(b,g)}) > 0 \
-  upright("ramp_curve_complete") & upright("bp_x")_(b,g) upright(" is defined") and upright("bp_heat")_(b,g) upright(" is defined") &  & forall b in cal(B), g in cal(G) \
+  upright("ramp_curve_complete") & upright("bp_x")_(b,g) upright(" is defined") &  & forall b in cal(B), g in cal(G) \
   upright("ramp_curve_increasing") & upright("bp_x")_(b minus.square_(0) 1,g) & < upright("bp_x")_(b,g) & forall b in cal(B), g in cal(G) colon upright("pos")(b) > 0 \
   upright("ramp_curve_curvature") & (upright("bp_heat")_(b,g) - upright("bp_heat")_(b minus.square_(0) 1,g)) dot (upright("bp_x")_(b plus.square_(0) 1,g) - upright("bp_x")_(b,g)) & >= (upright("bp_heat")_(b plus.square_(0) 1,g) - upright("bp_heat")_(b,g)) dot (upright("bp_x")_(b,g) - upright("bp_x")_(b minus.square_(0) 1,g)) & forall b in cal(B), g in cal(G) colon upright("pos")(b) > 0 and upright("pos")(b) != abs(cal(B)) - 1 \
-  upright("ramp_curve_breakpoints") & abs({b in cal(B) colon upright("bp_x")_(b,g) upright(" is defined")}) & >= 2 & forall g in cal(G) $
+  upright("ramp_curve_breakpoints") & abs({b in cal(B) colon upright("pos")(b) > 0}) & >= 1 $

@@ -82,14 +82,6 @@ every `sos:` entry. Then write out both with `spec.expand()`:
         \left( x,\ y \right) \in \mathrm{pwl}_{b \in \mathcal{B}}(\mathrm{x}^{\mathrm{bp}}_{b},\ \mathrm{y}^{\mathrm{bp}}_{b})
         ```
 
-        _Assumptions_
-
-        **`curve_complete`**
-
-        ```math
-        \mathrm{x}^{\mathrm{bp}}_{b} \text{ is defined} \wedge \mathrm{y}^{\mathrm{bp}}_{b} \text{ is defined} \qquad \forall\, b \in \mathcal{B}
-        ```
-
 === "`expand('piecewise')`"
 
     === "YAML"
@@ -126,14 +118,6 @@ every `sos:` entry. Then write out both with `spec.expand()`:
             variable: curve_lam
             along: bp
             type: 2
-
-        assumptions:
-          curve_complete:
-            holds: x_bp AND y_bp
-            description: >-
-              piecewise 'curve': every breakpoint the curve runs through needs a row in
-              'x_bp', 'y_bp'. A missing row does not shorten the curve. Attach the rows,
-              or declare a where: that sets how far the curve runs.
         ```
 
     === "Math"
@@ -184,14 +168,6 @@ every `sos:` entry. Then write out both with `spec.expand()`:
         \left( \mathit{curve\_lam}_{b} \right)_{b \in \mathcal{B}} \in \mathrm{SOS}2
         ```
 
-        _Assumptions_
-
-        **`curve_complete`**
-
-        ```math
-        \mathrm{x}^{\mathrm{bp}}_{b} \text{ is defined} \wedge \mathrm{y}^{\mathrm{bp}}_{b} \text{ is defined} \qquad \forall\, b \in \mathcal{B}
-        ```
-
 === "`expand()`"
 
     === "YAML"
@@ -232,14 +208,6 @@ every `sos:` entry. Then write out both with `spec.expand()`:
           curve_adjacency:
             dims: [bp]
             expression: curve_lam <= (sum_back(curve_seg, along=bp, window=2))
-
-        assumptions:
-          curve_complete:
-            holds: x_bp AND y_bp
-            description: >-
-              piecewise 'curve': every breakpoint the curve runs through needs a row in
-              'x_bp', 'y_bp'. A missing row does not shorten the curve. Attach the rows,
-              or declare a where: that sets how far the curve runs.
         ```
 
     === "Math"
@@ -302,22 +270,12 @@ every `sos:` entry. Then write out both with `spec.expand()`:
         y = \sum_{b \in \mathcal{B}} \mathit{curve\_lam}_{b} \cdot \mathrm{y}^{\mathrm{bp}}_{b}
         ```
 
-        _Assumptions_
-
-        **`curve_complete`**
-
-        ```math
-        \mathrm{x}^{\mathrm{bp}}_{b} \text{ is defined} \wedge \mathrm{y}^{\mathrm{bp}}_{b} \text{ is defined} \qquad \forall\, b \in \mathcal{B}
-        ```
-
 <!-- expansion:curve:end -->
 <!-- prettier-ignore-end -->
 
 `expand('piecewise')` writes the curve out as the weights `curve_lam`, the row
 that makes them sum to one and one row per entry of `links:`. The call keeps the SOS that the curve states as an `sos:` entry,
-and `expand()` writes that SOS out too. `curve_complete`, a statement about the data
-([an assumption](../reference/language/assumptions.md)), stays in the spec
-after either call writes the curve out.
+and `expand()` writes that SOS out too.
 
 Keep this Python session open, because later steps use `spec` and `ms`.
 

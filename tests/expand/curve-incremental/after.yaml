@@ -45,11 +45,3 @@ constraints:
     expression: >-
       (y) == y_bp * (running) + sum(curve_delta * (shift(y_bp, along=bp,
       offset=-1, edge=0) - y_bp), over=bp)
-
-assumptions:
-  curve_complete:
-    holds: x_bp AND y_bp
-    description: >-
-      piecewise 'curve': every breakpoint the curve runs through needs a row in
-      'x_bp', 'y_bp'. A missing row does not shorten the curve. Attach the rows,
-      or declare a where: that sets how far the curve runs.

@@ -45,7 +45,7 @@ parameters:
   cost: { dims: [generator], missing: 0 } # a reading: the legend names it
   load: { dims: [snapshot, bus], missing: { by: "bus[zone]", fill: { north: 0, south: absent } } } # a reading per label of a mapping column: the legend lists each, then otherwise
   is_flexible: { dims: [generator], dtype: bool, missing: false }
-  zone_cap: { dims: [zone] }
+  zone_cap: { dims: [zone], missing: absent }
   corridor_cap: { dims: [corridor] } # over a dimension whose two members hold the same labels
   tech_cap: { dims: [bus, technology], missing: absent }
   link_eff: { dims: [generator, bus], where: "wiring[bus, generator]", missing: 1 }
@@ -98,7 +98,7 @@ variables:
     bounds: { lower: 0 }
   headroom: # scalar too, but masked, so the condition stands with no set beside it; 0, so the legend names the value
     dims: []
-    where: "budget"
+    where: "budget > 0"
     missing: 0
     bounds: { lower: 0 }
   weight: # the family a sos runs along

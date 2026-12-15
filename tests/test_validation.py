@@ -2092,6 +2092,14 @@ class TestRulesDecidedWithoutData:
                 id='where-a-bare-int-parameter-under-refused',
             ),
             pytest.param(
+                {'variables.p.where': 'c'},
+                (
+                    "'c' is declared dtype: float, and missing: refuses every missing row",
+                    'Declare `missing: absent` or a value, or compare the value: where: "c > 0"',
+                ),
+                id='where-a-bare-float-parameter-under-refused',
+            ),
+            pytest.param(
                 {'variables.p.where': 'tag'},
                 (
                     "'tag' is declared dtype: str, and missing: refuses every missing row",
@@ -3006,8 +3014,8 @@ def test_each_entry_is_resolved_once_however_many_readers(monkeypatch):
                 },
                 'constraints.spare': {'dims': ['snapshot', 'generator'], 'expression': 'p <= headroom'},
                 'dimensions.bp': {'dtype': 'int', 'ordered': True},
-                'parameters.bp_x': {'dims': ['generator', 'bp']},
-                'parameters.bp_y': {'dims': ['generator', 'bp']},
+                'parameters.bp_x': {'dims': ['generator', 'bp'], 'missing': 'absent'},
+                'parameters.bp_y': {'dims': ['generator', 'bp'], 'missing': 'absent'},
                 'variables.op_cost': {'dims': ['snapshot', 'generator'], 'bounds': {'lower': 0}},
                 'piecewise.curve': {
                     'along': 'bp',
@@ -3216,7 +3224,24 @@ def test_a_parameter_missing_that_reads_nothing_is_refused(dtype, written, fragm
 CURVE_UNDER_WHERE = Path(__file__).parent / 'expand' / 'curve-lp-points' / 'before.yaml'
 
 
-@pytest.mark.parametrize('parameter', ['x_bp', 'y_bp'])
+@pytest.mark.parametrize(
+    ('parameter', 'fragments'),
+    [
+        pytest.param(
+            'x_bp',
+            ("'x_bp' is declared dtype: float, and missing: refuses every missing row", 'Declare `missing: absent`'),
+            id='the-mask',
+        ),
+        pytest.param(
+            'y_bp',
+            (
+                "'y_bp' is refused where a row is missing, and it is a values parameter of",
+                'Declare missing: absent, or a value of its dtype',
+            ),
+            id='a-table-the-mask-reads-beside',
+        ),
+    ],
+)
 @pytest.mark.parametrize(
     'declared',
     [
@@ -3224,21 +3249,22 @@ CURVE_UNDER_WHERE = Path(__file__).parent / 'expand' / 'curve-lp-points' / 'befo
         pytest.param({'dims': ['bp'], 'missing': 'refused'}, id='refused-written'),
     ],
 )
-def test_a_values_table_under_a_ragged_where_is_not_refused(parameter, declared):
+def test_a_values_table_under_a_ragged_where_is_not_refused(parameter, fragments, declared):
     """`where: x_bp` with `x_bp` declared `refused` loaded, and named a mask every breakpoint is in.
 
     `refused` says the table has a row at every breakpoint, so the curve never ran short of the dimension, and the
-    refusal of a curve parameter read outside the curve suggested that reading.
+    refusal of a curve parameter read outside the curve suggested that reading. The mask itself is a bare name that
+    is true at every breakpoint, so it is refused as a bare name before the curve is read.
     """
     message = _refusal(read_yaml(CURVE_UNDER_WHERE), **{f'parameters.{parameter}': declared})
-    assert f"'{parameter}' is refused where a row is missing, and it is a values parameter of" in message
-    assert 'Declare missing: absent, or a value of its dtype' in message, 'the refusal names the rewrite'
+    for fragment in fragments:
+        assert fragment in message
 
 
 @pytest.mark.parametrize(
     'patch',
     [
-        pytest.param({'parameters.n': {'dims': ['g']}}, id='a-float'),
+        pytest.param({'parameters.n': {'dims': ['g'], 'missing': 'absent'}}, id='a-float-under-absent'),
         pytest.param({'parameters.n': {'dims': ['g'], 'dtype': 'bool'}}, id='a-flag-reads-its-value'),
         pytest.param({'parameters.n': {'dims': ['g'], 'dtype': 'int', 'missing': 0}}, id='an-int-under-a-value'),
         pytest.param({'parameters.n': {'dims': ['g'], 'dtype': 'str', 'missing': 'absent'}}, id='a-label-under-absent'),
@@ -3256,7 +3282,7 @@ def test_a_bare_parameter_whose_answer_needs_the_data_loads(patch):
     assert spec.program.variables['p'].where is not None, 'the bare name stays a mask'
 
 
-@pytest.mark.parametrize('dtype', ['int', 'str'])
+@pytest.mark.parametrize('dtype', ['int', 'float', 'str'])
 def test_a_bare_parameter_refused_at_every_label_is_refused(dtype: str):
     """A `missing: {by: ...}` that reads `refused` at every label has a row at every coordinate, as `refused` does.
 
@@ -3631,10 +3657,10 @@ def test_a_values_table_refused_at_some_label_under_a_ragged_where_is_refused(mi
     patch = {
         'dimensions.kind': {'one_of': ['end']},
         'mappings.bp.kind': {'dim': 'kind'},
-        'parameters.x_bp.missing': missing,
+        'parameters.y_bp.missing': missing,
     }
     assert (
-        f"parameter 'x_bp' reads a missing row as refused under {keys}, and it is a values parameter of piecewise "
+        f"parameter 'y_bp' reads a missing row as refused under {keys}, and it is a values parameter of piecewise "
         f"'curve' under where: 'x_bp', which sets where each curve ends. Write absent, or a value of its dtype, under "
         f'{which}.'
     ) in _refusal(read_yaml(CURVE_UNDER_WHERE), **patch)
@@ -3943,7 +3969,7 @@ def test_a_mapping_missing_that_reads_nothing_is_refused(written, fragment):
     ],
 )
 def test_a_variable_missing_that_reads_data_is_refused(written, fragment):
-    assert fragment in _refusal(**{'variables.p': {'dims': ['g'], 'where': 'c', 'missing': written}})
+    assert fragment in _refusal(**{'variables.p': {'dims': ['g'], 'where': 'c > 0', 'missing': written}})
 
 
 @pytest.mark.parametrize(
@@ -3961,7 +3987,7 @@ def test_a_variable_missing_that_reads_data_is_refused(written, fragment):
 )
 def test_a_variable_missing_outside_what_the_variable_takes_is_refused(declared, fragment):
     """The number stands for the variable where the mask leaves it out, so the file contradicted itself."""
-    assert fragment in _refusal(**{'variables.p': {'dims': ['g'], 'where': 'c', **declared}})
+    assert fragment in _refusal(**{'variables.p': {'dims': ['g'], 'where': 'c > 0', **declared}})
 
 
 def test_a_variable_missing_is_not_blamed_for_a_where_that_failed_to_load():
@@ -3984,7 +4010,7 @@ def test_a_variable_number_outside_its_bounds_loads(declared):
     A unit of one to four modules where it is a candidate has no modules elsewhere, so the number outside the mask
     lies outside the bounds by design. A parameter bound already loaded the same file.
     """
-    spec = to_spec(varied(SMALL_MODEL, **{'variables.p': {'dims': ['g'], 'where': 'c', **declared}}))
+    spec = to_spec(varied(SMALL_MODEL, **{'variables.p': {'dims': ['g'], 'where': 'c > 0', **declared}}))
     assert spec.program.variables['p'].missing == 0
 
 
@@ -3999,7 +4025,7 @@ def test_a_variable_number_outside_its_bounds_loads(declared):
     ],
 )
 def test_a_variable_missing_inside_what_the_variable_takes_loads(declared):
-    spec = to_spec(varied(SMALL_MODEL, **{'variables.p': {'dims': ['g'], 'where': 'c', **declared}}))
+    spec = to_spec(varied(SMALL_MODEL, **{'variables.p': {'dims': ['g'], 'where': 'c > 0', **declared}}))
     assert spec.program.variables['p'].missing == declared['missing']
 
 

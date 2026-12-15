@@ -358,13 +358,23 @@ A condition treats a missing row in one of three ways:
 
 - Whatever the `missing:`, a bare numeric name is true where the data has a
   row. So `where: p_nom_max` selects the rows that the data contains. Unless the
-  parameter has a [`where:`](#where), mathspec refuses a bare `int` or `str`
-  name under `refused` at load, because the condition would be true everywhere.
+  parameter has a [`where:`](#where), mathspec refuses a bare name of any
+  `dtype` but `bool` under `refused` at load, because the condition would be
+  true everywhere.
 - A comparison uses the value. So `where: efficiency <= 1` is true at a
   missing row of `efficiency` above, which is `1` there. Under `absent`, a
   comparison at a missing row is false.
 - A bare `bool` name is its value. So `where: active` is true at a missing row
   of `active` above.
+
+With `where: cost` in place of `where: active` on `p` above, mathspec prints:
+
+```text
+Variable 'p': 'cost' is declared dtype: float, and missing: refuses every missing row, so the bare name is true at every coordinate. Declare `missing: absent` or a value, or compare the value: where: "cost > 0".
+```
+
+mathspec suggests two rewrites: a `missing:` under which the data may leave a
+row out, or a comparison of the value.
 
 A value has the `dtype` of the parameter:
 
