@@ -58,12 +58,6 @@ GIVEN_KINDS = {
 
 type Source = str | Path | Mapping[str, object] | Spec
 
-IRREGULAR = {
-    'piecewise': 'piecewise curve',
-    'sos': 'special-ordered set',
-    'objective': 'objective',
-}
-
 
 def merge(fragments: Sequence[Source], description: str | None = None) -> Spec:
     """*fragments* composed as peers, each owning the math it declares.
@@ -167,18 +161,6 @@ def _author_of(read: Mapping[str, dict[str, object]], section: str, key: str) ->
     return next(name for name, sections in read.items() if key in _mapping(sections.get(section)))
 
 
-def _said(read: Mapping[str, dict[str, object]], section: str, key: str) -> object:
-    """The first description of *key* under *section*, in the order the fragments are given in."""
-    return next(
-        (
-            said
-            for sections in read.values()
-            if (said := _mapping(_mapping(sections.get(section)).get(key)).get('description'))
-        ),
-        None,
-    )
-
-
 def _read(owner: type[BaseModel], section: str, entry: object) -> BaseModel:
     """*entry* as the schema reads it, so a field written at its default and one left out read the same."""
     try:
@@ -238,7 +220,7 @@ def _agreed(
     """One section every fragment may declare, peers that say the same thing folded together.
 
     Between peers neither entry restates the other, so every field must be
-    equal: the first description is carried, and ``ordered`` folds by
+    equal: the first description, in the order the fragments are given in, is carried, and ``ordered`` folds by
     [`_ordered`][]. *owner* is the schema class that reads each entry.
     """
     merged: dict[str, object] = {}
@@ -255,7 +237,10 @@ def _agreed(
             else:
                 merged[key] = _ordered(section, merged[key], entry)
     for key, entry in merged.items():
-        if said := _said(read, section, key):
+        descriptions = (
+            _mapping(_mapping(sections.get(section)).get(key)).get('description') for sections in read.values()
+        )
+        if said := next((said for said in descriptions if said), None):
             merged[key] = {**_mapping(entry), 'description': said}
     return merged
 
@@ -370,7 +355,10 @@ def _undeclared(read: Mapping[str, dict[str, object]], merged: Mapping[str, obje
 
 
 def _acyclic(loaded: Mapping[str, Spec], terms: Mapping[str, list[tuple[str, str]]]) -> None:
-    """Refuse a term that reads its own sum through a name another fragment defines, naming the fragments that close the loop."""
+    """Refuse a term that reads its own sum through a name another fragment defines, naming the fragments that close the loop.
+
+    The loop is the names from the term to its sum along what each name reads, both ends included.
+    """
     reads: dict[str, frozenset[str]] = {}
     owner: dict[str, str] = {}
     for name, spec in loaded.items():
@@ -381,7 +369,19 @@ def _acyclic(loaded: Mapping[str, Spec], terms: Mapping[str, list[tuple[str, str
         reads[key] = reads.get(key, frozenset()) | {term for _, term in added}
     for key, added in terms.items():
         for adder, term in added:
-            if (path := _path(reads, term, key)) is None:
+            trail = {term: [term]}
+            frontier = [term]
+            path = None
+            while frontier and path is None:
+                at = frontier.pop()
+                for step in sorted(reads.get(at, ())):
+                    if step == key:
+                        path = [*trail[at], key]
+                        break
+                    if step not in trail:
+                        trail[step] = [*trail[at], step]
+                        frontier.append(step)
+            if path is None:
                 continue
             through = ', '.join(
                 f"{step!r} of '{owner[step]}'" if step in owner else f'the sum {step!r}' for step in path[1:-1]
@@ -391,21 +391,6 @@ def _acyclic(loaded: Mapping[str, Spec], terms: Mapping[str, list[tuple[str, str
                 f'{through}, so the sum would define itself. Write {term!r} from something else, or define '
                 f'{path[-2]!r} without {key!r}.'
             )
-
-
-def _path(reads: Mapping[str, frozenset[str]], start: str, goal: str) -> list[str] | None:
-    """The names from *start* to *goal* along what each name reads, both ends included, or ``None``."""
-    trail = {start: [start]}
-    frontier = [start]
-    while frontier:
-        name = frontier.pop()
-        for step in sorted(reads.get(name, ())):
-            if step == goal:
-                return [*trail[name], goal]
-            if step not in trail:
-                trail[step] = [*trail[name], step]
-                frontier.append(step)
-    return None
 
 
 def _read_elsewhere(loaded: Mapping[str, Spec], key: str, contributors: list[str]) -> None:
@@ -454,13 +439,20 @@ def _folded(
 ) -> dict[str, object]:
     """The ``given:`` section the composition still carries, once every reading a sibling introduces is checked and spent.
 
-    A reader's description fills an entry its owner left undescribed.
+    A given entry whose name a sibling introduces as another kind of thing is
+    refused. A reader's description fills an entry its owner left undescribed.
     """
     left: dict[str, object] = {}
     for kind, agreed in readings.items():
         introduced = _mapping(merged.get(kind))
         for key, entry in agreed.items():
-            _same_kind(read, merged, kind, key)
+            for other in READ_KINDS if kind in READ_KINDS else ():
+                if other != kind and key in _mapping(merged.get(other)):
+                    raise LanguageError(
+                        f"fragment '{_reader_of(read, kind, key)}' reads {key!r} as a {GIVEN_KINDS[kind]}, where "
+                        f"'{_author_of(read, other, key)}' introduces it under '{other}:'. Move it under "
+                        f"'given: {other}:'."
+                    )
             if key in introduced:
                 _fits(read, loaded, kind, key, entry, introduced[key])
             if key in introduced and (said := _mapping(entry).get('description')):
@@ -532,19 +524,6 @@ def _definer_frame(loaded: Mapping[str, Spec], key: str) -> frozenset[str]:
 READ_KINDS = ('parameters', 'variables', 'expressions', 'conditions')
 
 
-def _same_kind(read: Mapping[str, dict[str, object]], merged: Mapping[str, object], kind: str, key: str) -> None:
-    """Refuse a given entry whose name a sibling introduces as another kind of thing."""
-    if kind not in READ_KINDS:
-        return
-    for other in READ_KINDS:
-        if other != kind and key in _mapping(merged.get(other)):
-            raise LanguageError(
-                f"fragment '{_reader_of(read, kind, key)}' reads {key!r} as a {GIVEN_KINDS[kind]}, where "
-                f"'{_author_of(read, other, key)}' introduces it under '{other}:'. Move it under "
-                f"'given: {other}:'."
-            )
-
-
 def override(base: Source, patches: Sequence[Source]) -> Spec:
     """*base* with each patch laid over it in turn.
 
@@ -591,7 +570,9 @@ def _mapping(value: object) -> dict[str, object]:
 
 def _singular(section: str) -> str:
     """What one entry in *section* is called, ``sos`` and ``piecewise`` not being plurals."""
-    return IRREGULAR.get(section, section[:-1])
+    return {'piecewise': 'piecewise curve', 'sos': 'special-ordered set', 'objective': 'objective'}.get(
+        section, section[:-1]
+    )
 
 
 def _entry_class(owner: type[BaseModel], field: str) -> type[BaseModel]:
@@ -630,11 +611,23 @@ def _a(noun: str) -> str:
 
 
 def _lay_over(base: dict[str, object], patch: dict[str, object], name: str) -> dict[str, object]:
-    """One patch over one base, a section at a time, the base left as it was."""
+    """One patch over one base, a section at a time, the base left as it was.
+
+    ``given:`` is laid over one kind at a time; a kind it does not have is carried for the schema to refuse.
+    """
     laid = dict(base)
     for key, value in patch.items():
         if key == 'given':
-            laid[key] = _given(_mapping(laid.get(key)), _section(value, key, name), name)
+            given = dict(_mapping(laid.get(key)))
+            for kind, written in _section(value, key, name).items():
+                if kind in GIVEN_KINDS:
+                    entries = _section(written, f'given: {kind}:', name)
+                    given[kind] = _owned(
+                        _mapping(given.get(kind)), entries, GIVEN_KINDS[kind], _entry_class(GivenSpec, kind), name
+                    )
+                else:
+                    given[kind] = written
+            laid[key] = given
         elif key == 'mappings':
             flat = _shared(_by_read(laid.get(key)), _by_read(_section(value, key, name)), key, name)
             laid[key] = _by_subject(flat)
@@ -668,19 +661,6 @@ def _section(value: object, where: str, name: str) -> dict[str, object]:
             f'own name, or leave the section out of the patch.'
         )
     return cast('dict[str, object]', value)
-
-
-def _given(declared: dict[str, object], patch: dict[str, object], name: str) -> dict[str, object]:
-    """The ``given:`` section, one kind laid over at a time; a kind it does not have is carried for the schema to refuse."""
-    out = dict(declared)
-    for kind, written in patch.items():
-        if kind in GIVEN_KINDS:
-            cls = _entry_class(GivenSpec, kind)
-            entries = _section(written, f'given: {kind}:', name)
-            out[kind] = _owned(_mapping(out.get(kind)), entries, GIVEN_KINDS[kind], cls, name)
-        else:
-            out[kind] = written
-    return out
 
 
 def _shared(declared: dict[str, object], patch: dict[str, object], section: str, name: str) -> dict[str, object]:
@@ -844,7 +824,9 @@ def rename(source: Source, names: Mapping[str, str | None] | Callable[[str], str
         TypeError: *names* is neither a mapping nor a function.
     """
     spec = to_spec(source)
-    declared = _declared(spec)
+    declared = {name: GIVEN_KINDS[kind] for kind in GIVEN_KINDS for name in getattr(spec.given, kind)}
+    for section in (s for s in (*SHARED_SECTIONS, *OWNED_SECTIONS) if s != 'mappings'):
+        declared |= dict.fromkeys(getattr(spec, section), _singular(section))
     if isinstance(names, Mapping):
         asked = names
     elif callable(names):
@@ -854,17 +836,6 @@ def rename(source: Source, names: Mapping[str, str | None] | Callable[[str], str
         raise TypeError(msg)
     changed = _checked(asked, declared, spec)
     return to_spec(cast('dict[str, object]', _renamed(Spec, spec.to_dict(), changed)))
-
-
-def _declared(spec: Spec) -> dict[str, str]:
-    """Every name that *spec* declares or lists under ``given:``, with the kind of its entry for a refusal.
-
-    ``mappings:`` declares no name of its own: its keys are dimensions.
-    """
-    declared = {name: GIVEN_KINDS[kind] for kind in GIVEN_KINDS for name in getattr(spec.given, kind)}
-    for section in (s for s in (*SHARED_SECTIONS, *OWNED_SECTIONS) if s != 'mappings'):
-        declared |= dict.fromkeys(getattr(spec, section), _singular(section))
-    return declared
 
 
 def _checked(names: Mapping[str, str | None], declared: Mapping[str, str], spec: Spec) -> dict[str, str]:
