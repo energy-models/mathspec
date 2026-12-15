@@ -1844,7 +1844,7 @@ constraints:
 
 #### Count over a list of dimensions
 
-a count over two dims, which counts the combinations of their labels
+a count over two dimensions, which counts the combinations of their labels
 
 ```yaml
 constraints:
