@@ -720,12 +720,21 @@ In `idle_sends_nothing`, the sum has no term there and is 0. That entry has a
 row for every connection and period, which is the left join. Where nothing
 matches, its row is `sent <= 0`, and the lower bound makes `sent` 0.
 
-A full join keeps the tuples of either dimension, partner or not. Its
-`where:` keeps the coordinates that either dimension lists, and
-[`missing=0`](operators.md#missing) on each spread stands where the other
+A full join keeps the tuples of either dimension, partner or not. In
+`exclusive`, the `where:` keeps the coordinates that either dimension lists,
+and [`missing=0`](operators.md#missing) sets each spread to 0 where its own
 dimension lists no tuple:
 
 ```yaml
+dimensions:
+  unit: { dtype: str }
+  port: { dtype: str }
+  period: { dtype: int, ordered: true }
+  connection: { over: [unit, port] }
+  assignment: { over: [unit, period] }
+variables:
+  sent: { dims: [connection] }
+  busy: { dims: [assignment] }
 constraints:
   exclusive:
     dims: [unit, port, period]
@@ -737,20 +746,23 @@ constraints:
 \begin{cases} \mathit{sent}_{\left( o,\ u \right)} & \text{if } \mathit{sent}_{\left( o,\ u \right)} \text{ exists} \\ 0 & \text{otherwise} \end{cases} + \begin{cases} \mathit{busy}_{\left( p,\ u \right)} & \text{if } \mathit{busy}_{\left( p,\ u \right)} \text{ exists} \\ 0 & \text{otherwise} \end{cases} \le 1 \qquad \forall\, p \in \mathcal{P},\ o \in \mathcal{O},\ u \in \mathcal{U} \,:\, \left( o,\ u \right) \in \mathcal{C} \vee \left( p,\ u \right) \in \mathcal{A}
 ```
 
+Where a variable does not exist, its case is 0, so `exclusive` has a row at
+every coordinate that either dimension lists.
+
 Without `missing=`, each spread is absent where its dimension lists no tuple,
-and the row with it. A branch of the `OR` that tests the tuples of the other
-dimension, and not those, then adds no row, and the `OR` is the inner join.
-mathspec refuses that `where:` at load. A branch on labels or data narrows
-the rows as a plain `where:` does, and loads. With the `where:` above and the
-`exclusive` expression of the inner join, mathspec prints:
+and the row with it. A branch of the [`OR`](expressions.md#conditions) that
+tests only the tuples of the other dimension then adds no row, and the `OR` is
+the inner join. mathspec refuses that `where:` at load. A branch on labels or
+data narrows the rows as a plain `where:` does, and loads. With the `where:`
+above and the `exclusive` expression of the inner join, mathspec prints:
 
 ```text
+Constraint 'exclusive': where: is an OR, and a branch of it does not test 'assignment[period, unit]', where at(busy, by=assignment[period, unit]) is absent and the row with it. That branch adds no row there. Keep those rows at 0 with at(busy, by=assignment[period, unit], missing=0), or test 'assignment[period, unit]' in every branch.
 Constraint 'exclusive': where: is an OR, and a branch of it does not test 'connection[port, unit]', where at(sent, by=connection[port, unit]) is absent and the row with it. That branch adds no row there. Keep those rows at 0 with at(sent, by=connection[port, unit], missing=0), or test 'connection[port, unit]' in every branch.
 ```
 
-mathspec prints the same refusal for `assignment`. A cross product is no
-full join: it pairs every tuple of one dimension with every tuple of the
-other, units that differ included.
+A cross product is no full join: it pairs every tuple of one dimension with
+every tuple of the other, units that differ included.
 
 ### `missing`
 
