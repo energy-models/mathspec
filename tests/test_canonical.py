@@ -37,7 +37,7 @@ from mathspec._syntax import (
     UnaryOperatorNode,
     operand,
 )
-from tests.fixtures import DISPATCH_MODEL, EXAMPLES, SPECS, raw_of, sets_reversed, varied
+from tests.fixtures import DISPATCH_MODEL, EXAMPLES, SMALL_MODEL, SPECS, raw_of, sets_reversed, varied
 
 if TYPE_CHECKING:
     from mathspec._syntax import ParsedNode
@@ -103,6 +103,9 @@ def test_the_form_loads_and_is_already_in_the_form(path):
         pytest.param('b ** a', 'b ** a', id='nor-is-an-exponent'),
         pytest.param('shift(p, edge=0, along=t)', 'shift(p, along=t, edge=0)', id='a-calls-kwargs-are-sorted'),
         pytest.param('at(q, by=r) - p', 'at(q, by=r)\n- p', id='a-call-sorts-as-the-text-it-prints'),
+        pytest.param("at(q, missing='absent', by=r)", 'at(q, by=r)', id='at-says-absent-by-leaving-missing-out'),
+        pytest.param('at(q, missing=0, by=r)', 'at(q, by=r, missing=0)', id='and-keeps-any-other-missing'),
+        pytest.param("look(q, missing='absent')", "look(q, missing='absent')", id='and-any-other-call-keeps-it'),
     ],
 )
 def test_an_expression_is_written_one_way(written, canonical):
@@ -212,6 +215,23 @@ def test_the_order_of_the_regions_under_cases_is_no_difference():
     assert reordered.to_yaml(canonical=True) == written.to_yaml(canonical=True), 'one canonical text'
     assert reordered.to_yaml() == written.to_yaml(), 'the spec writes the regions back sorted by name'
     assert ms.to_latex(reordered) == ms.to_latex(written), 'the rows print sorted by name, otherwise last'
+
+
+def test_a_macro_passed_missing_absent_keeps_it_in_the_form():
+    """The form dropped `missing='absent'` from every call, so a macro that takes `missing` lost the keyword it
+    requires and the canonical text was refused."""
+    spec = ms.to_spec(
+        varied(
+            SMALL_MODEL,
+            **{
+                'parameters.d': {'dims': ['h']},
+                'macros.look': {'args': ['x'], 'kwargs': ['missing'], 'template': 'at(x, by=g[h], missing=missing)'},
+                'constraints.cap': {'dims': ['g'], 'expression': "p <= look(d, missing='absent')"},
+            },
+        )
+    )
+    text = spec.to_yaml(canonical=True)
+    assert ms.to_spec(text).to_yaml(canonical=True) == text, 'the form loads and is a fixed point of itself'
 
 
 def test_the_order_a_macro_lists_its_keywords_in_is_no_difference():

@@ -56,6 +56,7 @@ from mathspec.program import (
     Divide,
     Expression,
     ExpressionComparison,
+    Join,
     JoinedCondition,
     Mask,
     Multiply,
@@ -578,6 +579,11 @@ class ConditionResolver:
                     f'{context}: a condition compares expressions, and one side reads a dual. Test only parameters '
                     f'and dimension coordinates.'
                 )
+            elif (filled := _filled(side)) is not None:
+                self.errors.append(
+                    f'{context}: at(missing={filled:g}) is in a condition, and a lookup in a condition does not '
+                    f"take 'missing='. The comparison is false where the lookup reads nothing. Leave missing= out."
+                )
             else:
                 try:
                     degree.check_expression(side, context)
@@ -891,6 +897,11 @@ def _decided_count(op: str, value: float) -> str | None:
     if value == 0 and op in ('>=', '<'):
         return 'every' if op == '>=' else 'no'
     return None
+
+
+def _filled(side: Expression) -> float | None:
+    """The fill of an ``at(missing=)`` under *side*, a macro's or a named expression's included, or ``None``."""
+    return next((node.fill for node in walk(side) if isinstance(node, Join) and node.fill is not None), None)
 
 
 def _is_number(side: Expression) -> bool:

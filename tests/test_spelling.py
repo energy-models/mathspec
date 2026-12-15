@@ -43,6 +43,7 @@ def test_every_constraint_reads_back_from_its_spelling(path):
         pytest.param('-p / 2', '(-p) / 2', id='a-sign'),
         pytest.param('sum(p, over=g, by=g[h])', 'sum(p, over=[g], by=g[h])', id='a-sum-through-a-mapping'),
         pytest.param('at(r, by=g[h])', 'at(r, by=g[h])', id='a-lookup'),
+        pytest.param('at(r, by=g[h], missing=0)', 'at(r, by=g[h], missing=0)', id='a-filled-lookup'),
         pytest.param(
             "shift(p, along=g, offset=1, edge='wrap', within=g[h])",
             "shift(p, along=g, offset=1, edge='wrap', within=g[h])",

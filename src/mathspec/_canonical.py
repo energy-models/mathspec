@@ -10,12 +10,14 @@ from functools import partial
 from typing import TYPE_CHECKING, Literal, cast
 
 from mathspec._grammar import parse
+from mathspec._operators import MISSING_ABSENT
 from mathspec._syntax import (
     AndNode,
     BinaryOperatorNode,
     ColumnsNode,
     ComparisonNode,
     FunctionCallNode,
+    KeywordNode,
     NameListNode,
     OrNode,
     UnaryOperatorNode,
@@ -107,6 +109,11 @@ def _sum(terms: list[tuple[Sign, ParsedNode]]) -> ParsedNode:
     return built
 
 
+def _default(call: str, key: str, value: ParsedNode) -> bool:
+    """Whether ``key=value`` says what leaving it out says: ``missing='absent'`` of ``at``, and of no macro."""
+    return call == 'at' and key == 'missing' and value == KeywordNode(MISSING_ABSENT)
+
+
 def normalised(node: ParsedNode) -> ParsedNode:
     """*node* with every order the math and the logic do not fix put into one order.
 
@@ -128,7 +135,11 @@ def normalised(node: ParsedNode) -> ParsedNode:
         return FunctionCallNode(
             node.name,
             tuple(normalised(arg) for arg in node.args),
-            {key: normalised(value) for key, value in sorted(node.kwargs.items())},
+            {
+                key: normalised(value)
+                for key, value in sorted(node.kwargs.items())
+                if not _default(node.name, key, value)
+            },
         )
     if isinstance(node, NameListNode):
         return NameListNode(tuple(sorted(node.names)))

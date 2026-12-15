@@ -374,6 +374,12 @@ class Join:
     operand: Expression
     columns: JoinColumns
     dims: tuple[str, ...] = field(kw_only=True)
+    fill: float | None = field(default=None, kw_only=True)
+    """What ``at(x, by=…, missing=)`` stands for where the bare ``Join`` is absent: where the dimension table has no row
+    for the coordinate, where the row reads a coordinate the operand lacks, or where the operand is absent there.
+    ``None`` leaves the result absent, so the row drops; a number makes it present with that value. Always ``None``
+    on a join that opens axes.
+    """
 
 
 @dataclass(frozen=True)
@@ -1099,6 +1105,10 @@ class Footprint:
             members, as ``at(x, by=connection[unit, port])`` does. A spread is
             a [`Join`][] among ``kinds``, and only this field tells it from a
             lookup or a sum.
+        fills: Every dimension table a row or a variable bound reads through with
+            ``at(x, by=…, missing=0)``. A filled read is a [`Join`][] among
+            ``kinds`` whose [`fill`][Join.fill] is set, and only this field
+            tells it from one that drops the row.
     """
 
     quadratic: frozenset[QuadraticPosition]
@@ -1106,6 +1116,7 @@ class Footprint:
     sos_types: frozenset[SosType]
     kinds: frozenset[type[Expression]]
     spreads: frozenset[str]
+    fills: frozenset[str]
 
 
 @dataclass(frozen=True)
@@ -1334,6 +1345,7 @@ class Program:
             sos_types=frozenset(s.sos_type for s in self.sos.values()),
             kinds=frozenset(type(node) for node in nodes),
             spreads=frozenset(n.columns.name for n in nodes if isinstance(n, Join) and n.columns.spreads),
+            fills=frozenset(n.columns.name for n in nodes if isinstance(n, Join) and n.fill is not None),
         )
 
     @cached_property
