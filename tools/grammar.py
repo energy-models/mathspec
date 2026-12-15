@@ -80,7 +80,7 @@ def _spelled(name: str, definition: str) -> str:
 
 
 #: One piece of the regexes the terminals are written in: an escape, a class, an operator, or a character.
-_REGEX_PIECE = re.compile(r'\\d|\(\?:|\[\^?(?:\\.|[^\]])*\]|\\.|[()?*+|.]|.')
+_REGEX_PIECE = re.compile(r'\(\?:|\[\^?(?:\\.|[^\]])*\]|\\.|[()?*+|.]|.')
 
 #: How a W3C character class writes what a regex class escapes.
 _CLASS_ESCAPES = {'\\n': '#xA', '\\r': '#xD', '\\\\': '#x5C', '\\/': '/'}
@@ -99,9 +99,7 @@ def w3c(regex: str) -> str:
     """
     pieces = []
     for piece in _REGEX_PIECE.findall(regex):
-        if piece == '\\d':
-            pieces.append('[0-9]')
-        elif piece == '(?:':
+        if piece == '(?:':
             pieces.append('(')
         elif piece.startswith('['):
             inner = piece[1:-1]
@@ -220,7 +218,7 @@ def printed(grammar: str, top: str) -> str:
     width = max(len(name) for name in used)
     words = _listed(list(RESERVED))
     comment = (
-        f'/* [0-9] is a decimal digit of any script. In a where string, {words} match in any case, '
+        f'/* In a where string, {words} match in any case, '
         f'and NAME is none of them. In an expression, they are names. A NUMBER is not written against a NAME. */'
     )
     fence = '\n'.join(['```text', body, *(f'{name:<{width}} ::= {definitions[name]}' for name in used), comment, '```'])
