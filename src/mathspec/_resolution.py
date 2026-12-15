@@ -16,6 +16,7 @@ live in the language reference.
 
 from __future__ import annotations
 
+from graphlib import CycleError, TopologicalSorter
 from typing import TYPE_CHECKING, Literal, cast, get_args
 
 import mathspec._degree as degree
@@ -39,13 +40,12 @@ from mathspec.program import (
     ExpressionReference,
     Mask,
     Region,
-    VariableDefined,
     carries_variable,
 )
 from mathspec.spec import MissingBySpec
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
     from mathspec._exclusivity import Default
     from mathspec._syntax import ParsedNode
@@ -189,8 +189,7 @@ class Namespace:
         """The refusal for reading *name* while it is being resolved, or ``None``; *through* names the macros the read went through."""
         if name not in self._loading:
             return None
-        chain = ' -> '.join([*self._loading[self._loading.index(name) :], *through, name])
-        return f'{context}: circular {noun} reference: {chain}. Remove one reference.'
+        return circular(context, noun, [*self._loading[self._loading.index(name) :], *through, name])
 
     def condition(self, name: str, context: str, frame: frozenset[str] | None = None) -> ConditionReference:
         """The ``conditions:`` entry *name* as the node that stands where its name is written in an entry over *frame*.
@@ -398,7 +397,6 @@ def resolve_condition(
     ns: Namespace,
     context: str,
     errors: list[str],
-    self_variable: str | None = None,
     frame: frozenset[str] | None = None,
 ) -> Condition | None:
     """Read a parsed where string into typed conditions, folded as [`Mask`][] folds.
@@ -411,7 +409,7 @@ def resolve_condition(
         one ``BooleanLiteral`` — or ``None`` once anything failed, with the
         problems appended to *errors*.
     """
-    resolved = ConditionResolver(ns, context, errors, self_variable, frame).build(node)
+    resolved = ConditionResolver(ns, context, errors, frame).build(node)
     return None if resolved is None else Mask(resolved).root
 
 
@@ -420,7 +418,6 @@ def resolve_condition_text(
     ns: Namespace,
     context: str,
     errors: list[str],
-    self_variable: str | None = None,
     frame: Iterable[str] | None = None,
 ) -> Condition | None:
     """Parse and resolve one condition as [`resolve_condition`][] does, a parse failure appended to *errors*.
@@ -435,7 +432,7 @@ def resolve_condition_text(
     except ValueError as e:
         errors.append(f'{context}: {e}')
         return None
-    return resolve_condition(node, ns, context, errors, self_variable, None if frame is None else frozenset(frame))
+    return resolve_condition(node, ns, context, errors, None if frame is None else frozenset(frame))
 
 
 def resolve_expression_text(
@@ -621,20 +618,26 @@ def _named_condition(
     return ConditionReference(name, body)
 
 
-def self_existence(where: Condition, variable: str, context: str) -> str | None:
-    """The refusal for a variable whose own ``where:`` asks, through a named condition, whether it exists — or ``None``.
+def circular(context: str, noun: str, chain: list[str]) -> str:
+    """The refusal for the cycle *chain*, which starts and ends on one name."""
+    return f'{context}: circular {noun} reference: {" -> ".join(chain)}. Remove one reference.'
 
-    The condition resolver refuses the bare name; a named condition is resolved
-    under its own name, so the check runs again on the tree with every named
-    condition in it.
+
+def where_cycle(reads: Mapping[str, Iterable[str]]) -> str | None:
+    """The refusal for variables whose ``where:`` name each other in a cycle, or ``None``; *reads* maps each variable to those its ``where:`` names.
+
+    A variable's ``where:`` decides where the variable exists, so no variable
+    on a cycle has a ``where:`` that a tool can evaluate first. The cycle
+    starts at its first name in sorted order, so one file gets one message.
     """
-    if not any(isinstance(atom, VariableDefined) and atom.name == variable for atom in Mask(where).atoms):
-        return None
-    return (
-        f"{context}: variable '{variable}' asks whether it exists in its own `where:`, through a named condition, which "
-        f'nothing can answer — its `where:` is what decides where it exists. Test a parameter, or another '
-        f'variable.'
-    )
+    try:
+        TopologicalSorter(reads).prepare()
+    except CycleError as e:
+        ring: list[str] = e.args[1][:0:-1]
+        start = ring.index(min(ring))
+        chain = [*ring[start:], *ring[:start], ring[start]]
+        return circular(f"Variable '{chain[0]}'", '`where:`', chain)
+    return None
 
 
 def _constant_arm(context: str, *, value: bool) -> str:
