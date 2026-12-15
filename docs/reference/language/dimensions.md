@@ -649,8 +649,8 @@ entry is over `[unit, port, period]` unless the row names other dimensions.
 | Join               | Rows of the entry                                                                                           | Written as                                                                                                                                                            |
 | ------------------ | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Inner              | a connection and an assignment of the same unit                                                             | `at(sent, by=connection[port, unit]) + at(busy, by=assignment[period, unit])`                                                                                         |
-| Left               | every connection at every period, with `busy` at 0 where the unit has no assignment                         | `at(sent, by=connection[port, unit]) + at(busy, by=assignment[period, unit], missing=0)`                                                                              |
-| Right              | every assignment at every port, with `sent` at 0 where the unit has no connection                           | `at(sent, by=connection[port, unit], missing=0) + at(busy, by=assignment[period, unit])`                                                                              |
+| Left               | every connection at every period, with `busy` at 0 where the unit has no assignment in that period          | `at(sent, by=connection[port, unit]) + at(busy, by=assignment[period, unit], missing=0)`                                                                              |
+| Right              | every assignment at every port, with `sent` at 0 where the unit has no connection at that port              | `at(sent, by=connection[port, unit], missing=0) + at(busy, by=assignment[period, unit])`                                                                              |
 | Full               | the rows of the left and the right join                                                                     | `where: connection[port, unit] OR assignment[period, unit]`, with `at(sent, by=connection[port, unit], missing=0) + at(busy, by=assignment[period, unit], missing=0)` |
 | Semi               | over `[unit, port]`, the pairs that `connection` lists                                                      | `where: connection[port, unit]`                                                                                                                                       |
 | Anti               | over `[unit, port]`, the pairs that `connection` does not list                                              | `where: NOT connection[port, unit]`                                                                                                                                   |
@@ -786,9 +786,11 @@ every other coordinate too, and the entry has a row at every unit, port and
 period.
 
 A left, right or full join has no empty column. An entry has a label in
-every column of its `dims:`, so where a tuple has no partner, the join has a
-row at every label of the partner's dimension, and the operand from that
-dimension is 0 there.
+every column of its `dims:`, so the join has a row at every label of the
+partner's dimension, and the operand from that dimension is 0 where the
+partner lists no tuple. A unit with a partner gets such rows too: `u1` has an
+assignment at period 1 only, so the left join's row for `u1` and `p1` at
+period 2 is `sent + 0`.
 
 Without `missing=`, each spread is absent where its dimension lists no tuple,
 and the row with it. A branch of the `OR` that tests the tuples of the other

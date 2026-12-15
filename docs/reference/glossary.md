@@ -167,7 +167,7 @@ each season of a year ([partitions](language/mappings.md#partitions)).
 A join is an entry whose rows come from the tuples of two dimensions, such as
 `connection` and `assignment`, which share the member `unit`. The language has
 no join operator. Every kind of join, from inner and left to anti and self, is
-written with `at`, `sum` and `where:` ([joins](language/dimensions.md#joins)).
+written with `at`, `sum`, `where:` and `dims:` ([joins](language/dimensions.md#joins)).
 
 ## Label
 
