@@ -21,7 +21,7 @@ from dataclasses import dataclass, replace
 from enum import Enum
 from typing import TYPE_CHECKING, Literal, assert_never
 
-from mathspec.errors import listed
+from mathspec._messages import listed
 from mathspec.program import (
     And,
     BooleanLiteral,

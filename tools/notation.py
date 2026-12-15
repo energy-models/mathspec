@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING
 
 from mathspec._typesetting import to_markdown
 from mathspec._validation import to_spec
-from mathspec.spec import PIECEWISE_METHODS
+from mathspec.spec import _PIECEWISE_METHODS
 from tools._page import ROOT, sidecar_for, splice, split_math, without_header
 from tools._page import main as page_main
 
@@ -32,7 +32,7 @@ MODEL = ROOT / 'tests' / 'typesetting' / 'golden' / 'model.yaml'
 
 #: One spec per ``method:``, because each states the curve its own way, and a
 #: section showing one of them would be showing part of the construct. ``tests/test_docs.py`` holds these keys to
-#: :data:`mathspec.spec.PIECEWISE_METHODS`, so a method added to the
+#: :data:`mathspec.program.PiecewiseMethod`, so a method added to the
 #: language arrives here or the page stops claiming to be all of them.
 #:
 #: They come from real specs rather than from the fixture because a caption
@@ -388,7 +388,7 @@ def _curves() -> list[str]:
         assert found, f'{source.name} declares no piecewise entry with method: {method}'
         for entry in found:
             row = _row(entry, heading, stated)
-            caption = f'`method: {method}` \N{EM DASH} {PIECEWISE_METHODS[method]}, in `{source.relative_to(ROOT)}`.'
+            caption = f'`method: {method}` \N{EM DASH} {_PIECEWISE_METHODS[method]}, in `{source.relative_to(ROOT)}`.'
             derived = [math for label, math in stated.items() if label.startswith(f'{entry.name} ')]
             assumed = (
                 '\n\n'.join(['What the method assumes of the numbers attached to it:', *derived]) if derived else ''

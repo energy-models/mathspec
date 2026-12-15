@@ -23,9 +23,11 @@ from mathspec._condition_resolver import ConditionResolver
 from mathspec._dimensions import sorted_dims
 from mathspec._exclusivity import overlapping
 from mathspec._expression_resolver import ExpressionResolver
+from mathspec._frozen import Frozen
 from mathspec._grammar import NO_INFINITY, parse
+from mathspec._messages import case_context, prefixed, unordered
 from mathspec._syntax import AndNode, ComparisonNode, NameNode, NotNode, OrNode, nodes
-from mathspec.errors import DimensionError, LanguageError, SchemaError, case_context, prefixed, unordered
+from mathspec.errors import DimensionError, LanguageError, SchemaError
 from mathspec.program import (
     BooleanLiteral,
     Cases,
@@ -40,7 +42,7 @@ from mathspec.program import (
     VariableDefined,
     carries_variable,
 )
-from mathspec.spec import MissingBySpec, dimension_tables_of, labels_of
+from mathspec.spec import MissingBySpec
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -48,10 +50,41 @@ if TYPE_CHECKING:
     from mathspec._exclusivity import Default
     from mathspec._syntax import ParsedNode
     from mathspec.program import DeclaredDtype
-    from mathspec.spec import ConditionSpec, ExpressionSpec, Spec
+    from mathspec.spec import ConditionSpec, DimensionSpec, ExpressionSpec, Spec
 
 
 NameKind = Literal['variable', 'parameter', 'dimension']
+
+
+def labels_of(spec: Spec, name: str) -> DimensionSpec:
+    """The declaration that sets the dtype, labels and order of dimension *name*: its own, or that of the one it aliases."""
+    declared = spec.dimensions[name]
+    return spec.dimensions.get(declared.alias, declared) if declared.alias is not None else declared
+
+
+def dimension_tables_of(spec: Spec) -> dict[str, DimensionTable]:
+    """The dimension table of each dimension that has an alias, members or mappings, under the name of the dimension.
+
+    The key of a dimension table is the dimension itself. Its non-key columns are the
+    dimension it aliases or its members, each named after its dimension, and
+    its mappings, each named as the file names it. A mapping under
+    ``missing: absent`` is [`partial`][mathspec.program.DimensionTable.partial]. A
+    dimension with members also has the [`flat`][mathspec.program.DimensionTable.flat]
+    view of the same dimension table, whose key is the members. A subject that is no
+    declared dimension is left out, and the load refuses it.
+    """
+    tables: dict[str, DimensionTable] = {}
+    for name, d in spec.dimensions.items():
+        mappings = spec.mappings.get(name, Frozen({}))
+        fixed = ((d.alias, d.alias),) if d.alias in spec.dimensions else tuple((m, m) for m in d.members)
+        if not (fixed or mappings):
+            continue
+        mapped = tuple(sorted((role, m.dim) for role, m in mappings.items()))
+        partial = tuple(sorted(role for role, m in mappings.items() if m.missing == 'absent'))
+        flat = DimensionTable((*fixed, *mapped), tuple(m for m, _ in fixed), d.missing, partial) if d.members else None
+        values = tuple(sorted((*fixed, *mapped)))
+        tables[name] = DimensionTable(((name, name), *values), (name,), partial=partial, flat=flat)
+    return tables
 
 
 class Namespace:

@@ -22,6 +22,7 @@ from mathspec._dimensions import check_spec
 from mathspec._divisors import spared_by, zero_divisor_refusals
 from mathspec._expansion import parse_template
 from mathspec._grammar import columns_of
+from mathspec._messages import prefixed
 from mathspec._piecewise import (
     assumptions_of,
     declaration_of,
@@ -33,6 +34,7 @@ from mathspec._piecewise import (
 )
 from mathspec._resolution import (
     Namespace,
+    labels_of,
     mask_of,
     resolve_condition_text,
     resolve_constraint_text,
@@ -41,7 +43,7 @@ from mathspec._resolution import (
     self_existence,
 )
 from mathspec._validation import emitted_name_errors, reference_errors
-from mathspec.errors import SchemaError, did_you_mean, prefixed
+from mathspec.errors import SchemaError, did_you_mean
 from mathspec.program import (
     Assumption,
     BooleanLiteral,
@@ -65,7 +67,7 @@ from mathspec.program import (
     variables_of,
     walk,
 )
-from mathspec.spec import MissingBySpec, labels_of
+from mathspec.spec import MissingBySpec
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
