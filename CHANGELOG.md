@@ -12,6 +12,7 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 
 ## Upcoming version
 
+- fix: mathspec requires pydantic 2.12 and pyyaml 6.0.1 ([#1109](https://github.com/energy-models/mathspec/pull/1109))
 - docs: the pages match the 0.5.0 language ([#1108](https://github.com/energy-models/mathspec/pull/1108))
 - refactor: no dead code is left from the 0.5.0 rewrites ([#1107](https://github.com/energy-models/mathspec/pull/1107))
 - feat(language)!: the language has no infinite value ([#1102](https://github.com/energy-models/mathspec/pull/1102))
