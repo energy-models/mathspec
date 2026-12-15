@@ -59,7 +59,7 @@ parameters:
   cost: { dims: [generator], missing: 0 } # a reading: the legend names it
   load: { dims: [snapshot, bus], missing: { by: "bus[zone]", fill: { north: 0, south: absent } } } # a reading per label of a mapping column: the legend lists each, then otherwise
   is_flexible: { dims: [generator], dtype: bool, missing: false }
-  zone_cap: { dims: [zone] }
+  zone_cap: { dims: [zone], missing: absent }
   corridor_cap: { dims: [corridor] } # over a dimension whose two members hold the same labels
   tech_cap: { dims: [bus, technology], missing: absent }
   link_eff: { dims: [generator, bus], where: "wiring[bus, generator]", missing: 1 }
@@ -114,7 +114,7 @@ parameters:
 | $`\mathrm{p}^{\mathrm{min}}`$ | `p_min` over $`\mathcal{G}`$ |
 | $`\mathrm{susceptance}`$ | `susceptance` over $`\mathcal{U} \times \mathcal{U}`$, $`0`$ where the data has no row |
 | $`\mathrm{tech\_cap}`$ | `tech_cap` over $`\mathcal{U} \times \mathcal{E}`$, `absent` where the data has no row |
-| $`\mathrm{zone\_cap}`$ | `zone_cap` over $`\mathcal{Z}`$ |
+| $`\mathrm{zone\_cap}`$ | `zone_cap` over $`\mathcal{Z}`$, `absent` where the data has no row |
 
 #### Conditions
 
@@ -339,13 +339,13 @@ scalar too, but masked, so the condition stands with no set beside it; 0, so the
 variables:
   headroom:
     dims: []
-    where: "budget"
+    where: "budget > 0"
     missing: 0
     bounds: { lower: 0 }
 ```
 
 ```math
-\mathit{headroom} \ge 0 \qquad \text{where } \mathrm{budget} \text{ is defined}
+\mathit{headroom} \ge 0 \qquad \text{where } \mathrm{budget} > 0
 ```
 
 #### Variable in a special ordered set
@@ -1251,10 +1251,6 @@ Written out by `spec.expand()`:
 \mathit{shipment}_{m,p} = \sum_{b \in \mathcal{B}} \lambda_{b,m,p} \cdot \mathrm{x}_{b} \qquad \forall\, m \in \mathcal{M},\ p \in \mathcal{P}
 ```
 
-```math
-\mathrm{x}_{b} \text{ is defined} \wedge \mathrm{y}_{b} \text{ is defined} \qquad \forall\, b \in \mathcal{B}
-```
-
 #### SOS2 method
 
 `method: sos2` — the same weights, restricted by a set the solver branches on (the sos rules), in `examples/sos.yaml`.
@@ -1305,10 +1301,6 @@ Written out by `spec.expand()`:
 
 ```math
 \left( \lambda_{b,g,t} \right)_{b \in \mathcal{B}} \in \mathrm{SOS}2 \qquad \forall\, g \in \mathcal{G},\ t \in \mathcal{T}
-```
-
-```math
-\mathrm{x}_{b,g} \text{ is defined} \wedge \mathrm{y}_{b,g} \text{ is defined} \qquad \forall\, b \in \mathcal{B},\ g \in \mathcal{G}
 ```
 
 #### Incremental method
@@ -1431,10 +1423,6 @@ Written out by `spec.expand()`:
 ```
 
 ```math
-\mathrm{x}_{b,g} \text{ is defined} \wedge \mathrm{y}_{b,g} \text{ is defined} \qquad \forall\, b \in \mathcal{B},\ g \in \mathcal{G}
-```
-
-```math
 \lvert \{ b \in \mathcal{B} \,:\, \left( \mathrm{y}_{b,g} - \mathrm{y}_{b \boxminus_{0} 1,g} \right) \cdot \left( \mathrm{x}_{b \boxplus_{0} 1,g} - \mathrm{x}_{b,g} \right) > \left( \mathrm{y}_{b \boxplus_{0} 1,g} - \mathrm{y}_{b,g} \right) \cdot \left( \mathrm{x}_{b,g} - \mathrm{x}_{b \boxminus_{0} 1,g} \right) \wedge \mathrm{pos}(b) > 0 \wedge \mathrm{pos}(b) \neq \lvert \mathcal{B} \rvert - 1 \} \rvert = 0 \vee \lvert \{ b \in \mathcal{B} \,:\, \left( \mathrm{y}_{b,g} - \mathrm{y}_{b \boxminus_{0} 1,g} \right) \cdot \left( \mathrm{x}_{b \boxplus_{0} 1,g} - \mathrm{x}_{b,g} \right) < \left( \mathrm{y}_{b \boxplus_{0} 1,g} - \mathrm{y}_{b,g} \right) \cdot \left( \mathrm{x}_{b,g} - \mathrm{x}_{b \boxminus_{0} 1,g} \right) \wedge \mathrm{pos}(b) > 0 \wedge \mathrm{pos}(b) \neq \lvert \mathcal{B} \rvert - 1 \} \rvert = 0 \qquad \forall\, g \in \mathcal{G}
 ```
 
@@ -1486,11 +1474,7 @@ Written out by `spec.expand()`:
 ```
 
 ```math
-\lvert \{ b \in \mathcal{B} \,:\, \mathrm{x}_{b,g} \text{ is defined} \} \rvert \ge 2 \qquad \forall\, g \in \mathcal{G}
-```
-
-```math
-\mathrm{x}_{b,g} \text{ is defined} \wedge \mathrm{y}_{b,g} \text{ is defined} \qquad \forall\, b \in \mathcal{B},\ g \in \mathcal{G}
+\lvert \{ b \in \mathcal{B} \,:\, \mathrm{pos}(b) > 0 \} \rvert \ge 1
 ```
 
 ```math

@@ -12,6 +12,7 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 
 ## Upcoming version
 
+- feat(language)!: an always-true float name is refused ([#1125](https://github.com/energy-models/mathspec/pull/1125))
 - fix(language)!: a cycle of variable `where:` is refused ([#1123](https://github.com/energy-models/mathspec/pull/1123))
 - fix(language)!: COUNT is refused as an unknown operator ([#1121](https://github.com/energy-models/mathspec/pull/1121))
 - fix(language)!: only the digits 0 to 9 make a number ([#1122](https://github.com/energy-models/mathspec/pull/1122))

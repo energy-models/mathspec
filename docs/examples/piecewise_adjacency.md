@@ -146,12 +146,4 @@ The same least-cost dispatch as `piecewise.yaml`, with a cost curve that is not 
 ```math
 \left( \mathit{dispatch}_{g,t},\ \mathit{op\_cost}_{g,t} \right) \in \mathrm{pwl}_{b \in \mathcal{B}}(\mathrm{x}_{b,g},\ \mathrm{y}_{b,g}) \qquad \forall\, g \in \mathcal{G},\ t \in \mathcal{T}
 ```
-
-#### Assumptions
-
-**`cost_curve_complete`**
-
-```math
-\mathrm{x}_{b,g} \text{ is defined} \wedge \mathrm{y}_{b,g} \text{ is defined} \qquad \forall\, b \in \mathcal{B},\ g \in \mathcal{G}
-```
 <!-- gallery:end -->

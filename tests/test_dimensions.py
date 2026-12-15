@@ -82,7 +82,7 @@ BASE = {
     },
     'parameters': {
         'p_max': {'dims': ['generator']},
-        'cost': {'dims': ['generator']},
+        'cost': {'dims': ['generator'], 'missing': 'absent'},
         'load': {'dims': ['snapshot', 'bus']},
         'zone_cap': {'dims': ['zone']},
         'zone_load': {'dims': ['snapshot', 'zone']},

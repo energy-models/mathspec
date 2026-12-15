@@ -75,6 +75,8 @@ LP = varied(
 )
 #: The values tables of a curve under a ragged ``where:``, which stop where the curve stops.
 RAGGED = {'parameters.bp_x.missing': 0, 'parameters.bp_y.missing': 0}
+#: The values tables of a curve that may miss a row, so the curve asks the data for each breakpoint.
+ABSENT = {'parameters.bp_x.missing': 'absent', 'parameters.bp_y.missing': 'absent'}
 #: The ``lp`` curve masked by one of its own values-parameters, so every check an entry can carry is on it.
 LP_MASKED = varied(LP, **RAGGED, **{'piecewise.cost_curve.where': 'bp_x'})
 #: Two dims in the frame, so the emitted ``dims`` has an order to get wrong.
@@ -665,9 +667,12 @@ def test_an_entry_assumes_of_its_data_what_the_method_implies():
     )
 
     plain = expanded(NONCONVEX_YAML, 'piecewise').program
-    assert list(plain.assumptions) == ['cost_curve_complete'], (
-        'adjacency is exact for a curve of any shape, so it states nothing about the shape — but every '
-        'curve states that its breakpoints are there, whatever the method'
+    assert list(plain.assumptions) == [], (
+        'adjacency is exact for a curve of any shape, and a table under refused has every breakpoint by its own missing:'
+    )
+    absent = expanded(NONCONVEX_YAML, 'piecewise', **ABSENT).program
+    assert list(absent.assumptions) == ['cost_curve_complete'], (
+        'a table that may miss a row is asked for every breakpoint, whatever the method'
     )
 
 
@@ -1541,7 +1546,7 @@ def test_a_block_mask_reaches_a_walk_into_a_dimension_with_members():
     The block loaded without its `where:`, and with it the load failed on
     the assertion that what a method assumes is stated in the language.
     """
-    expanded = spec_of(INVESTED).expand()
+    expanded = spec_of(INVESTED, **{'parameters.cost_bp.missing': 'absent'}).expand()
     read = 'at(has_cost_curve, by=cost_of[cost_curve])'
     assert expanded.constraints['invest_curve_cost'].where == read, (
         'the cost row reads the mask at each flow and effect'
@@ -1618,7 +1623,8 @@ def test_a_mask_over_part_of_what_a_walk_reads_at_reaches_the_walked_row_through
     through the mapping at each run is the row a hand-written constraint
     with that where loads to.
     """
-    expanded = spec_of(CURVED, **RUNS, **{'piecewise.coupling.method': method}).expand()
+    patch = {'piecewise.coupling.method': method, 'parameters.bp_run.missing': 'absent'}
+    expanded = spec_of(CURVED, **RUNS, **patch).expand()
     assert expanded.constraints['coupling_power'].where == where
     assert expanded.assumptions['coupling_power_complete'].where == 'at(curved, by=run[generator])'
     assert to_spec(expanded.to_yaml()).program == expanded.program, 'the rows it writes load again'
@@ -1633,7 +1639,8 @@ def test_a_mask_over_part_of_what_a_walk_reads_at_reaches_the_walked_row_through
 )
 def test_a_walked_links_breakpoints_are_asked_only_at_the_rows_it_reads_the_curve_at(model, read):
     """Asked with the other links, `bp_power` was demanded at every flow, including those of a generator with no curve."""
-    assumptions = spec_of(model).expand('piecewise').program.assumptions
+    absent = {'parameters.bp_power.missing': 'absent', 'parameters.bp_fuel.missing': 'absent'}
+    assumptions = spec_of(model, **absent).expand('piecewise').program.assumptions
     walked = assumptions['coupling_power_complete']
     assert walked.holds.names_read == frozenset({'bp_power'}), 'the walked link asks for its own values alone'
     names_read = walked.where.names_read if walked.where is not None else frozenset()
@@ -1834,10 +1841,11 @@ def test_every_assumption_a_block_may_derive_is_a_name_it_reserves(method):
         if method in {'convex', 'lp'}
         else {'p': ['p', 'bp_x'], 'op_cost': ['op_cost', 'bp_y']}
     )
-    spec = spec_of(NONCONVEX_YAML, **{'piecewise.cost_curve.method': method, 'piecewise.cost_curve.links': links})
+    patch = {**ABSENT, 'piecewise.cost_curve.method': method, 'piecewise.cost_curve.links': links}
+    spec = spec_of(NONCONVEX_YAML, **patch)
     curve = spec.program.piecewise['cost_curve']
 
-    derived = set(assumptions_of('cost_curve', curve, spec.piecewise['cost_curve'].where))
+    derived = set(assumptions_of('cost_curve', curve, spec.piecewise['cost_curve'].where, spec))
     assert derived <= set(Emitted.of('cost_curve', curve).assumptions), (
         'a condition the block derives under no reserved name'
     )
