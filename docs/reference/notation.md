@@ -487,7 +487,7 @@ constraints:
 
 #### `at` with `missing=`
 
-the same lookup with a fill: present where it reads nothing, which the cases say
+the same lookup with a fill: present where it reads nothing, with the fill as the second case
 
 ```yaml
 constraints:
