@@ -17,7 +17,6 @@ from mathspec.program import (
     Advice,
     Cases,
     Constant,
-    Dimension,
     Divide,
     Dual,
     Expression,
@@ -138,7 +137,8 @@ def _never_an_axis(program: Program) -> list[Advice]:
         d for name, lk in program.dimension_tables.items() for c in program.mappings_of(name) for d in (name, lk.dim(c))
     }
     frontier = reached
-    while frontier := {d for name in frontier for d in _behind(program.dimensions[name])} - reached:
+    behind = {name: {*entry.over, *filter(None, [entry.alias])} for name, entry in program.dimensions.items()}
+    while frontier := {d for name in frontier for d in behind[name]} - reached:
         reached |= frontier
 
     return [
@@ -154,23 +154,9 @@ def _never_an_axis(program: Program) -> list[Advice]:
     ]
 
 
-def _behind(dimension: Dimension) -> set[str]:
-    """The dimensions a label of *dimension* is made of: its members, or the dimension it aliases."""
-    return {*dimension.over, *([dimension.alias] if dimension.alias is not None else [])}
-
-
 # ---------------------------------------------------------------------------
 # unboundedness
 # ---------------------------------------------------------------------------
-
-
-def _named_by_a_row(program: Program) -> set[str]:
-    constrained = {entry.variable for entry in program.sos.values()}
-    for curve in program.piecewise.values():
-        constrained |= variables_of(*(link.expression for link in curve.links))
-    for constraint in program.constraints.values():
-        constrained |= variables_of(constraint.lhs, constraint.rhs)
-    return constrained
 
 
 def unbounded_notes(program: Program) -> list[Advice]:
@@ -186,7 +172,11 @@ def unbounded_notes(program: Program) -> list[Advice]:
         return []
     signs: dict[str, Sign] = {}
     _record_signs(program.objective.expression, '+', signs)
-    constrained = _named_by_a_row(program)
+    constrained = {entry.variable for entry in program.sos.values()}
+    for curve in program.piecewise.values():
+        constrained |= variables_of(*(link.expression for link in curve.links))
+    for constraint in program.constraints.values():
+        constrained |= variables_of(constraint.lhs, constraint.rhs)
     sense = program.objective.sense
     notes: list[Advice] = []
     for name, sign in signs.items():

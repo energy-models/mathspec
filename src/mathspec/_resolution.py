@@ -48,7 +48,7 @@ if TYPE_CHECKING:
     from mathspec._exclusivity import Default
     from mathspec._syntax import ParsedNode
     from mathspec.program import DeclaredDtype
-    from mathspec.spec import ConditionSpec, DimensionSpec, ExpressionSpec, Spec
+    from mathspec.spec import DimensionSpec, ExpressionSpec, Spec
 
 
 def labels_of(spec: Spec, name: str) -> DimensionSpec:
@@ -205,13 +205,24 @@ class Namespace:
         """The ``conditions:`` entry *name* resolved for an entry over *frame*, or ``None``, with every refusal it earned.
 
         Resolved once for each set of dimensions with members in *frame*, the only
-        dims that change what it reads.
+        dims that change what it reads. A condition decided at load is refused.
         """
         over = frozenset(d for d in frame or () if d in self.tables and self.tables[d].flat is not None)
         if (name, over) not in self._conditions:
             self._loading.append(name)
             errors: list[str] = []
-            node = _named_condition(name, self.spec.conditions[name], self, errors, over)
+            entry = self.spec.conditions[name]
+            context = f"Condition '{name}'"
+            node = None
+            body = resolve_condition_text(entry.condition, self, context, errors, frame=over)
+            if isinstance(body, BooleanLiteral):
+                errors.append(
+                    f'{context}: the condition {entry.condition!r} folds to {str(body.value).lower()}, so it '
+                    f'{"admits every row" if body.value else "admits no row"} and names nothing a `where:` needs. '
+                    f'Delete it, or write the condition over the data.'
+                )
+            elif body is not None:
+                node = ConditionReference(name, body)
             self._loading.pop()
             self._conditions[name, over] = (node, tuple(errors))
         return self._conditions[name, over]
@@ -221,7 +232,9 @@ class Namespace:
 
         The entries it reads are resolved first, from an explicit stack of the path
         of reads, so a chain however long costs no recursion; a read of an entry on
-        the path is a cycle, which [`named`][] refuses.
+        the path is a cycle, which [`named`][] refuses. An entry reads the
+        ``expressions:`` entries its texts write, in first-mention order; a text
+        that does not parse reads none.
         """
         base = len(self._loading)
         self._loading.append(name)
@@ -230,7 +243,18 @@ class Namespace:
             if top in self._named:
                 self._loading.pop()
                 continue
-            waiting = [n for n in self._references(top) if n not in self._named and n not in self._loading]
+            entry = self.spec.expressions[top]
+            cases = (entry.cases or {}).values()
+            texts = (entry.expression, *(t for case in cases for t in (case.expression, case.when)), entry.otherwise)
+            read: list[ParsedNode] = []
+            for text in texts:
+                if text is not None:
+                    try:
+                        read.append(parse(text))
+                    except ValueError:
+                        continue
+            references = (n.name for n in nodes(*read) if isinstance(n, NameNode) and n.name in self.bodies)
+            waiting = [n for n in dict.fromkeys(references) if n not in self._named and n not in self._loading]
             if waiting:
                 self._loading.append(waiting[0])
                 continue
@@ -239,21 +263,6 @@ class Namespace:
             self._named[top] = (node, tuple(errors))
             self._loading.pop()
         return self._named[name]
-
-    def _references(self, name: str) -> tuple[str, ...]:
-        """The ``expressions:`` entries the texts of entry *name* write, in first-mention order; a text that does not parse reads none."""
-        entry = self.spec.expressions[name]
-        cases = (entry.cases or {}).values()
-        texts = (entry.expression, *(text for case in cases for text in (case.expression, case.when)), entry.otherwise)
-        read: list[ParsedNode] = []
-        for text in texts:
-            if text is not None:
-                try:
-                    read.append(parse(text))
-                except ValueError:
-                    continue
-        names = (n.name for n in nodes(*read) if isinstance(n, NameNode) and n.name in self.bodies)
-        return tuple(dict.fromkeys(names))
 
     def kind(self, name: str) -> Literal['variable', 'parameter', 'dimension'] | None:
         """What *name* was declared as, or ``None`` where the file declares it nowhere."""
@@ -535,21 +544,3 @@ def _valued_frame(entry: ExpressionSpec, ns: Namespace) -> frozenset[str] | None
             return None
         dims |= set(value.dims)
     return frozenset(dims)
-
-
-def _named_condition(
-    name: str, entry: ConditionSpec, ns: Namespace, errors: list[str], frame: frozenset[str]
-) -> ConditionReference | None:
-    """One ``conditions:`` entry as the node a use of it over *frame* holds, or ``None`` once anything failed; a decided one is refused."""
-    context = f"Condition '{name}'"
-    body = resolve_condition_text(entry.condition, ns, context, errors, frame=frame)
-    if body is None:
-        return None
-    if isinstance(body, BooleanLiteral):
-        errors.append(
-            f'{context}: the condition {entry.condition!r} folds to {str(body.value).lower()}, so it '
-            f'{"admits every row" if body.value else "admits no row"} and names nothing a `where:` needs. '
-            f'Delete it, or write the condition over the data.'
-        )
-        return None
-    return ConditionReference(name, body)
