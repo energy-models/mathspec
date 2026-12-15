@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
 #: One token of expression or where text: a quoted label, a number, or a name.
 #: A number is matched before a name, so the exponent of ``1e6`` is not read as one.
-_TOKEN = re.compile(rf"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|(?:{REAL})|\d+|(?P<name>{NAME})""")
+_TOKEN = re.compile(rf"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|(?:{REAL})|[0-9]+|(?P<name>{NAME})""")
 
 #: What follows a keyword's name in a call: ``over=``, and not the ``==`` of a comparison.
 _KEYWORD = re.compile(r'\s*=(?!=)')
