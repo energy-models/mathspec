@@ -100,10 +100,9 @@ def merge(fragments: Sequence[Source], description: str | None = None) -> Spec:
     merged: dict[str, object] = {'version': next(iter(versions.values()), 0)}
     if description is not None:
         merged['description'] = description
-    shared = {name: {**sections, 'mappings': _by_read(sections.get('mappings'))} for name, sections in read.items()}
     for section in SHARED_SECTIONS:
-        if agreed := _agreed(shared, section, _singular(section), 'give one of them a name of its own'):
-            merged[section] = _by_subject(agreed) if section == 'mappings' else agreed
+        if agreed := _agreed(read, section, _singular(section), 'give one of them a name of its own'):
+            merged[section] = agreed
     asked = {name: spec.given.model_dump(exclude_unset=True) for name, spec in loaded.items()}
     readings = {
         kind: _agreed(asked, kind, label, 'read it over the same dims', owner=GivenSpec)
@@ -112,12 +111,8 @@ def merge(fragments: Sequence[Source], description: str | None = None) -> Spec:
     for section in OWNED_SECTIONS:
         if claimed := _claimed(read, section):
             merged[section] = claimed
-    summed = _summed(loaded, merged, readings['expressions'], read)
-    if expressions := {**_mapping(merged.get('expressions')), **summed}:
-        merged['expressions'] = {
-            key: {f: v for f, v in entry.items() if f != 'adds_to'} if isinstance(entry, dict) else entry
-            for key, entry in expressions.items()
-        }
+    if expressions := _summed(loaded, merged, readings['expressions'], read):
+        merged['expressions'] = expressions
     if given := _folded(read, merged, loaded, readings):
         merged['given'] = given
     if len(setters := [name for name, sections in read.items() if sections.get('objective')]) > 1:
@@ -219,10 +214,13 @@ def _agreed(
 ) -> dict[str, object]:
     """One section every fragment may declare, peers that say the same thing folded together.
 
-    Between peers neither entry restates the other, so every field must be
+    ``mappings:`` composes as one level of entries, each mapping under
+    ``subject[mapping]``, and comes back nested under each subject. Between peers neither entry restates the other, so every field must be
     equal: the first description, in the order the fragments are given in, is carried, and ``ordered`` folds by
     [`_ordered`][]. *owner* is the schema class that reads each entry.
     """
+    if section == 'mappings':
+        read = {name: {**sections, section: _by_read(sections.get(section))} for name, sections in read.items()}
     merged: dict[str, object] = {}
     for name, sections in read.items():
         for key, entry in _mapping(sections.get(section)).items():
@@ -242,7 +240,7 @@ def _agreed(
         )
         if said := next((said for said in descriptions if said), None):
             merged[key] = {**_mapping(entry), 'description': said}
-    return merged
+    return dict(_by_subject(merged)) if section == 'mappings' else merged
 
 
 def _ordered(section: str, kept: object, entry: object) -> object:
@@ -301,10 +299,10 @@ def _summed(
     readings: Mapping[str, object],
     read: Mapping[str, dict[str, object]],
 ) -> dict[str, object]:
-    """Every name a fragment adds a term to, its body the definer's followed by every term with a plain ``+``.
+    """The composed ``expressions:``, every name a fragment adds a term to its definer's body followed by every term with a plain ``+``.
 
     Where no fragment defines the name, the terms are the body, indexed over each
-    dim the readers state a term is indexed over.
+    dim the readers state a term is indexed over. No entry keeps its ``adds_to:``.
     """
     summed: dict[str, object] = {}
     defined = _mapping(merged.get('expressions'))
@@ -329,7 +327,10 @@ def _summed(
             entry['description'] = said
         summed[key] = entry
     _acyclic(loaded, {key: _terms(read, key) for key in summed})
-    return summed
+    return {
+        key: {f: v for f, v in entry.items() if f != 'adds_to'} if isinstance(entry, dict) else entry
+        for key, entry in {**defined, **summed}.items()
+    }
 
 
 def _undeclared(read: Mapping[str, dict[str, object]], merged: Mapping[str, object], key: str, adder: str) -> None:
@@ -834,25 +835,25 @@ def rename(source: Source, names: Mapping[str, str | None] | Callable[[str], str
     else:
         msg = f'rename takes a mapping or a function as names, not {type(names).__name__}.'
         raise TypeError(msg)
-    changed = _checked(asked, declared, spec)
-    return to_spec(cast('dict[str, object]', _renamed(Spec, spec.to_dict(), changed)))
-
-
-def _checked(names: Mapping[str, str | None], declared: Mapping[str, str], spec: Spec) -> dict[str, str]:
-    """The names that change, after refusing a map that would change the meaning of *spec* or not load.
-
-    A token in text is renamed wherever it has the spelling, so a new name that
-    is a macro argument, or a mapping named after something else, would change
-    an expression silently.
-    """
-    for old in names:
+    for old in asked:
         if old not in declared:
             msg = (
                 f"rename cannot change '{old}', which the spec neither declares nor lists under 'given:'. "
                 f'{did_you_mean(old, declared, label="Names")}'
             )
             raise LanguageError(msg)
-    changed = {old: new for old, new in names.items() if new is not None and new != old}
+    changed = {old: new for old, new in asked.items() if new is not None and new != old}
+    _checked(changed, declared, spec)
+    return to_spec(cast('dict[str, object]', _renamed(Spec, spec.to_dict(), changed)))
+
+
+def _checked(changed: Mapping[str, str], declared: Mapping[str, str], spec: Spec) -> None:
+    """Refuse the names that change where they would change the meaning of *spec* or not load.
+
+    A token in text is renamed wherever it has the spelling, so a new name that
+    is a macro argument, or a mapping named after something else, would change
+    an expression silently.
+    """
     columns = {
         name: subject
         for subject, mappings in spec.mappings.items()
@@ -883,7 +884,6 @@ def _checked(names: Mapping[str, str | None], declared: Mapping[str, str], spec:
             raise LanguageError(
                 f"rename gives {', '.join(olds[:-1])} and {olds[-1]} the one name '{new}'. Give each a name of its own."
             )
-    return changed
 
 
 def _renamed(cls: type[BaseModel], entry: object, names: Mapping[str, str]) -> object:
