@@ -54,7 +54,6 @@ if TYPE_CHECKING:
         ComparisonOperator,
         Condition,
         DeclaredDtype,
-        Expression,
         JoinColumns,
         ParameterReading,
     )
@@ -86,14 +85,31 @@ def overlapping(
 
     Yields:
         A sentence per pair, naming both cases and a coordinate they both
-        claim or what stopped the pair being decided.
+        claim or what stopped the pair being decided. A pair over the budget
+        names the rewrite: the readings of a missing row, where only they put
+        it over.
     """
     for (first, left), (second, right) in itertools.combinations(cases.items(), 2):
         try:
             masks = (Mask(left), Mask(right))
             grid = _Grid.of(masks, dtypes, defaults)
             if grid.size > CELL_BUDGET:
-                raise Undecidable(_over_budget(grid))
+                head = f'{grid.size} regions to check exceeds the budget of {CELL_BUDGET}'
+                readings = {
+                    s: n
+                    for s, cells in grid.domains.items()
+                    if (n := sum(c is Special.NULL or isinstance(c, NoRow) for c in cells)) > 1
+                }
+                plain = math.prod(len(cells) - readings.get(s, 1) + 1 for s, cells in grid.domains.items())
+                if plain > CELL_BUDGET:
+                    raise Undecidable(
+                        f'{head}. Split this into fewer, wider cases, or into named expressions of its own'
+                    )
+                raise Undecidable(
+                    f'{head}, because a missing row of {listed(sorted({s.name for s in readings}))} reads as one of '
+                    f'several values. Give fewer distinct values under fill: and otherwise:, or split the cases by '
+                    f'the label that sets the value'
+                )
             cell = _first_shared_cell(masks, grid)
             witness = None if cell is None else grid.witness(cell)
         except Undecidable as exc:
@@ -130,20 +146,6 @@ def _first_shared_cell(masks: tuple[Mask, Mask], grid: _Grid) -> dict[Subject, C
         return None
 
     return below(0)
-
-
-def _over_budget(grid: _Grid) -> str:
-    """Why *grid* is not checked, and the rewrite: the readings of a missing row where only they put it over."""
-    head = f'{grid.size} regions to check exceeds the budget of {CELL_BUDGET}'
-    readings = {s: n for s, cells in grid.domains.items() if (n := sum(map(_no_row, cells))) > 1}
-    plain = math.prod(len(cells) - readings.get(s, 1) + 1 for s, cells in grid.domains.items())
-    if plain > CELL_BUDGET:
-        return f'{head}. Split this into fewer, wider cases, or into named expressions of its own'
-    names = listed(sorted({s.name for s in readings}))
-    return (
-        f'{head}, because a missing row of {names} reads as one of several values. Give fewer distinct values under '
-        f'fill: and otherwise:, or split the cases by the label that sets the value'
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -187,18 +189,17 @@ class Subject:
     through: tuple[Lookup, ...] = ()
 
     def __str__(self) -> str:
-        return self._bare() + ''.join(f' through {lookup}' for lookup in reversed(self.through))
-
-    def _bare(self) -> str:
         if self.kind == 'rank':
             within = f' within {self.qualifier}' if self.qualifier else ''
-            return f'the position of {self.name}{within}'
-        if self.kind == 'table_pair':
+            bare = f'the position of {self.name}{within}'
+        elif self.kind == 'table_pair':
             column, other_column = self.group
-            return f'{self.name}[{column}] vs {self.qualifier}[{other_column}]'
-        if self.kind == 'table' and self.qualifier:
-            return f'{self.name}[{self.qualifier}]'
-        return self.name
+            bare = f'{self.name}[{column}] vs {self.qualifier}[{other_column}]'
+        elif self.kind == 'table' and self.qualifier:
+            bare = f'{self.name}[{self.qualifier}]'
+        else:
+            bare = self.name
+        return bare + ''.join(f' through {lookup}' for lookup in reversed(self.through))
 
 
 @dataclass(frozen=True)
@@ -283,45 +284,32 @@ class _Grid:
         return self.domains[subject] == [Special.OTHER, Special.NULL]
 
 
-_FLIPPED: Mapping[ComparisonOperator, ComparisonOperator] = {
-    '<': '>',
-    '>': '<',
-    '<=': '>=',
-    '>=': '<=',
-    '==': '==',
-    '!=': '!=',
-}
-
-
-def _expression_rewrite(node: ExpressionComparison) -> str:
-    """Why a comparison of expressions is not decided, and what to write instead: a literal first is named as the swap."""
-    left, right = node.left, node.right
-    number = _signed_literal(left)
-    if number is not None and isinstance(right, ParameterReference):
-        return (
-            f'the literal is on the left, where a comparison reads as arithmetic. Write the same test '
-            f'the other way round, {right.name} {_FLIPPED[node.op]} '
-            f'{int(number) if number.is_integer() else number}'
-        )
-    return (
-        'it compares expressions, whose values only the data decides. Compare one parameter against a '
-        'literal, or precompute the test as a boolean parameter and test that'
-    )
-
-
-def _signed_literal(node: Expression) -> float | None:
-    """The number *node* is, its sign folded in — ``None`` where it is not a literal."""
-    if isinstance(node, Constant):
-        return node.value
-    if isinstance(node, Negate) and isinstance(node.operand, Constant):
-        return -node.operand.value
-    return None
-
-
 def _observe(node: TypedCondition, subject: Subject, values: set[_Literal]) -> None:
-    """Record what *node* says about its subject: a position, or a literal; a rank admits every comparator."""
+    """Record what *node* says about its subject: a position, or a literal; a rank admits every comparator.
+
+    A comparison with a literal first, a sign folded into it, is named as the swap.
+    """
     if isinstance(node, ExpressionComparison):
-        raise Undecidable(_expression_rewrite(node))
+        left, right = node.left, node.right
+        number = (
+            left.value
+            if isinstance(left, Constant)
+            else -left.operand.value
+            if isinstance(left, Negate) and isinstance(left.operand, Constant)
+            else None
+        )
+        if number is not None and isinstance(right, ParameterReference):
+            flipped = {'<': '>', '>': '<', '<=': '>=', '>=': '<='}.get(node.op, node.op)
+            msg = (
+                f'the literal is on the left, where a comparison reads as arithmetic. Write the same test '
+                f'the other way round, {right.name} {flipped} {int(number) if number.is_integer() else number}'
+            )
+            raise Undecidable(msg)
+        msg = (
+            'it compares expressions, whose values only the data decides. Compare one parameter against a '
+            'literal, or precompute the test as a boolean parameter and test that'
+        )
+        raise Undecidable(msg)
     if isinstance(node, CountComparison):
         msg = (
             'it counts the coordinates a condition admits, which only the data decides. Test a parameter '
@@ -436,7 +424,10 @@ def _subject_of(node: TypedCondition) -> Subject:
 def _cells_for(
     subject: Subject, values: set[_Literal], dtypes: Mapping[str, DeclaredDtype], default: Default | None
 ) -> list[Cell]:
-    """Every region *subject*'s value can sit in, ordinary values first, so a refusal names an absent value last."""
+    """Every region *subject*'s value can sit in, ordinary values first, so a refusal names an absent value last.
+
+    A column's missing label is a region, a coordinate's never is.
+    """
     if subject.kind == 'rank':
         return _rank_cells(subject, {int(v) for v in _numbers(values)})
     if subject.kind in ('table_pair', 'variable'):
@@ -444,12 +435,12 @@ def _cells_for(
     if subject.kind == 'table' and subject.qualifier is None:
         return [True, Special.NULL]
     dtype = None if subject.kind == 'table' else dtypes.get(subject.name)
+    numeric = _numeric(dtype, values)
     if dtype == 'bool':
         if values:
             msg = f'{subject} has dtype bool and is compared to a literal. Write the bare name, or `not {subject}`'
             raise Undecidable(msg)
         return [True, False, *_no_row_cells(default, set())]
-    numeric = _numeric(dtype, values)
     cells: list[Cell]
     if numeric:
         cells = list(_numeric_cells(_numbers(values), discrete=dtype == 'int'))
@@ -457,17 +448,11 @@ def _cells_for(
         cells = list(_dated_cells({v for v in values if isinstance(v, datetime.date)}))
     else:
         cells = [*sorted(values, key=str), Special.OTHER]
-    cells.extend(_absence_cells(subject, default, _numbers(values) if numeric else set()))
-    return cells
-
-
-def _absence_cells(subject: Subject, default: Default | None, literals: set[float]) -> list[Cell]:
-    """The regions where *subject* has no ordinary value: a column's missing label, never a coordinate's."""
-    if subject.kind == 'dim':
-        return []
     if subject.kind == 'table':
-        return [Special.NULL]
-    return _no_row_cells(default, literals)
+        cells.append(Special.NULL)
+    elif subject.kind != 'dim':
+        cells.extend(_no_row_cells(default, _numbers(values) if numeric else set()))
+    return cells
 
 
 def _no_row_cells(default: Default | None, literals: set[float]) -> list[Cell]:
@@ -487,8 +472,11 @@ def _no_row_cells(default: Default | None, literals: set[float]) -> list[Cell]:
     return [*null, *(NoRow(reading) for reading in regions.values())] if literals else null
 
 
-def _no_row(cell: Cell) -> bool:
-    return cell is Special.NULL or isinstance(cell, NoRow)
+def _numbers(literals: set[_Literal]) -> set[float]:
+    """The literals of a magnitude, as the numbers the dtype rules guarantee they are."""
+    numbers = {float(value) for value in literals if isinstance(value, int | float)}
+    assert len(numbers) == len(literals), 'a label or a date reached a magnitude; the dtype rules keep them apart'
+    return numbers
 
 
 def _numeric(dtype: DeclaredDtype | None, literals: set[_Literal]) -> bool:
@@ -496,13 +484,6 @@ def _numeric(dtype: DeclaredDtype | None, literals: set[_Literal]) -> bool:
     if dtype is not None:
         return dtype in ('float', 'int')
     return bool(literals) and all(isinstance(value, int | float) and not isinstance(value, bool) for value in literals)
-
-
-def _numbers(literals: set[_Literal]) -> set[float]:
-    """The literals of a magnitude, as the numbers the dtype rules guarantee they are."""
-    numbers = {float(value) for value in literals if isinstance(value, int | float)}
-    assert len(numbers) == len(literals), 'a label or a date reached a magnitude; the dtype rules keep them apart'
-    return numbers
 
 
 def _numeric_cells(literals: set[float], *, discrete: bool) -> list[float]:
@@ -579,19 +560,17 @@ def _clause(subject: Subject, value: Cell, *, named: bool = True) -> str:
         return f'{subject} has no row and reads {value.reading!r}'
     if subject.kind == 'table' and subject.qualifier is None:
         return f'{subject} has a row'
-    return f'{subject} is {_shown(subject, value)}'
-
-
-def _shown(subject: Subject, value: Cell) -> str:
     if subject.kind == 'rank':
-        return str(value)
-    if subject.kind == 'table_pair':
-        return 'equal' if value else 'different'
-    if isinstance(value, Special):
-        return 'anything else' if value is Special.OTHER else value.value
-    if isinstance(value, bool):
-        return 'true' if value else 'false'
-    return f'{value!r}'
+        shown = str(value)
+    elif subject.kind == 'table_pair':
+        shown = 'equal' if value else 'different'
+    elif isinstance(value, Special):
+        shown = 'anything else' if value is Special.OTHER else value.value
+    elif isinstance(value, bool):
+        shown = 'true' if value else 'false'
+    else:
+        shown = f'{value!r}'
+    return f'{subject} is {shown}'
 
 
 # ---------------------------------------------------------------------------
@@ -628,6 +607,7 @@ def _evaluate(node: Condition, cell: dict[Subject, Cell], grid: _Grid, through: 
 
 
 def _atom(node: TypedCondition, cell: dict[Subject, Cell], grid: _Grid, through: tuple[Lookup, ...]) -> bool | None:
+    """*node*'s truth in *cell*: false without a row or a label it reads, and a joined condition reads on through its lookup."""
     rows = [cell.get(Subject('table', table, through=through)) for table in _rows_read(node)]
     labels = [cell.get(replace(label, through=through)) for label in _labels_read(node)]
     if Special.NULL in rows or Special.NULL in labels:
@@ -635,13 +615,7 @@ def _atom(node: TypedCondition, cell: dict[Subject, Cell], grid: _Grid, through:
     subject = grid.subjects[through, id(node)]
     if None in rows or None in labels or subject not in cell:
         return None
-    return _truth(node, _read(node, cell[subject], grid), cell, grid, through)
-
-
-def _truth(
-    node: TypedCondition, value: Cell, cell: dict[Subject, Cell], grid: _Grid, through: tuple[Lookup, ...]
-) -> bool | None:
-    """*node*'s truth where it reads *value*; a joined condition reads on through its lookup."""
+    value = _read(node, cell[subject], grid)
     match node:
         case JoinedCondition(operand=operand, columns=columns):
             return value is not Special.NULL and _evaluate(operand.root, cell, grid, (*through, Lookup.of(columns)))
