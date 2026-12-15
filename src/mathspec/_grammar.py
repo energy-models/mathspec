@@ -17,7 +17,7 @@ import math
 import re
 from dataclasses import dataclass
 from functools import cache, lru_cache, reduce
-from typing import TYPE_CHECKING, Literal, NamedTuple, cast, get_args
+from typing import TYPE_CHECKING, Literal, NamedTuple, cast, get_args, override
 
 from lark import Lark, Token, Transformer, v_args
 from lark.exceptions import UnexpectedCharacters, UnexpectedInput, UnexpectedToken
@@ -115,8 +115,6 @@ _EQUAL: "="
 
 _RESERVED_UPPER = frozenset(word.upper() for word in RESERVED)
 
-_WHITESPACE_ESCAPES = {'t': '\t', 'n': '\n', 'f': '\f', 'r': '\r'}
-
 _SPOKEN = {
     'NAME': 'a name',
     'NUMBER': 'a number',
@@ -156,7 +154,7 @@ def _unquoted(token: Token) -> Token:
 
 
 def _escaped(escape: re.Match[str]) -> str:
-    return _WHITESPACE_ESCAPES.get(escape[1], escape[1])
+    return {'t': '\t', 'n': '\n', 'f': '\f', 'r': '\r'}.get(escape[1], escape[1])
 
 
 def _reserved(token: Token) -> Token:
@@ -184,27 +182,6 @@ class _Tree(Transformer[Token, ParsedNode]):
             raise SchemaError(msg)
         return NumberNode(value)
 
-    def name(self, token: Token) -> NameNode:
-        return NameNode(str(token))
-
-    def label(self, token: Token) -> KeywordNode:
-        return KeywordNode(str(token))
-
-    def boolean(self, token: Token) -> BooleanNode:
-        return BooleanNode(token.type == 'TRUE')
-
-    def names(self, *names: Token) -> tuple[str, ...]:
-        return tuple(str(name) for name in names)
-
-    def columns(self, table: Token, columns: tuple[str, ...]) -> ColumnsNode:
-        return ColumnsNode(str(table), columns)
-
-    def name_list(self, names: tuple[str, ...]) -> NameListNode:
-        return NameListNode(names)
-
-    def keyword(self, key: Token, value: ParsedNode) -> tuple[str, ParsedNode]:
-        return str(key), value
-
     def call(self, callee: Token, *arguments: ParsedNode | tuple[str, ParsedNode]) -> FunctionCallNode:
         """Positional and keyword arguments, each in the order written; a keyword given twice is refused."""
         name = str(callee)
@@ -216,12 +193,6 @@ class _Tree(Transformer[Token, ParsedNode]):
             kwargs[key] = value
         return FunctionCallNode(name, tuple(a for a in arguments if not isinstance(a, tuple)), kwargs)
 
-    def signed(self, sign: Token, operand: ParsedNode) -> UnaryOperatorNode:
-        return UnaryOperatorNode(cast('UnaryOperator', str(sign)), operand)
-
-    def power(self, base: ParsedNode, exponent: ParsedNode) -> BinaryOperatorNode:
-        return BinaryOperatorNode('**', base, exponent)
-
     def sum(self, first: ParsedNode, *rest: Token | ParsedNode) -> ParsedNode:
         """``a op b op c`` as ``(a op b) op c``."""
         result = first
@@ -231,18 +202,42 @@ class _Tree(Transformer[Token, ParsedNode]):
 
     product = sum
 
-    def comparison(self, left: ParsedNode, op: Token, right: ParsedNode) -> ComparisonNode:
-        return ComparisonNode(cast('ComparisonOperator', str(op)), left, right)
+    @override
+    def __default__(self, data: str, children: list[object], meta: object) -> object:  # pyrefly: ignore[bad-override]  # lark types the default as a copy of the tree
+        """Every other rule, whose node is its children as written; ``AND`` and ``OR`` chain from the left.
 
-    def negated(self, operand: ParsedNode) -> NotNode:
-        return NotNode(operand)
-
-    def conjunction(self, *operands: ParsedNode) -> ParsedNode:
-        """``a AND b AND c`` as ``(a AND b) AND c``."""
-        return reduce(AndNode, operands)
-
-    def disjunction(self, *operands: ParsedNode) -> ParsedNode:
-        return reduce(OrNode, operands)
+        A repetition lark generates for itself stays a tree, which lark splices into its rule.
+        """
+        nodes = cast('list[ParsedNode]', children)
+        match data, children:
+            case 'name', [Token() as token]:
+                return NameNode(str(token))
+            case 'label', [Token() as token]:
+                return KeywordNode(str(token))
+            case 'boolean', [Token() as token]:
+                return BooleanNode(token.type == 'TRUE')
+            case 'names', _:
+                return tuple(str(name) for name in children)
+            case 'columns', [table, columns]:
+                return ColumnsNode(str(table), cast('tuple[str, ...]', columns))
+            case 'name_list', [names]:
+                return NameListNode(cast('tuple[str, ...]', names))
+            case 'keyword', [key, _]:
+                return str(key), nodes[1]
+            case 'signed', [sign, _]:
+                return UnaryOperatorNode(cast('UnaryOperator', str(sign)), nodes[1])
+            case 'power', _:
+                return BinaryOperatorNode('**', *nodes)
+            case 'comparison', [_, op, _]:
+                return ComparisonNode(cast('ComparisonOperator', str(op)), nodes[0], nodes[2])
+            case 'negated', _:
+                return NotNode(*nodes)
+            case 'conjunction', _:
+                return reduce(AndNode, nodes)
+            case 'disjunction', _:
+                return reduce(OrNode, nodes)
+            case _:
+                return super().__default__(data, children, meta)
 
 
 @cache
@@ -267,6 +262,9 @@ def is_lexical_name(text: str) -> bool:
 def parse(text: str) -> ParsedNode:
     """Parse an expression or a where string into its tree.
 
+    The grammar's own complaint says what it expected, in the words a file is
+    written in, what it found, and where.
+
     Raises:
         SchemaError: If *text* is not written in the grammar, or nests past
             [`MAX_DEPTH`][mathspec._syntax.MAX_DEPTH]. A predictable mistake,
@@ -278,8 +276,18 @@ def parse(text: str) -> ParsedNode:
     except UnexpectedInput as error:
         at = _position(error, text)
         hint = _hint(error, text, at)
-        complaint = _complaint(text, at, error)
-        msg = f'Cannot parse {text!r}.\n{f"{hint}\n" if hint is not None else ""}{complaint}'
+        if isinstance(error, UnexpectedCharacters):
+            expected: Iterable[str] = ('a token of the language',)
+        else:
+            terminals = error.accepts or error.expected if isinstance(error, UnexpectedToken) else ()
+            expected = (_SPOKEN.get(name.strip('_'), name.strip('_')) for name in terminals)
+        found = repr(text[at : at + 10]) if at < len(text) else 'the end of the text'
+        line = text.count('\n', 0, at) + 1
+        column = at - (text.rfind('\n', 0, at) + 1) + 1
+        msg = (
+            f'Cannot parse {text!r}.\n{f"{hint}\n" if hint is not None else ""}'
+            f'Expected {", ".join(sorted(set(expected)))}, found {found}  (at char {at}), (line:{line}, col:{column})'
+        )
         raise SchemaError(msg) from error
     if (found := depth(node, children)) > MAX_DEPTH:
         shown = text if len(text) <= 60 else f'{text[:60]}…'
@@ -310,24 +318,12 @@ def _position(error: UnexpectedInput, text: str) -> int:
     return len(text)
 
 
-def _complaint(text: str, at: int, error: UnexpectedInput) -> str:
-    """The grammar's own complaint: what it expected, in the words a file is written in, what it found, and where."""
-    if isinstance(error, UnexpectedCharacters):
-        expected: Iterable[str] = ('a token of the language',)
-    else:
-        terminals = error.accepts or error.expected if isinstance(error, UnexpectedToken) else ()
-        expected = (_SPOKEN.get(name.strip('_'), name.strip('_')) for name in terminals)
-    found = repr(text[at : at + 10]) if at < len(text) else 'the end of the text'
-    line = text.count('\n', 0, at) + 1
-    column = at - (text.rfind('\n', 0, at) + 1) + 1
-    return f'Expected {", ".join(sorted(set(expected)))}, found {found}  (at char {at}), (line:{line}, col:{column})'
-
-
 def _hint(error: UnexpectedInput, text: str, at: int) -> str | None:
     """The rewrite for a predictable mistake at the token where the parser gave up, or ``None``.
 
     A comparator is tested first, since ``==`` and ``!=`` begin with a character
-    that is another language's habit alone. A reserved word written as a name
+    that is another language's habit alone. A number written against a name
+    is no token. A reserved word written as a name
     stops the parser at the word, or, for ``NOT``, ``True`` and ``False``, at
     what follows it.
     """
@@ -342,17 +338,8 @@ def _hint(error: UnexpectedInput, text: str, at: int) -> str | None:
     for habit, rewrite in _HABITS:
         if rest.startswith(habit):
             return rewrite
-    return _against_a_name(rest) or _reserved_word(text, at, rest)
-
-
-def _against_a_name(rest: str) -> str | None:
-    """The rewrite for a number with a name directly after it, which is no token."""
     if (number := re.match(rf'(?:{REAL}|[0-9]+)(?=[A-Za-z_])', rest)) is not None:
         return f"'{number[0]}' is written against the name after it. Write a space or an operator between them."
-    return None
-
-
-def _reserved_word(text: str, at: int, rest: str) -> str | None:
     here = re.match(NAME, rest)
     before = re.search(rf'({NAME})\s*$', text[:at])
     if here and here.group().upper() in _RESERVED_UPPER:
