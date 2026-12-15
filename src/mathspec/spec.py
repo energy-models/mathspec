@@ -42,6 +42,7 @@ from mathspec.errors import did_you_mean, schema_error
 from mathspec.program import (
     ConstraintSense,
     DimensionDtype,
+    DimensionTable,
     LabelMissing,
     ObjectiveSense,
     ParameterDtype,
@@ -49,7 +50,6 @@ from mathspec.program import (
     PiecewiseMethod,
     Program,
     SosType,
-    Table,
     VariableDomain,
 )
 
@@ -278,12 +278,12 @@ class MappingSpec(_StrictSpec):
           connection:
             bus: {dim: bus}
 
-    The name of the mapping is a column of the table of its subject, beside the
-    members of the subject. A call reads it as ``subject[mapping]``:
+    The name of the mapping is a column of the dimension table of its subject,
+    beside the members of the subject. A call reads it as ``subject[mapping]``:
     ``sum(by=)`` totals along it, ``at(by=)`` reads through it, ``within=``
     works in each group of labels it sends to one label, and a condition
-    compares it or tests that a label has one. The labels are data, and
-    arrive in a source of their own, named ``subject.mapping``.
+    compares it or tests that a label has one. The labels are data, and arrive
+    in a source of their own, named ``subject.mapping``.
     """
 
     _label: ClassVar[str] = 'a mapping entry'
@@ -341,7 +341,7 @@ class DimensionSpec(_StrictSpec):
     """
     over: Dims | None = None
     """The members of the dimension, a list of dimensions; an alias lists one dimension twice. A label of the dimension is
-    then one tuple of member labels, and the table of the dimension has one column per member.
+    then one tuple of member labels, and its dimension table has one column per member.
     The order of the members has no meaning.
     """
     missing: LabelMissing = 'absent'
@@ -1584,18 +1584,18 @@ def labels_of(spec: Spec, name: str) -> DimensionSpec:
     return spec.dimensions.get(declared.alias, declared) if declared.alias is not None else declared
 
 
-def tables_of(spec: Spec) -> dict[str, Table]:
-    """The table of each dimension that has an alias, members or mappings, under the name of the dimension.
+def dimension_tables_of(spec: Spec) -> dict[str, DimensionTable]:
+    """The dimension table of each dimension that has an alias, members or mappings, under the name of the dimension.
 
-    The key of a table is the dimension itself. Its non-key columns are the
+    The key of a dimension table is the dimension itself. Its non-key columns are the
     dimension it aliases or its members, each named after its dimension, and
     its mappings, each named as the file names it. A mapping under
-    ``missing: absent`` is [`partial`][mathspec.program.Table.partial]. A
-    dimension with members also has the [`flat`][mathspec.program.Table.flat]
-    view of the same table, whose key is the members. A subject that is no
+    ``missing: absent`` is [`partial`][mathspec.program.DimensionTable.partial]. A
+    dimension with members also has the [`flat`][mathspec.program.DimensionTable.flat]
+    view of the same dimension table, whose key is the members. A subject that is no
     declared dimension is left out, and the load refuses it.
     """
-    tables: dict[str, Table] = {}
+    tables: dict[str, DimensionTable] = {}
     for name, d in spec.dimensions.items():
         mappings = spec.mappings.get(name, Frozen({}))
         fixed = ((d.alias, d.alias),) if d.alias in spec.dimensions else tuple((m, m) for m in d.members)
@@ -1603,9 +1603,9 @@ def tables_of(spec: Spec) -> dict[str, Table]:
             continue
         mapped = tuple(sorted((role, m.dim) for role, m in mappings.items()))
         partial = tuple(sorted(role for role, m in mappings.items() if m.missing == 'absent'))
-        flat = Table((*fixed, *mapped), tuple(m for m, _ in fixed), d.missing, partial) if d.members else None
+        flat = DimensionTable((*fixed, *mapped), tuple(m for m, _ in fixed), d.missing, partial) if d.members else None
         values = tuple(sorted((*fixed, *mapped)))
-        tables[name] = Table(((name, name), *values), (name,), partial=partial, flat=flat)
+        tables[name] = DimensionTable(((name, name), *values), (name,), partial=partial, flat=flat)
     return tables
 
 

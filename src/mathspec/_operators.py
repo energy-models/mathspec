@@ -25,9 +25,9 @@ class Builtin:
     Keyword arguments come in four kinds, and the kind decides what resolution
     turns the value into: ``dimension_kwargs`` name a dimension or a list of
     them (``sum(x, over=generator)``); ``column_kwargs`` name columns of one
-    table, written ``dimension[column, …]`` (``sum(x, over=generator,
+    dimension table, written ``dimension[column, …]`` (``sum(x, over=generator,
     by=gen_bus[bus])``), and beside one a ``dimension_kwargs`` name is a
-    column of that table where it has one; ``edge_kwargs`` take a closed
+    column of that dimension table where it has one; ``edge_kwargs`` take a closed
     keyword or a number;
     ``required_value_kwargs`` are ordinary values that must be present — a
     number, never a name to resolve (``shift(..., offset=1)``).

@@ -942,7 +942,7 @@ class TestAWhereSideIsReadInResolution:
             ),
             pytest.param(
                 {'variables.p.where': 'g[h] > 2 * k'},
-                ("'g[h]' is a table column in arithmetic", 'Compare it alone against a literal or a column'),
+                ("'g[h]' is a dimension table column in arithmetic", 'Compare it alone against a literal or a column'),
                 id='a-mapping-column-inside-arithmetic',
             ),
             pytest.param(
@@ -1202,7 +1202,7 @@ class TestAConditionIsAnOperand:
         ],
     )
     def test_a_read_names_several_columns_as_an_expression_does(self, where, dims, reads, shown):
-        """A where string reads several columns of one table, as an expression does (#781).
+        """A where string reads several columns of one dimension table, as an expression does (#781).
 
         A piecewise entry whose mask is read through a walk into `[flow, effect]`
         writes this `where:`, and the load failed on its own assertion.
@@ -1227,7 +1227,7 @@ class TestAConditionIsAnOperand:
         mask = spec.program.constraints['k'].where
         assert mask is not None
         assert sorted(mask.dims) == dims, 'the read lands on the columns the other end names'
-        assert mask.names_read == reads, 'a tool attaches the table as well as the operand'
+        assert mask.names_read == reads, 'a tool attaches the dimension table as well as the operand'
         assert to_spec(spec.to_yaml()).program == spec.program, 'the where string reads back to the same mask'
         for fmt in ('markdown', 'latex', 'typst'):
             printed = typeset_line(spec, 'k', fmt).replace('\\_', '_')
@@ -1502,11 +1502,11 @@ class TestAConditionIsAnOperand:
         assert 'translation' not in str(caught.value)
 
     def test_a_read_lands_on_the_dims_it_produces_and_reads_the_table(self):
-        """The mask is over the subject of the mapping, and a tool attaches the table as well as the operand."""
+        """The mask is over the subject of the mapping, and a tool attaches the dimension table as well as the operand."""
         mask = where_of("at(h == 'north', by=g[h])", Namespace(_spec()), 'probe')
         assert mask is not None
         assert sorted(mask.dims) == ['g'], "'h' is read at g[h](g), so g is all the mask is over"
-        assert mask.names_read == frozenset({'g'}), 'the table is data a tool attaches, the label is not'
+        assert mask.names_read == frozenset({'g'}), 'the dimension table is data a tool attaches, the label is not'
 
     def test_a_count_reduces_the_dim_it_counts_along_away(self):
         """The count is one number per remaining coordinate, so a claim about each group needs no word for the group."""
@@ -2031,7 +2031,7 @@ class TestRulesDecidedWithoutData:
                     'mappings.lz.other': {'dim': 'h'},
                     'variables.q.where': 'g[h] != lz[other]',
                 },
-                ('compares columns of tables keyed over different dimensions',),
+                ('compares columns of dimension tables keyed over different dimensions',),
                 id='where-two-tables-with-different-keys',
             ),
             pytest.param(
@@ -3826,10 +3826,12 @@ def test_a_given_parameter_has_no_missing():
 )
 def test_a_mapping_says_whether_every_label_of_its_subject_needs_a_label(declared, read):
     """Each mapping carries its own `missing:`, so one mapping of a dimension may give no label where another must."""
-    table = to_spec(varied(SMALL_MODEL, **{'mappings.g.second': declared})).program.tables['g']
+    table = to_spec(varied(SMALL_MODEL, **{'mappings.g.second': declared})).program.dimension_tables['g']
     assert table.missing_at(['second']) == read
     assert table.missing_at(['h']) == 'refused', 'the reading of one mapping leaves the other as declared'
-    assert table.partial == (('second',) if read == 'absent' else ()), 'the table lists the mappings that may give none'
+    assert table.partial == (('second',) if read == 'absent' else ()), (
+        'the dimension table lists the mappings that may give none'
+    )
 
 
 @pytest.mark.parametrize(
@@ -3842,7 +3844,7 @@ def test_a_mapping_says_whether_every_label_of_its_subject_needs_a_label(declare
 )
 def test_a_dimension_with_members_says_whether_every_combination_is_listed(declared, read):
     """The view keyed by the members carries the `missing:` of the dimension, and the view keyed by it has every row."""
-    table = to_spec(varied(SMALL_MODEL, **{'dimensions.pair': declared})).program.tables['pair']
+    table = to_spec(varied(SMALL_MODEL, **{'dimensions.pair': declared})).program.dimension_tables['pair']
     assert table.flat is not None and table.flat.missing == read
     assert table.missing == 'refused', 'a label of the dimension is a row of its own table'
 
@@ -4430,7 +4432,8 @@ _PLACED: dict[str, Any] = {
         ),
         pytest.param(
             'p + at(limit, by=placement[zone])',
-            "p is over 'generator' and 'period', and at(limit, by=placement[zone]) is over 'placement'",
+            "p is over 'generator' and 'period', the members of 'placement', and at(limit, by=placement[zone]) is "
+            "over 'placement'",
             'at(at(limit, by=placement[zone]), by=placement[generator, period])',
             id='a-lookup-that-lands-on-the-dimension-beside-the-members',
         ),

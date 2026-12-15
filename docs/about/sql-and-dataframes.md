@@ -72,7 +72,7 @@ per coordinate of `(snapshot, generator)`, and `power_balance` has one row per
 coordinate of `(snapshot, bus)`.
 
 A [mapping](../reference/language/mappings.md) is a column of the
-[table of its dimension](../reference/language/mappings.md#the-table-of-a-dimension),
+[dimension table](../reference/language/mappings.md#the-dimension-table) of its dimension,
 whose primary key is that dimension. With data attached,
 `generator: { bus: { dim: bus } }` is a table `generator.bus` with the columns
 `generator` and `bus`, and one row per generator at most. Under the default
@@ -110,7 +110,7 @@ The table covers [`sum`](../reference/language/operators.md#sum),
 [`shift`](../reference/language/operators.md#shift) and
 [`sum_back`](../reference/language/operators.md#sum_back), and each one is one
 query shape. In the table, `x` is the table of the operand and `value` is its
-value column. `D` is the table of a dimension and `c` a column of it. `rest`
+value column. `D` is a dimension table and `c` a column of it. `rest`
 is every key column of `x` that the operator does not name.
 
 | Operator                         | SQL                                                                                           | polars                                                                 |
@@ -146,7 +146,7 @@ exact except in four cases:
 ## Queries outside the language
 
 A spec combines two tables only through arithmetic, `sum(by=)` and `at(by=)`.
-Each of `sum(by=)` and `at(by=)` joins with the table of a dimension and drops the key column
+Each of `sum(by=)` and `at(by=)` joins with a dimension table and drops the key column
 of the join in the same call. A separate `join` would return a table with a key
 column that no dimension declares, so mathspec has no `join` operator.
 
@@ -165,7 +165,7 @@ query differs from the spec.
       for the key columns of every expression before any data is attached
     - [how absence travels](../reference/language/absence.md#how-absence-travels),
       for how a sum leaves out an absent term
-    - [why the language has no join operator](tables-as-linear-maps.md#why-the-language-has-no-join-operator),
+    - [why the language has no join operator](dimension-tables-as-linear-maps.md#why-the-language-has-no-join-operator),
       for the same argument in linear algebra
     - [data preparation](limits.md#data-preparation), for the rule on where a
       quantity is computed

@@ -24,6 +24,9 @@ from mathspec.program import (
     CountComparison,
     DimensionComparison,
     DimensionPosition,
+    DimensionTableComparison,
+    DimensionTableDefined,
+    DimensionTablePairComparison,
     Expression,
     ExpressionComparison,
     ExpressionReference,
@@ -36,9 +39,6 @@ from mathspec.program import (
     ParameterReference,
     Partition,
     Sum,
-    TableComparison,
-    TableDefined,
-    TablePairComparison,
     Translate,
     TranslatedCondition,
     VariableDefined,
@@ -383,7 +383,7 @@ def _bound_outside(
     """The refusal of a bound over dims the variable lacks, with the rewrite for where each dim comes from.
 
     A looked-up bound gains a dim from the parameter it reads, from the key
-    of the table it reads through, or from both. Each source has its own
+    of the dimension table it reads through, or from both. Each source has its own
     rewrite, and the bound loads only once every rewrite it needs is made.
     """
     if isinstance(bound, ParameterReference):
@@ -490,7 +490,9 @@ def operand_over(operands: Iterable[Expression], over: Iterable[str], without: s
     return next(names, spelled(over_them[0]) if over_them else '<operand>')
 
 
-def check_meeting(left: Expression, right: Expression, spec: Spec, context: str, text: str) -> None:
+def check_meeting(
+    left: Expression, right: Expression, spec: Spec, context: str, text: str, frame: frozenset[str] | None = None
+) -> None:
     """An operand over a member never meets one over the dimension that lists it, nor two over dimensions that share one.
 
     A dimension with members is one plain dimension, so an operand over a
@@ -498,7 +500,8 @@ def check_meeting(left: Expression, right: Expression, spec: Spec, context: str,
     their cross product, which pairs each tuple with members it does not
     contain. Two operands over dimensions that share a member meet as their
     cross product too, which pairs tuples that disagree on the member.
-    *text* is the expression where the two meet, as the file writes it.
+    *text* is the expression where the two meet, as the file writes it, and
+    *frame* is the dims of the entry, or ``None`` where it has none.
 
     Raises:
         DimensionError: One operand carries a dimension with members, and the
@@ -509,7 +512,10 @@ def check_meeting(left: Expression, right: Expression, spec: Spec, context: str,
         for name in sorted(set(one.dims) - set(other.dims)):
             members = spec.dimensions[name].members
             if stray := sorted((set(members) & set(other.dims)) - set(one.dims)):
-                raise DimensionError(_meeting_refusal(context, name, stray, spelled(one), spelled(other), spec))
+                refusal = _meeting_refusal(
+                    context, name, stray, spelled(one), spelled(other), spec, frame or frozenset()
+                )
+                raise DimensionError(refusal)
     named = {*left.dims, *right.dims}
     for group, shared in overlaps(named, spec)[0]:
         rewrite = f'Spread each operand onto its members: {spreads(group, spec, (left, right))}'
@@ -517,24 +523,30 @@ def check_meeting(left: Expression, right: Expression, spec: Spec, context: str,
         raise DimensionError(shared_refusal(subject, '', named, group, shared, 'the expression', rewrite, spec))
 
 
-def _meeting_refusal(context: str, name: str, stray: list[str], over_name: str, over_members: str, spec: Spec) -> str:
+def _meeting_refusal(
+    context: str, name: str, stray: list[str], over_name: str, over_members: str, spec: Spec, frame: frozenset[str]
+) -> str:
     """The refusal of *over_name*, an operand over the dimension *name*, meeting *over_members*, one over its members *stray*.
 
-    Which operand moves depends on the dims of the entry, which the meeting
-    does not know, so the refusal gives the rewrite for each.
+    Which operand moves depends on the dims of the entry, so the refusal gives
+    the rewrite for an entry over *frame*, and both where *frame* is over
+    neither side, as in the objective.
     """
     members = spec.dimensions[name].members
     at_tuple = f'at({over_members}, by={name}[{", ".join(stray)}])'
     if stray == sorted(members):
-        other = f'spread the other onto the members: at({over_name}, by={name}[{", ".join(members)}])'
+        role, side = f"the members of '{name}'", 'the members'
+        to_members = f'at({over_name}, by={name}[{", ".join(members)}])'
     else:
-        other = f'sum the other to the member: sum({over_name}, over={name}, by={name}[{", ".join(stray)}])'
-    return (
-        f"{context}: {over_members} is over {listed(stray)}, and {over_name} is over '{name}', which lists "
-        f'{"them" if len(stray) > 1 else "it"} as {"members" if len(stray) > 1 else "a member"} and is one dimension '
-        f"here. In an entry over '{name}', read the first at each tuple: {at_tuple}. In an entry over "
-        f'{listed(stray)}, {other}.'
-    )
+        role = f"{'members' if len(stray) > 1 else 'a member'} of '{name}'"
+        side = f'the {"members" if len(stray) > 1 else "member"}'
+        to_members = f'sum({over_name}, over={name}, by={name}[{", ".join(stray)}])'
+    met = f"{context}: {over_members} is over {listed(stray)}, {role}, and {over_name} is over '{name}'."
+    if name in frame:
+        return f"{met} The entry is over '{name}', so write {at_tuple}."
+    if set(stray) <= frame:
+        return f'{met} The entry is over {side}, so write {to_members}.'
+    return f"{met} If the entry is over {listed(stray)}, write {to_members}. If it is over '{name}', write {at_tuple}."
 
 
 def check_spec(spec: Spec, program: Program, bounds: Mapping[str, tuple[Expression | None, Expression | None]]) -> None:
@@ -663,8 +675,8 @@ def _check_condition_dims(mask: Mask | None, frame: frozenset[str], context: str
                 leaf = f"where-variable '{atom.name}'"
             case DimensionComparison() | DimensionPosition():
                 leaf = f"where-dimension '{atom.name}'"
-            case TableComparison() | TablePairComparison() | TableDefined():
-                leaf = f"the table of '{atom.name}'"
+            case DimensionTableComparison() | DimensionTablePairComparison() | DimensionTableDefined():
+                leaf = f"the dimension table of '{atom.name}'"
             case ExpressionComparison():
                 leaf = 'a comparison of expressions'
             case CountComparison():

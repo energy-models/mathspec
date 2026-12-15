@@ -30,6 +30,9 @@ from mathspec.program import (
     CountComparison,
     DimensionComparison,
     DimensionPosition,
+    DimensionTableComparison,
+    DimensionTableDefined,
+    DimensionTablePairComparison,
     Divide,
     Dual,
     Expression,
@@ -49,9 +52,6 @@ from mathspec.program import (
     Partition,
     Power,
     Sum,
-    TableComparison,
-    TableDefined,
-    TablePairComparison,
     Translate,
     TranslatedCondition,
     VariableDefined,
@@ -66,7 +66,7 @@ if TYPE_CHECKING:
     from mathspec._syntax import BinaryOperator
     from mathspec._typesetting.format import Format
     from mathspec._typesetting.symbols import Symbols
-    from mathspec.program import Link, Piecewise, Program, Table
+    from mathspec.program import DimensionTable, Link, Piecewise, Program
 
 _PRECEDENCE: dict[BinaryOperator, int] = {'+': 1, '-': 1, '*': 2, '/': 2, '**': 3}
 _ATOM = 5
@@ -79,8 +79,8 @@ AlignedComparison = (
     | CountComparison
     | DimensionComparison
     | DimensionPosition
-    | TableComparison
-    | TablePairComparison
+    | DimensionTableComparison
+    | DimensionTablePairComparison
 )
 
 _COMPARISONS: dict[ComparisonOperator, OperatorName] = {
@@ -288,8 +288,8 @@ class Walk:
             return operator
         return self.format.superscript(operator, step.within)
 
-    def _table_read(self, name: str, table: Table, at: Mapping[str, str], read: str) -> str:
-        """Column *read* of the table of *name* as a function at the key *at* fixes: ``bus(g)`` or ``zone(u, p)``.
+    def _table_read(self, name: str, table: DimensionTable, at: Mapping[str, str], read: str) -> str:
+        """Column *read* of the dimension table of *name* as a function at the key *at* fixes: ``bus(g)`` or ``zone(u, p)``.
 
         *table* is the view read, and *at* maps each of its key columns to the
         index it is read at. A mapping prints as a function named after the
@@ -300,8 +300,8 @@ class Walk:
             return at[name]
         return self.format.apply(self.format.upright(read), self.format.joined([at[k] for k in table.key], ''))
 
-    def _table_row(self, name: str, table: Table, at: Mapping[str, str], column: str | None = None) -> str:
-        """That the table of *name* has a row at the key *at* fixes, and with *column*, a label in that mapping.
+    def _table_row(self, name: str, table: DimensionTable, at: Mapping[str, str], column: str | None = None) -> str:
+        """That the dimension table of *name* has a row at the key *at* fixes, and with *column*, a label in that mapping.
 
         A mapping is a function, so the claim is that it is defined there:
         ``bus1(l) is defined``. Without a column the claim is that the tuple
@@ -312,17 +312,17 @@ class Walk:
             return f'{self.format.apply(self.format.upright(column), key)} {self.format.prose(" is defined")}'
         return f'{self.format.parenthesise(key)} {self._op("in")} {self.symbols.set[name]}'
 
-    def _frame_key(self, table: Table, ctx: _Context) -> dict[str, str]:
+    def _frame_key(self, table: DimensionTable, ctx: _Context) -> dict[str, str]:
         """The key columns of *table* at the frame's own indices of their dimensions."""
         return {k: ctx.subscript(table.dim(k)) for k in table.key}
 
     def _value_read(self, name: str, column: str, dims: Iterable[str], ctx: _Context) -> str:
-        """A value *column* of the table of *name*, in the view a read at *dims* uses, at the frame's own indices of its key."""
-        table = self.program.table(name, dims)
+        """A value *column* of the dimension table of *name*, in the view a read at *dims* uses, at the frame's own indices of its key."""
+        table = self.program.dimension_table(name, dims)
         return self._table_read(name, table, self._frame_key(table, ctx), column)
 
     def _partition_read(self, partition: Partition, column: str, ctx: _Context) -> str:
-        """A column *partition* groups by, read at the frame's own indices of the key of its table."""
+        """A column *partition* groups by, read at the frame's own indices of the key of its dimension table."""
         return self._table_read(partition.name, partition.table, self._frame_key(partition.table, ctx), column)
 
     def _tuple(self, reads: list[str]) -> str:
@@ -455,7 +455,7 @@ class Walk:
         domain = self._ranges(dims, self._summed_sets(node.operand, dims), dummies)
         return self.format.summation(domain, self._reduction_body(node.operand, inner)), _PRECEDENCE['+']
 
-    def _summed_sets(self, operand: Expression, dims: list[str]) -> list[TableDefined]:
+    def _summed_sets(self, operand: Expression, dims: list[str]) -> list[DimensionTableDefined]:
         """The dimensions with members a sum over *dims* ranges over: those narrowing a bare variable it sums.
 
         A variable is absent outside the dimension its ``where:`` narrows it
@@ -508,7 +508,7 @@ class Walk:
         return self.format.summation(domain, body), _PRECEDENCE['+']
 
     def _looked_up(self, columns: JoinColumns, ctx: _Context) -> _Context:
-        """*ctx* with each dimension *columns* drops read at the table, as ``at`` re-indexes a leaf.
+        """*ctx* with each dimension *columns* drops read at the dimension table, as ``at`` re-indexes a leaf.
 
         A spread reads the dimension at the tuple of its members' indices, ``(p, u)``.
         """
@@ -525,11 +525,11 @@ class Walk:
     def _grouping(self, join: JoinColumns, dummies: Mapping[str, str], ctx: _Context) -> list[str]:
         """The conditions a grouped sum's domain carries for one join: what it fixes of the row it joins on.
 
-        A join fixes its table's key either way, so each non-key column it
+        A join fixes its dimension table's key either way, so each non-key column it
         names — joined on or grouped by, one read at the key either way — is
         that column read there. One that fixes none of them asks only that the
         row is there, because a non-key column it does not touch is not read,
-        and a bare table has no non-key column to read at all.
+        and a bare dimension table has no non-key column to read at all.
         """
         at = {
             **{r: dummies[join.dim(r)] for r in join.dropped},
@@ -564,7 +564,7 @@ class Walk:
             return self.symbols.name[width]
         return self._number(float(width))
 
-    def _narrowed(self, dims: list[str], mask: Mask | None) -> tuple[list[TableDefined], list[Condition]]:
+    def _narrowed(self, dims: list[str], mask: Mask | None) -> tuple[list[DimensionTableDefined], list[Condition]]:
         """The dimensions with members that *mask* narrows *dims* to, and the conjuncts of *mask* left as conditions.
 
         A dimension ranges where the test of its tuples, as
@@ -573,7 +573,7 @@ class Walk:
         stays a condition. So does one that shares a member with a dimension
         before it, because each index is bound once.
         """
-        sets: list[TableDefined] = []
+        sets: list[DimensionTableDefined] = []
         rest: list[Condition] = []
         bound: set[str] = set()
         for conjunct in mask.conjuncts if mask is not None else ():
@@ -584,27 +584,27 @@ class Walk:
                 rest.append(conjunct)
         return sets, rest
 
-    def _narrows(self, node: Condition, dims: list[str]) -> TypeGuard[TableDefined]:
+    def _narrows(self, node: Condition, dims: list[str]) -> TypeGuard[DimensionTableDefined]:
         """Whether *node* tests the tuples of a dimension with members, read in its flat view at members all in *dims*."""
-        if not isinstance(node, TableDefined) or node.column is not None:
+        if not isinstance(node, DimensionTableDefined) or node.column is not None:
             return False
-        table = self.program.tables[node.name]
+        table = self.program.dimension_tables[node.name]
         return table.flat is not None and table.view(node.dims) is table.flat and set(node.dims) <= set(dims)
 
-    def _binders(self, dims: list[str], sets: Sequence[TableDefined]) -> list[str | TableDefined]:
+    def _binders(self, dims: list[str], sets: Sequence[DimensionTableDefined]) -> list[str | DimensionTableDefined]:
         """What binds each index of *dims* once, in the order of *dims*: a dimension with members at its first member, else the index's own dimension."""
         first = {min(node.dims, key=dims.index): node for node in sets}
         bound = {d for node in sets for d in node.dims}
         return [first.get(d, d) for d in dims if d in first or d not in bound]
 
-    def _ranges(self, dims: list[str], sets: Sequence[TableDefined], index: Mapping[str, str]) -> str:
+    def _ranges(self, dims: list[str], sets: Sequence[DimensionTableDefined], index: Mapping[str, str]) -> str:
         """The range of a quantifier or a sum: ``(p, u) ∈ C`` for a dimension with members, ``t ∈ T`` for the rest."""
         ranges = []
         for binder in self._binders(dims, sets):
             if isinstance(binder, str):
                 ranges.append(self._membership(binder, index[binder]))
                 continue
-            table = self.program.table(binder.name, binder.dims)
+            table = self.program.dimension_table(binder.name, binder.dims)
             ranges.append(self._table_row(binder.name, table, {k: index[table.dim(k)] for k in table.key}))
         return self.format.joined(ranges, '')
 
@@ -668,8 +668,8 @@ class Walk:
         if isinstance(node, JoinedCondition):
             return self._boolean(node.operand.root, self._looked_up(node.columns, ctx))
 
-        if isinstance(node, TableDefined):
-            table = self.program.table(node.name, node.dims)
+        if isinstance(node, DimensionTableDefined):
+            table = self.program.dimension_table(node.name, node.dims)
             return self._table_row(node.name, table, self._frame_key(table, ctx), node.column), comparison
 
         if isinstance(node, Not):
@@ -710,9 +710,9 @@ class Walk:
             )
             left = self._position(ctx.subscript(node.name), grouping)
             right = self._ordinal(node.name, node.position, grouping)
-        elif isinstance(node, TableComparison):
+        elif isinstance(node, DimensionTableComparison):
             left, right = self._value_read(node.name, node.column, node.dims, ctx), self._literal(node.value)
-        elif isinstance(node, TablePairComparison):
+        elif isinstance(node, DimensionTablePairComparison):
             left = self._value_read(node.name, node.column, node.dims, ctx)
             right = self._value_read(node.other, node.other_column, node.dims, ctx)
         elif isinstance(node, CountComparison):
@@ -762,7 +762,7 @@ class Walk:
         condition = self.format.joined([self._condition(c, ctx, need=need) for c in rest], self._op('and'))
         return self._quantifier(dims, condition, sets)
 
-    def _quantifier(self, dims: list[str], condition: str, sets: Sequence[TableDefined] = ()) -> str:
+    def _quantifier(self, dims: list[str], condition: str, sets: Sequence[DimensionTableDefined] = ()) -> str:
         if not dims and not condition:
             return ''
         over = self._ranges(dims, sets, self.symbols.index)
@@ -1031,7 +1031,7 @@ class Walk:
         return Line(label=name, left=left, right=right, condition=self._quantified(frame, where, ctx))
 
     def _link(self, link: Link, ctx: _Context) -> tuple[str, str]:
-        """One link's point coordinate and its breakpoints, each a family where the link walks a table.
+        """One link's point coordinate and its breakpoints, each a family where the link walks a dimension table.
 
         A walked link is one coordinate per fine index that maps to the curve's
         own, so it prints as the family over those, which is what ties them to
@@ -1051,7 +1051,7 @@ class Walk:
     def _walked(self, link: Link, ctx: _Context) -> tuple[str, _Context]:
         """The fine indices a walked link's family runs over, and the context its members read under.
 
-        The members are every index the join adds whose row in the table
+        The members are every index the join adds whose row in the dimension table
         reads the curve's own coordinate at the columns it drops.
         """
         walk = link.walk
@@ -1124,8 +1124,8 @@ class Walk:
         """The factor an ``activity:`` puts on the locus, or ``''`` where the entry has none.
 
         The gate prints as each curve reads it: the variable on the curve's
-        own frame, or read through its table. Where some curve does not read
-        it, off a masked variable or where a table declared
+        own frame, or read through its dimension table. Where some curve does not read
+        it, off a masked variable or where a dimension table declared
         ``missing: absent`` has no row, the factor is the gate where it is
         read and 1 elsewhere: the two rows the expansion writes
         there, because a gate that is not there takes its row with it and would
