@@ -12,7 +12,7 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 
 ## Upcoming version
 
-- fix(api): separability sees a dimension's members ([#TBD](https://github.com/energy-models/mathspec/pull/TBD))
+- fix(api): separability sees a dimension's members ([#1127](https://github.com/energy-models/mathspec/pull/1127))
 - feat(language)!: an always-true float name is refused ([#1125](https://github.com/energy-models/mathspec/pull/1125))
 - fix(language)!: a cycle of variable `where:` is refused ([#1123](https://github.com/energy-models/mathspec/pull/1123))
 - fix(language)!: COUNT is refused as an unknown operator ([#1121](https://github.com/energy-models/mathspec/pull/1121))
