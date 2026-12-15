@@ -649,10 +649,7 @@ def _check_links(
 def _check_where(
     ctx: str, entry: PiecewiseSpec, where: Mask | None, gate: Gate | None, walks: dict[str, JoinColumns]
 ) -> None:
-    """An entry's ``where:`` tests ``dims:`` and the breakpoint dim, and nothing else; raggedness is the curve's.
-
-    Its gate, once looked up, is over dims of ``dims:``, and nothing else.
-    """
+    """An entry's ``where:`` tests ``dims:`` and the breakpoint dim, and nothing else; raggedness is the curve's."""
     dims = where.dims if where is not None else ()
     stray = sorted(set(dims) - set(entry.dims) - {entry.along})
     for key, walk in walks.items():
@@ -668,7 +665,13 @@ def _check_where(
             f'{ctx}: where {entry.where!r} tests {stray}, which is not in dims: {list(entry.dims)}. A where: sets '
             f'which curves exist, and cannot add coordinates. Add {stray} to dims:, or drop it from the where:.'
         )
-    if gate is None or not (stray := sorted(set(gate.read.dims) - set(entry.dims))):
+    if gate is not None:
+        _check_gate(ctx, entry, gate, walks)
+
+
+def _check_gate(ctx: str, entry: PiecewiseSpec, gate: Gate, walks: dict[str, JoinColumns]) -> None:
+    """An entry's gate, once looked up, is over dims of ``dims:``, and nothing else."""
+    if not (stray := sorted(set(gate.read.dims) - set(entry.dims))):
         return
     unlistable = {entry.along, *(d for walk in walks.values() for d in walk.added_dims)}
     listable = not unlistable & set(stray)

@@ -181,6 +181,15 @@ class _Context:
         return self.walk.format.subscript(symbol, [self.subscript(d) for d in dims])
 
 
+def _signed_operand(operand: Expression, op: BinaryOperator) -> tuple[Expression, BinaryOperator]:
+    """The right operand of an addition with each leading minus folded into the sign before it."""
+    if op != '+':
+        return operand, op
+    while (unsigned := _unsigned(operand)) is not None:
+        operand, op = unsigned, '-' if op == '+' else '+'
+    return operand, op
+
+
 def _unsigned(node: Expression) -> Expression | None:
     """*node* without its leading minus — on the node, or on the first factor of a product it heads — else ``None``."""
     if isinstance(node, Negate):
@@ -353,13 +362,8 @@ class Walk:
         folding; subtraction raises the requirement on its right operand by one; a
         negated factor is bracketed, and a power is atomic to all but a power.
         """
-        if isinstance(node, Divide):
-            top = self._expression(node.numerator, ctx)
-            bottom = self._expression(node.divisor, ctx)
-            return self.format.fraction(top, bottom), _ATOM
-        if isinstance(node, Power):
-            base = self._expression(node.base, ctx, need=_PRECEDENCE['**'] + 1)
-            return self.format.superscript(base, self._expression(node.exponent, ctx)), _PRECEDENCE['**']
+        if isinstance(node, Divide | Power):
+            return self._divide_or_power(node, ctx)
         op: BinaryOperator = '*' if isinstance(node, Multiply) else '+'
         precedence = _PRECEDENCE[op]
         operand = self._substitute(node.right)
@@ -368,14 +372,21 @@ class Walk:
             joined = Add(node.left, operand.left, dims=tuple(d for d in node.dims if d in head))
             return self._binary(Add(joined, operand.right, dims=node.dims), ctx)
         left = self._expression(node.left, ctx, need=precedence)
-        if op == '+':
-            while (unsigned := _unsigned(operand)) is not None:
-                operand, op = unsigned, '-' if op == '+' else '+'
+        operand, op = _signed_operand(operand, op)
         negated_factor = op == '*' and isinstance(operand, Negate)
         need = _ATOM if negated_factor else _PRECEDENCE[op] + (1 if op == '-' else 0)
         right = self._expression(operand, ctx, need=need)
         names: dict[BinaryOperator, OperatorName] = {'*': 'cdot', '+': 'plus', '-': 'minus'}
         return self.format.joined([left, right], self._op(names[op])), precedence
+
+    def _divide_or_power(self, node: Divide | Power, ctx: _Context) -> tuple[str, int]:
+        """A fraction, atomic, or a power, atomic to all but a power."""
+        if isinstance(node, Divide):
+            return self.format.fraction(
+                self._expression(node.numerator, ctx), self._expression(node.divisor, ctx)
+            ), _ATOM
+        base = self._expression(node.base, ctx, need=_PRECEDENCE['**'] + 1)
+        return self.format.superscript(base, self._expression(node.exponent, ctx)), _PRECEDENCE['**']
 
     def _substitute(self, node: Expression) -> Expression:
         """*node*, a plain named expression replaced by its body where inlining prints the body.

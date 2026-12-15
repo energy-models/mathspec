@@ -422,11 +422,7 @@ def _check_read(loaded: Mapping[str, Spec], key: str, fragments: list[str]) -> N
     readings = {name: spec for name, spec in loaded.items() if key in spec.program.given.expressions}
     if len(readings) > 1 and any(name not in fragments or _reads(spec.program, key) for name, spec in readings.items()):
         return
-    known = {
-        n
-        for spec in loaded.values()
-        for n in (*spec.program.given.expressions, *(n for n, e in spec.program.expressions.items() if not e.adds_to))
-    }
+    known = _known_sums(loaded)
     spelled = ', '.join(f"'{name}'" for name in fragments[:-1])
     who = f"fragments {spelled} and '{fragments[-1]}' add" if spelled else f"fragment '{fragments[0]}' adds"
     near = f' {hint}' if (hint := did_you_mean(key, known - {key}, listing=False)) else ''
@@ -434,6 +430,15 @@ def _check_read(loaded: Mapping[str, Spec], key: str, fragments: list[str]) -> N
         f'{who} a term to {key!r}, and no other fragment reads it. Add the fragment that reads {key!r}, '
         f"or fix the spelling under 'given:'.{near}"
     )
+
+
+def _known_sums(loaded: Mapping[str, Spec]) -> set[str]:
+    """Every name a fragment reads under ``given: expressions:`` or defines without ``adds_to:``."""
+    return {
+        n
+        for spec in loaded.values()
+        for n in (*spec.program.given.expressions, *(n for n, e in spec.program.expressions.items() if not e.adds_to))
+    }
 
 
 def _reads(program: Program, key: str) -> bool:
@@ -719,17 +724,10 @@ def _override_shared_entry(base: object, entry: object, section: str, key: str, 
     """One entry a patch restates or changes the [`PATCH_FIELDS`][] of, by the rules of [`_override_shared`][]."""
     label = _entry_label(section)
     changeable = PATCH_FIELDS[section] | {'description'}
-    changed = {f: v for f, v in _mapping(entry).items() if f in changeable}
-    restated = {f: v for f, v in _mapping(entry).items() if f not in changeable}
+    changed, restated = _patch_fields(entry, changeable)
     kept = {f: v for f, v in _mapping(base).items() if f not in changed}
     out = {**kept, **{f: v for f, v in changed.items() if v is not None}}
-    was, now = (getattr(_read(Spec, section, e), 'ordered', False) for e in (base, out))
-    if was and not now:
-        raise LanguageError(
-            f"patch '{name}' says the {label} '{key}' is not ordered, where its base declares it "
-            f'ordered. A patch can add `ordered: true` but cannot remove it, because a construct in the base '
-            f'may step along it. Leave `ordered` out of the patch.'
-        )
+    _check_ordered(base, out, section, key, name)
     if (changed and not restated) or _same_as_declared(section, out, restated, aside=changeable):
         return out
     fields = ' and '.join(f'`{f}`' for f in sorted(changeable))
@@ -740,6 +738,25 @@ def _override_shared_entry(base: object, entry: object, section: str, key: str, 
         f'base declares it, and a field the patch leaves out reads as its default. Restate the {label} as its base '
         f'declares it, leave it out, or give the patch {_a(label)} of its own under a name of its own.'
     )
+
+
+def _patch_fields(entry: object, changeable: frozenset[str]) -> tuple[dict[str, object], dict[str, object]]:
+    """The fields of *entry* a patch may change, and the rest, which restate the entry."""
+    fields = _mapping(entry)
+    return {f: v for f, v in fields.items() if f in changeable}, {
+        f: v for f, v in fields.items() if f not in changeable
+    }
+
+
+def _check_ordered(base: object, out: object, section: str, key: str, name: str) -> None:
+    """Refuse a patch that drops ``ordered`` from an entry its base declares ordered."""
+    was, now = (getattr(_read(Spec, section, e), 'ordered', False) for e in (base, out))
+    if was and not now:
+        raise LanguageError(
+            f"patch '{name}' says the {_entry_label(section)} '{key}' is not ordered, where its base declares it "
+            f'ordered. A patch can add `ordered: true` but cannot remove it, because a construct in the base '
+            f'may step along it. Leave `ordered` out of the patch.'
+        )
 
 
 def _override_owned(

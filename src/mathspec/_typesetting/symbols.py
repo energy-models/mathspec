@@ -145,6 +145,25 @@ def resolve(program: Program, fmt: Format, table: SymbolTable) -> Symbols:
     return Symbols(name, constraint, index, sets)
 
 
+def _index_letter(dim: str, table: SymbolTable, taken: set[str]) -> str:
+    """The table's index for *dim*, else the first free letter its name suggests, ``t`` for a time axis."""
+    if dim in table.indices:
+        letter = table.indices[dim]
+    else:
+        alias = {'snapshot': 't', 'snapshots': 't', 'time': 't', 'timestep': 't', 'timesteps': 't'}.get(dim)
+        letter = _first_free([*filter(str.isalpha, (alias or '') + dim.lower()), *string.ascii_lowercase, dim], taken)
+    taken.add(letter)
+    return letter
+
+
+def _set_symbol(dim: str, letter: str, table: SymbolTable, taken: set[str], fmt: Format) -> str:
+    """The table's set for *dim*, else the script capital of its index letter, the first one free."""
+    first = next(filter(str.isalpha, letter), '')
+    upper = _first_free([*map(str.upper, filter(str.isalpha, first + dim)), *string.ascii_uppercase], taken)
+    taken.add(upper)
+    return table.sets[dim] if dim in table.sets else fmt.script(upper)
+
+
 def _dimension_symbols(
     program: Program, fmt: Format, table: SymbolTable, spoken_for: set[str]
 ) -> tuple[dict[str, str], dict[str, str]]:
@@ -162,17 +181,9 @@ def _dimension_symbols(
     for dim in (*chosen, *(dim for dim in program.dimensions if dim not in table.indices)):
         if dim in aliases:
             continue
-        overridden = dim in table.indices
-        alias = {'snapshot': 't', 'snapshots': 't', 'time': 't', 'timestep': 't', 'timesteps': 't'}.get(dim)
-        letters = [*filter(str.isalpha, (alias or '') + dim.lower()), *string.ascii_lowercase, dim]
-        letter = table.indices[dim] if overridden else _first_free(letters, taken_index)
-        taken_index.add(letter)
-        index[dim] = letter if len(letter) <= 1 or overridden else fmt.upright(letter)
-        first = next(filter(str.isalpha, letter), '')
-        uppers = [*map(str.upper, filter(str.isalpha, first + dim)), *string.ascii_uppercase]
-        upper = _first_free(uppers, taken_set)
-        taken_set.add(upper)
-        sets[dim] = table.sets[dim] if dim in table.sets else fmt.script(upper)
+        letter = _index_letter(dim, table, taken_index)
+        index[dim] = letter if len(letter) <= 1 or dim in table.indices else fmt.upright(letter)
+        sets[dim] = _set_symbol(dim, letter, table, taken_set, fmt)
     counts: dict[str, int] = {}
     for dim in sorted(aliases):
         target = aliases[dim]

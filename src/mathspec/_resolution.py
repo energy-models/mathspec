@@ -38,7 +38,7 @@ from mathspec.program import (
     ExpressionReference,
     Mask,
     Region,
-    carries_variable,
+    variables_of,
 )
 from mathspec.spec import MissingBySpec
 
@@ -424,8 +424,28 @@ def resolve_constraint_text(
         The two sides and the sense between them, or ``None`` once anything failed.
     """
     ast = _parsed(text, ns, context, errors)
-    if ast is None:
+    if ast is None or (ast := _constraint_comparison(ast, text, context, errors)) is None:
         return None
+    sense = cast('ConstraintSense', ast.op)
+    found = len(errors)
+    resolver = ExpressionResolver(ns, context, errors, frame=frozenset(frame))
+    left, right = resolver.build(ast.left), resolver.build(ast.right)
+    if len(errors) > found or left is None or right is None or resolver.met(left, right, str(ast)):
+        return None
+    if any(_check_degree(side, context, errors, ceiling=2) for side in (left, right)):
+        return None
+    if not variables_of(left, right):
+        errors.append(
+            f'{context}: neither side of the comparison carries a variable, so the row decides nothing.\n'
+            f'Got: {text!r}\n'
+            f'Name the variable it bounds, or state the fact under `assumptions:`.'
+        )
+        return None
+    return left, sense, right
+
+
+def _constraint_comparison(ast: ParsedNode, text: str, context: str, errors: list[str]) -> ComparisonNode | None:
+    """A constraint that is one comparison by ``<=``, ``>=`` or ``==``, or ``None`` with its refusal."""
     if isinstance(ast, AndNode | OrNode | NotNode):
         errors.append(
             f'{context}: the constraint joins conditions with AND, OR or NOT, and a constraint is one comparison.\n'
@@ -445,22 +465,7 @@ def resolve_constraint_text(
     if ast.op not in get_args(ConstraintSense):
         errors.append(f"{context}: '{ast.op}' is not a constraint sense. Write '{ast.op}=' instead.\nGot: {text!r}")
         return None
-    sense = cast('ConstraintSense', ast.op)
-    found = len(errors)
-    resolver = ExpressionResolver(ns, context, errors, frame=frozenset(frame))
-    left, right = resolver.build(ast.left), resolver.build(ast.right)
-    if len(errors) > found or left is None or right is None or resolver.met(left, right, str(ast)):
-        return None
-    if any(_check_degree(side, context, errors, ceiling=2) for side in (left, right)):
-        return None
-    if not (carries_variable(left) or carries_variable(right)):
-        errors.append(
-            f'{context}: neither side of the comparison carries a variable, so the row decides nothing.\n'
-            f'Got: {text!r}\n'
-            f'Name the variable it bounds, or state the fact under `assumptions:`.'
-        )
-        return None
-    return left, sense, right
+    return ast
 
 
 def _parsed(text: str, ns: Namespace, context: str, errors: list[str]) -> ParsedNode | None:
