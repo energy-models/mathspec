@@ -365,7 +365,7 @@ def resolve_condition(
         The typed tree, a mask admitting every row or none as one
         ``Constant``, or ``None`` once anything failed.
     """
-    resolved = Resolver(ns, context, errors, frame=frame, self_variable=self_variable).condition(node)
+    resolved = Resolver(ns, context, errors, frame=frame, self_variable=self_variable).read(node, 'bool')
     return None if resolved is None else Mask(resolved).root
 
 

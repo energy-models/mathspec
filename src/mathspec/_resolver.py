@@ -4,11 +4,11 @@
 
 """Name resolution's one walk: a parsed string into the program's nodes, read by the position it stands in.
 
-A value is read by [`Resolver.value`][] and a condition by
-[`Resolver.condition`][], and both build [`mathspec.program`][] nodes of one
-family. What each position allows is checked here, at the node that breaks it:
-a comparison in arithmetic, a number in a ``where:``, a variable compared in a
-condition. Every operator call is read here, its shape against
+[`Resolver.read`][] is one dispatch over the parsed node, given the dtype its
+position expects, and builds [`mathspec.program`][] nodes of one family;
+[`Resolver.value`][] is its door for a whole value. What each position allows
+is checked here, at the node that breaks it: a comparison in arithmetic, a
+number in a ``where:``, a variable compared in a condition. Every operator call is read here, its shape against
 [`BUILTINS`][] or [`CONDITION_CALLS`][], its dimension and dimension table
 arguments against the namespace. [`mathspec._resolution`][] holds the namespace
 and the doors that call this.
@@ -19,7 +19,7 @@ from __future__ import annotations
 import datetime
 import re
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, NamedTuple, assert_never, cast
+from typing import TYPE_CHECKING, Literal, NamedTuple, assert_never, cast
 
 from mathspec._degree import calls_dual, check_expression, zero_divisor_refusals
 from mathspec._dimensions import check_meeting, check_node, joined, operand_over, sorted_dims
@@ -154,8 +154,9 @@ class _Plain(NamedTuple):
 class Resolver:
     """One resolution walk over a string, and the things every step of it reads.
 
-    [`value`][] reads a number and [`condition`][] a truth; a comparison's
-    sides are read as values. A node that cannot be built is ``None`` with its
+    [`read`][] is the one dispatch, given the dtype the position expects: a
+    comparison's sides are read as values, a connective's operands as
+    conditions. A node that cannot be built is ``None`` with its
     refusal appended, and every sibling is still read. A node a macro formal
     stands under is ``None`` with nothing appended. ``frame`` is the dims of the
     entry: it decides the rewrite where two operands meet, and the
@@ -187,7 +188,7 @@ class Resolver:
         except SchemaError as e:
             self.errors.append(prefixed(self.context, e))
             return None
-        resolved = self._value(expanded)
+        resolved = self.read(expanded, 'float')
         if resolved is None or (found := depth(resolved, children)) <= MAX_RESOLVED_DEPTH:
             return resolved
         self.errors.append(
@@ -197,55 +198,42 @@ class Resolver:
         )
         return None
 
-    def _value(self, node: ParsedNode) -> Expression | None:
-        """The program node *node* stands for, or ``None``: a label, a list, a selection or a condition is refused here."""
-        if isinstance(node, NumberNode):
-            return Constant(node.value, dims=())
-        if isinstance(node, NameNode):
-            return self._name(node)
-        if isinstance(node, UnaryOperatorNode):
-            operand = self._value(node.operand)
-            if operand is None:
-                return None
-            return Negate(operand, dims=operand.dims) if node.op == '-' else operand
-        if isinstance(node, BinaryOperatorNode):
-            return self._binary(node)
-        if isinstance(node, FunctionCallNode):
-            return self._call(node)
-        if isinstance(node, KeywordNode):
-            self.errors.append(
-                f'{self.context}: {node.value!r} is a quoted keyword, which is allowed only as an operator '
-                f"argument, such as edge='wrap'. Write names and numbers without quotes."
-            )
-            return None
-        if isinstance(node, NameListNode):
-            self.errors.append(
-                f'{self.context}: [{", ".join(node.names)}] is a list of names, which is allowed only as an operator argument, '
-                f'such as over=[snapshot, generator]. Write the terms out and add them.'
-            )
-            return None
-        if isinstance(node, ColumnsNode):
-            self.errors.append(
-                f'{self.context}: {node} names columns of a dimension, which is allowed only as an operator '
-                f'argument, such as at(x, by={node}). A column is not a value.'
-            )
-            return None
-        if isinstance(node, BooleanNode):
-            self.errors.append(
-                f"{self.context}: '{node}' is {RESERVED_WORDS}, and not a number. Write a number or a parameter in its place."
-            )
-            return None
-        if isinstance(node, ComparisonNode | NotNode | AndNode | OrNode):
-            self.errors.append(
-                f"{self.context}: '{node}' is a condition, which is true or false, and not a number. Move it to "
-                f'a where:, or carry its value in a parameter.'
-            )
-            return None
-        assert_never(node)
+    def read(self, node: ParsedNode, dtype: Literal['float', 'bool']) -> Expression | None:
+        """The program node *node* stands for where *dtype* is expected, or ``None`` with its refusal appended.
+
+        A name and an operator call read by what is expected. A number, a sign
+        and arithmetic stand only for a value; ``true``, a comparison, a column
+        test and a connective only for a condition.
+        """
+        boolean = dtype == 'bool'
+        match node:
+            case NameNode():
+                return self._bare_name(node) if boolean else self._name(node)
+            case FunctionCallNode():
+                return self._condition_call(node) if boolean else self._call(node)
+            case NumberNode() if not boolean:
+                return Constant(node.value, dims=())
+            case UnaryOperatorNode() if not boolean:
+                operand = self.read(node.operand, 'float')
+                if operand is None:
+                    return None
+                return Negate(operand, dims=operand.dims) if node.op == '-' else operand
+            case BinaryOperatorNode() if not boolean:
+                return self._binary(node)
+            case BooleanNode() if boolean:
+                return Constant(node.value, dims=())
+            case ComparisonNode() if boolean:
+                return self._comparison(node)
+            case ColumnsNode() if boolean:
+                return self._column_defined(node)
+            case NotNode() | AndNode() | OrNode() if boolean:
+                return self._connective(node)
+        self.errors.append(f'{self.context}: {_refusal(node, dtype)}')
+        return None
 
     def _binary(self, node: BinaryOperatorNode) -> Expression | None:
         """A subtraction is an addition of the negation, so a program has one additive node."""
-        left, right = self._value(node.left), self._value(node.right)
+        left, right = self.read(node.left, 'float'), self.read(node.right, 'float')
         if left is None or right is None or self.met(left, right, str(node)):
             return None
         dims = sorted_dims(left.dims, right.dims)
@@ -326,7 +314,7 @@ class Resolver:
             self.errors.append(f'{self.context}: {shape_error}')
         if node.name == 'dual':
             return None if shape_error is not None else self._dual(node)
-        args = [self._value(a) for a in node.args]
+        args = [self.read(a, 'float') for a in node.args]
         kwargs = self._kwargs(node)
         if shape_error is not None or kwargs.unread or not args or args[0] is None:
             return None
@@ -937,50 +925,15 @@ class Resolver:
         """This walk at the operand of a call, whose frame is *frame*."""
         return replace(self, frame=frame)
 
-    def condition(self, node: ParsedNode) -> Expression | None:
-        """The condition *node* stands for, or ``None`` with its refusal appended."""
-        if isinstance(node, BooleanNode):
-            return Constant(node.value, dims=())
-        if isinstance(node, NameNode):
-            return self._bare_name(node)
-        if isinstance(node, ComparisonNode):
-            return self._comparison(node)
-        if isinstance(node, ColumnsNode):
-            return self._column_defined(node)
-        if isinstance(node, FunctionCallNode):
-            return self._condition_call(node)
-        if isinstance(node, NotNode | AndNode | OrNode):
-            return self._connective(node)
-        self._not_a_condition(node)
-        return None
-
     def _connective(self, node: NotNode | AndNode | OrNode) -> Expression | None:
         """``NOT``, ``AND`` or ``OR`` over the conditions its operands stand for."""
         if isinstance(node, NotNode):
-            inner = self.condition(node.operand)
+            inner = self.read(node.operand, 'bool')
             return None if inner is None else Not(inner)
-        left, right = self.condition(node.left), self.condition(node.right)
+        left, right = self.read(node.left, 'bool'), self.read(node.right, 'bool')
         if left is None or right is None:
             return None
         return And(left, right) if isinstance(node, AndNode) else Or(left, right)
-
-    def _not_a_condition(self, node: ParsedNode) -> None:
-        """Refuse a label, a list or a number written where a condition goes."""
-        if isinstance(node, KeywordNode):
-            self.errors.append(
-                f'{self.context}: {node} is a quoted label, which is compared against one name. Write the name and '
-                f'the comparison before it, as in tech == {node}.'
-            )
-        elif isinstance(node, NameListNode):
-            self.errors.append(
-                f'{self.context}: [{", ".join(node.names)}] is a list of names, which is allowed only as an operator '
-                f'argument. Name one entry, or compare one.'
-            )
-        else:
-            self.errors.append(
-                f"{self.context}: '{node}' is a number, and a condition is true or false. Compare it: where: "
-                f'"{node} > 0".'
-            )
 
     @property
     def conditions(self) -> frozenset[str]:
@@ -1063,7 +1016,7 @@ class Resolver:
                 f'{len(call.args)}. Write {usage}.'
             )
             return None
-        if (condition := self._within(self._operand_frame(call)).condition(call.args[0])) is None:
+        if (condition := self._within(self._operand_frame(call)).read(call.args[0], 'bool')) is None:
             return None
         keys = [f'{key}=' for key in required]
         if missing := [f'{key}=' for key in required if key not in call.kwargs]:
@@ -1629,6 +1582,45 @@ class Resolver:
                 f"ISO date. Write '2030-01-01' or '2030-01-01T06:00'."
             )
             return None
+
+
+def _refusal(node: ParsedNode, dtype: Literal['float', 'bool']) -> str:
+    """Why *node* cannot stand where a *dtype* is expected, and the rewrite; [`Resolver.read`][] reads every other pair."""
+    match node:
+        case KeywordNode() if dtype == 'bool':
+            return (
+                f'{node} is a quoted label, which is compared against one name. Write the name and the comparison '
+                f'before it, as in tech == {node}.'
+            )
+        case KeywordNode():
+            return (
+                f'{node.value!r} is a quoted keyword, which is allowed only as an operator argument, such as '
+                f"edge='wrap'. Write names and numbers without quotes."
+            )
+        case NameListNode() if dtype == 'bool':
+            return (
+                f'[{", ".join(node.names)}] is a list of names, which is allowed only as an operator argument. '
+                f'Name one entry, or compare one.'
+            )
+        case NameListNode():
+            return (
+                f'[{", ".join(node.names)}] is a list of names, which is allowed only as an operator argument, '
+                f'such as over=[snapshot, generator]. Write the terms out and add them.'
+            )
+        case NumberNode() | UnaryOperatorNode() | BinaryOperatorNode():
+            return f'\'{node}\' is a number, and a condition is true or false. Compare it: where: "{node} > 0".'
+        case ColumnsNode():
+            return (
+                f'{node} names columns of a dimension, which is allowed only as an operator argument, such as '
+                f'at(x, by={node}). A column is not a value.'
+            )
+        case BooleanNode():
+            return f"'{node}' is {RESERVED_WORDS}, and not a number. Write a number or a parameter in its place."
+        case _:
+            return (
+                f"'{node}' is a condition, which is true or false, and not a number. Move it to a where:, or carry "
+                f'its value in a parameter.'
+            )
 
 
 def not_a_number(name: str, dtype: str, context: str) -> str:
