@@ -36,9 +36,8 @@ from pydantic import (
 )
 
 from mathspec._frozen import Frozen
-from mathspec._grammar import NAME, NAME_RULE, is_lexical_name
+from mathspec._grammar import BUILTIN_NAMES, NAME, NAME_RULE, OPERATOR_NAMES, is_lexical_name
 from mathspec._messages import schema_error
-from mathspec._operators import BUILTIN_NAMES, OPERATOR_NAMES
 from mathspec.errors import did_you_mean
 from mathspec.program import (
     ConstraintSense,
@@ -1483,7 +1482,7 @@ class Spec(_StrictSpec):
                 being a different string.
         """
         if canonical:
-            from mathspec._canonical import canonical_yaml
+            from mathspec._yaml import canonical_yaml
 
             return canonical_yaml(self)
         from mathspec._yaml import dump_yaml
@@ -1518,8 +1517,7 @@ class Spec(_StrictSpec):
             ValueError: *kinds* names something that is not a formulation.
         """
         wanted = _formulations(kinds)
-        from mathspec._piecewise import expand_piecewise
-        from mathspec._sos import expand_sets
+        from mathspec._piecewise import expand_piecewise, expand_sets
 
         expanded = expand_piecewise(self) if 'piecewise' in wanted else self
         if 'sos' in wanted and expanded.sos:

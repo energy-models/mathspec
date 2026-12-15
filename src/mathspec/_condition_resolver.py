@@ -17,13 +17,16 @@ import re
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, NamedTuple
 
-import mathspec._degree as degree
 from mathspec._dimensions import join_dims, sorted_dims
-from mathspec._divisors import zero_divisor_refusals
-from mathspec._expression_resolver import ExpressionResolver, condition_compared
-from mathspec._grammar import NO_INFINITY
+from mathspec._expression_resolver import (
+    ExpressionResolver,
+    calls_dual,
+    check_expression,
+    condition_compared,
+    zero_divisor_refusals,
+)
+from mathspec._grammar import CONDITION_CALLS, NO_INFINITY
 from mathspec._messages import listed, tuples_of
-from mathspec._operators import CONDITION_CALLS
 from mathspec._syntax import (
     AndNode,
     BooleanNode,
@@ -576,7 +579,7 @@ class ConditionResolver:
                     f'{context}: a condition compares expressions, and one side names a variable. Test only '
                     f'parameters and dimension coordinates.'
                 )
-            elif degree.calls_dual(side):
+            elif calls_dual(side):
                 self.errors.append(
                     f'{context}: a condition compares expressions, and one side reads a dual. Test only parameters '
                     f'and dimension coordinates.'
@@ -588,7 +591,7 @@ class ConditionResolver:
                 )
             else:
                 try:
-                    degree.check_expression(side, context)
+                    check_expression(side, context)
                     dims |= set(side.dims)
                 except LanguageError as e:
                     self.errors.append(str(e))

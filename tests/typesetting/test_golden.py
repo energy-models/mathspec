@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, get_args
 
 import pytest
 
-from mathspec._operators import BUILTIN_NAMES
+from mathspec._grammar import BUILTIN_NAMES
 from mathspec._typesetting import FORMATS, legend, to_latex, typeset, walk
 from mathspec._typesetting.format import OPERATOR_NAMES
 from mathspec._validation import to_spec

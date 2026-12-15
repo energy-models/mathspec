@@ -15,14 +15,13 @@ as rows.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from mathspec._branches import unreached_branch_refusals
 from mathspec._dimensions import check_spec
-from mathspec._divisors import spared_by, zero_divisor_refusals
-from mathspec._expansion import parse_template
+from mathspec._expression_resolver import parse_template, spared_by, zero_divisor_refusals
 from mathspec._grammar import columns_of
-from mathspec._messages import prefixed
+from mathspec._messages import prefixed, spelled
 from mathspec._piecewise import (
     assumptions_of,
     declaration_of,
@@ -45,25 +44,35 @@ from mathspec._resolution import (
 from mathspec._validation import emitted_name_errors, reference_errors
 from mathspec.errors import SchemaError, did_you_mean
 from mathspec.program import (
+    Add,
+    And,
     Assumption,
     BooleanLiteral,
     Constant,
     Constraint,
     Dimension,
+    DimensionTableDefined,
+    Divide,
     ExpressionReference,
     Given,
     GivenParameter,
     GivenTargets,
+    Join,
     Mask,
     MissingBy,
+    Multiply,
     NamedCondition,
     NamedExpression,
+    Negate,
     Objective,
+    Or,
     Parameter,
+    Power,
     Program,
     Sos,
     Variable,
     VariableDefined,
+    children,
     variables_of,
     walk,
 )
@@ -183,7 +192,7 @@ def lower(spec: Spec) -> Program:
         if (sides := resolve_constraint_text(cdef.expression, ns, context, errors, cdef.dims)) is not None:
             lhs, sense, rhs = sides
             mask = mask_of(where)
-            errors.extend(unreached_branch_refusals(context, mask, (lhs, rhs)))
+            errors.extend(_unreached_branch_refusals(context, mask, (lhs, rhs)))
             constraints[cname] = Constraint(cdef.dims, lhs, sense, rhs, mask, description=cdef.description)
 
     objective = None
@@ -375,7 +384,7 @@ def _zero_divisor_refusals(
     objective: Objective | None,
     curves: Mapping[str, tuple[Expression, ...]],
 ) -> list[str]:
-    """[`zero_divisor_refusals`][mathspec._divisors.zero_divisor_refusals] over every expression the file declares.
+    """[`zero_divisor_refusals`][mathspec._expression_resolver.zero_divisor_refusals] over every expression the file declares.
 
     Read once every variable mask is resolved, because a masked factor spares
     a divisor wherever its mask leaves a missing row out. Only a variable that
@@ -523,3 +532,77 @@ def _missing(missing: ParameterReading | MissingBySpec) -> ParameterMissing:
         assert by is not None and len(by.columns) == 1, 'reference_errors refuses any other by:'
         return MissingBy(by.table, by.columns[0], missing.fill, missing.otherwise)
     return missing
+
+
+# ---------------------------------------------------------------------------
+# a where: OR that an at() spread turns into an inner join
+# ---------------------------------------------------------------------------
+
+
+def _unreached_branch_refusals(context: str, mask: Mask | None, sides: Iterable[Expression]) -> list[str]:
+    """One refusal for each spread whose tuples a branch of the ``where:`` OR does not test, beside another's.
+
+    An ``at`` spread with no ``missing=`` is absent where its dimension lists
+    no tuple, and arithmetic carries that absence to the row, so a branch that
+    tests another dimension's tuples admits rows that are absent whatever the
+    data. Only an OR at the root, and a dimension-table test standing as a
+    conjunct of a branch, are read; a branch that tests no table is a plain
+    narrowing, and is left alone.
+    """
+    if mask is None or not isinstance(mask.root, Or):
+        return []
+    sides = tuple(sides)
+    spreads = {join.columns.name: join for side in sides for join in _carried(side)}
+    divided = {join.columns.name for side in sides for join in _divided(side)}
+    tested = [
+        {atom.name for atom in _flattened(branch, And) if isinstance(atom, DimensionTableDefined)}
+        for branch in _flattened(mask.root, Or)
+    ]
+    return [
+        _branch_refusal(context, join, name in divided)
+        for name, join in sorted(spreads.items())
+        if any(t and name not in t for t in tested)
+    ]
+
+
+def _carried(e: Expression) -> list[Join]:
+    """The unfilled spreads whose absence reaches the row of *e*.
+
+    Only arithmetic carries it there. A sum, a window, a shift and a lookup
+    read their operand elsewhere, and cases choose an operand per region, so a
+    spread under one says nothing about the tuples at the row.
+    """
+    if isinstance(e, Join):
+        return [e] if e.columns.spreads and e.fill is None else []
+    if isinstance(e, Add | Multiply | Divide | Power | Negate | ExpressionReference):
+        return [join for child in children(e) for join in _carried(child)]
+    return []
+
+
+def _divided(e: Expression) -> list[Join]:
+    """The spreads of *e* carried into a divisor, where ``missing=0`` is refused."""
+    if isinstance(e, Divide):
+        return _carried(e.divisor) + _divided(e.numerator)
+    if isinstance(e, Add | Multiply | Power | Negate | ExpressionReference):
+        return [join for child in children(e) for join in _divided(child)]
+    return []
+
+
+def _flattened(c: Condition, kind: type[And | Or]) -> list[Condition]:
+    """The operands of a chain of *kind*, at any nesting."""
+    if isinstance(c, kind):
+        return _flattened(c.left, kind) + _flattened(c.right, kind)
+    return [c]
+
+
+def _branch_refusal(context: str, join: Join, divided: bool) -> str:
+    test = f'{join.columns.name}[{", ".join(sorted(join.columns.grouped))}]'
+    rewrite = (
+        f"Test '{test}' in every branch."
+        if divided
+        else f"Keep those rows at 0 with {spelled(replace(join, fill=0.0))}, or test '{test}' in every branch."
+    )
+    return (
+        f"{context}: where: is an OR, and a branch of it does not test '{test}', where {spelled(join)} is absent "
+        f'and the row with it. That branch adds no row there. {rewrite}'
+    )

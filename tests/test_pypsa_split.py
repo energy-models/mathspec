@@ -21,8 +21,8 @@ import pytest
 import yaml
 
 from mathspec import merge, to_spec, typeset
-from mathspec._canonical import canonical_yaml
 from mathspec._typesetting import FORMATS
+from mathspec._yaml import canonical_yaml
 from mathspec.errors import LanguageError
 from tests.fixtures import BALANCE
 from tests.test_terms import DEMAND, FLEET

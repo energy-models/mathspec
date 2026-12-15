@@ -17,8 +17,7 @@ import pytest
 
 import mathspec.program as program_module
 from mathspec import to_spec
-from mathspec._grammar import is_lexical_name, parse
-from mathspec._operators import OPERATOR_NAMES
+from mathspec._grammar import OPERATOR_NAMES, is_lexical_name, parse
 from mathspec._syntax import (
     MAX_DEPTH,
     AndNode,

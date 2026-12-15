@@ -2,11 +2,15 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""LaTeX (amsmath). The preamble must stay installable from a two-package TeX, which is what CI compiles with."""
+"""LaTeX (amsmath), and GitHub-flavoured Markdown, whose math is LaTeX's.
+
+The preamble must stay installable from a two-package TeX, which is what CI compiles with.
+"""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, ClassVar
+import re
+from typing import TYPE_CHECKING, ClassVar, override
 
 from mathspec._typesetting.format import OPERATOR_SPELLINGS, aligned_rows, escaped, paragraphs
 
@@ -14,6 +18,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from mathspec._typesetting.format import LegendItem, Line, Notation, OperatorName
+
 
 _ESCAPES = {
     '\\': r'\textbackslash{}',
@@ -136,3 +141,86 @@ class LatexFormat:
     def document(self, blocks: list[str], *, standalone: bool) -> str:
         body = paragraphs(blocks)
         return f'{_PREAMBLE}\n{body}\n\\end{{document}}\n' if standalone else body
+
+
+# ---------------------------------------------------------------------------
+# GitHub-flavoured Markdown: the math is LaTeX's, and only the document layer differs
+# ---------------------------------------------------------------------------
+
+
+_SPECIALS = frozenset('\\`*_[]<>~$#')
+
+_LEADING_MARKER = re.compile(r'(^|\n)([-+>]|\d+[.)])(?= )')
+
+
+def _markdown_escape(text: str) -> str:
+    escaped = ''.join(f'\\{c}' if c in _SPECIALS else c for c in text)
+    return _LEADING_MARKER.sub(r'\1\\\2', escaped)
+
+
+def _cell(text: str) -> str:
+    """*text* as one table cell: a pipe would end it and a newline would end the row."""
+    return text.replace('|', r'\|').replace('\n', ' ')
+
+
+class MarkdownFormat(LatexFormat):
+    r"""See [`mathspec._typesetting.format.Format`][]. Math is LaTeX's; prose is not.
+
+    Both delimiters are the verbatim pair, ``$`…`$`` inline and a ``math``
+    fence for a block, because GitHub runs Markdown's escape pass inside a
+    ``$…$`` span and strips the backslash from every escape TeX needs.
+    """
+
+    dash: ClassVar[str] = '\N{EM DASH}'
+
+    @override
+    def mono(self, text: str) -> str:
+        """A backtick span — this one lands in prose, not in math."""
+        return f'`{text}`'
+
+    @override
+    def escape(self, prose: str) -> str:
+        """Prose with every special escaped, as the other two notations do, and a backtick span kept as the code span it is."""
+        return escaped(prose, _markdown_escape, self.mono)
+
+    @override
+    def math(self, expression: str) -> str:
+        r"""Bare math in prose, in the verbatim inline pair rather than ``$…$``."""
+        return f'$`{expression}`$'
+
+    @override
+    def equations(self, lines: list[Line], *, numbered: bool) -> str:
+        """One fenced block per equation, with the name *outside* the math.
+
+        A label is the name the file gives the line rather than a symbol, so it
+        sets as the code span prose has and math does not, and ``aligned`` has
+        nothing to line up across one-equation blocks. ``numbered`` is ignored:
+        ``aligned`` cannot carry numbers.
+        """
+        del numbered
+        blocks = []
+        for line in lines:
+            block = f'```math\n{self.equation(line)}\n```'
+            if line.label:
+                block = f'**{self.mono(line.label)}**\n\n{block}'
+            blocks.append(block)
+        return '\n\n'.join(blocks)
+
+    @override
+    def glossary(self, items: list[LegendItem]) -> str:
+        rows = '\n'.join(f'| {_cell(self.math(e.symbol))} | {_cell(e.meaning)} |' for e in items)
+        return f'| Symbol | Meaning |\n|---|---|\n{rows}'
+
+    @override
+    def section(self, title: str, body: str) -> str:
+        return f'#### {title}\n\n{body}'
+
+    @override
+    def note(self, text: str) -> str:
+        return text
+
+    @override
+    def document(self, blocks: list[str], *, standalone: bool) -> str:
+        """No preamble: ``standalone`` adds the heading a fragment is pasted under."""
+        body = paragraphs(blocks)
+        return f'## The math\n\n{body}' if standalone else body

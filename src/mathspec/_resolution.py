@@ -18,11 +18,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal, cast, get_args
 
-import mathspec._degree as degree
 from mathspec._condition_resolver import ConditionResolver
 from mathspec._dimensions import sorted_dims
 from mathspec._exclusivity import overlapping
-from mathspec._expression_resolver import ExpressionResolver
+from mathspec._expression_resolver import ExpressionResolver, check_expression
 from mathspec._frozen import Frozen
 from mathspec._grammar import NO_INFINITY, parse
 from mathspec._messages import case_context, prefixed, unordered
@@ -445,7 +444,7 @@ def resolve_expression_text(
 
     *ceiling* is the degree the position honours, and ``None`` for an
     ``expressions:`` entry's body: what the math admits
-    ([`check_expression`][mathspec._degree.check_expression]) is a rule about the position
+    ([`check_expression`][mathspec._expression_resolver.check_expression]) is a rule about the position
     that *reads* it, so it fires on the expanded tree of every objective and
     piecewise link, and not where an entry is declared. A constraint is
     [`resolve_constraint_text`][]'s.
@@ -535,7 +534,7 @@ def _parsed(text: str, ns: Namespace, context: str, errors: list[str]) -> Parsed
 def _over_the_ceiling(node: Expression, context: str, errors: list[str], *, ceiling: int) -> bool:
     """Whether *node* breaks the degree rules at *ceiling*, the refusal appended."""
     try:
-        degree.check_expression(node, context, ceiling=ceiling)
+        check_expression(node, context, ceiling=ceiling)
     except LanguageError as e:
         errors.append(str(e))
         return True

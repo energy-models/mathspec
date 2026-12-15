@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from mathspec._spelling import spelled
+from mathspec._messages import spelled
 from mathspec._validation import to_spec
 from mathspec.program import Cases
 from tests.fixtures import EXAMPLES, SMALL_MODEL, SPECS, raw_of, varied

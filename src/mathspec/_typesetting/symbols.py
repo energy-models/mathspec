@@ -15,8 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-from mathspec._piecewise import Emitted
-from mathspec._sos import Emitted as EmittedSet
+from mathspec._piecewise import Emitted, EmittedSet
 from mathspec._typesetting.format import NOTATIONS
 from mathspec._yaml import read_yaml
 from mathspec.errors import SchemaError, did_you_mean

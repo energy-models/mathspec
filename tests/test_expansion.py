@@ -12,7 +12,7 @@ from functools import partial
 import pytest
 
 from mathspec import to_spec
-from mathspec._operators import BUILTIN_NAMES, OPERATOR_NAMES
+from mathspec._grammar import BUILTIN_NAMES, OPERATOR_NAMES
 from mathspec._resolution import Namespace
 from mathspec.errors import LanguageError
 from mathspec.program import Axis, ExpressionReference, Multiply, ParameterReference, Sum, Translate, VariableReference

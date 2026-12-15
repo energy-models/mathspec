@@ -16,19 +16,18 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, assert_never, cast
 
 from mathspec._dimensions import check_meeting, check_node, joined, operand_over, sorted_dims
-from mathspec._expansion import expand
-from mathspec._grammar import RESERVED_WORDS
-from mathspec._messages import listed, prefixed
-from mathspec._operators import (
+from mathspec._grammar import (
     AMOUNTS,
     BUILTINS,
     EDGE_WRAP,
     MISSING_ABSENT,
+    RESERVED_WORDS,
     call_shape_error,
     edge_error,
+    parse,
     unknown_operator_message,
 )
-from mathspec._spelling import spelled
+from mathspec._messages import listed, prefixed, spelled
 from mathspec._syntax import (
     MAX_DEPTH,
     AndNode,
@@ -49,20 +48,28 @@ from mathspec._syntax import (
     literal_number,
     names_in,
     shown,
+    with_children,
 )
-from mathspec.errors import DimensionError, SchemaError, did_you_mean
+from mathspec.errors import DimensionError, LanguageError, SchemaError, did_you_mean
 from mathspec.program import (
     Add,
+    And,
     Axis,
+    Cases,
+    ConditionReference,
     Constant,
     DimensionTable,
     Divide,
     Dual,
     Expression,
+    ExpressionReference,
     Join,
     JoinColumns,
+    Mask,
     Multiply,
     Negate,
+    ParameterComparison,
+    ParameterDefined,
     ParameterReference,
     Partition,
     Power,
@@ -72,13 +79,16 @@ from mathspec.program import (
     WindowSum,
     carries_variable,
     children,
+    walk,
 )
+from mathspec.spec import MissingBySpec
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Iterable, Iterator, Mapping
 
     from mathspec._resolution import Namespace
-    from mathspec.program import ParameterDtype
+    from mathspec.program import ComparisonOperator, Condition, ParameterDtype
+    from mathspec.spec import MacroSpec, ParameterSpec
 
 
 _Edge = tuple[bool, float | None]
@@ -557,7 +567,7 @@ class ExpressionResolver:
         Constraints sit outside the flat namespace, so this store is consulted
         only here — a bare name in arithmetic never reaches it. A dual standing
         where the math is built is refused separately
-        ([`mathspec._degree`][]); this pass only types the name.
+        ([`check_expression`][]); this pass only types the name.
         """
         (value,) = node.args
         if self._formal(value):
@@ -990,3 +1000,445 @@ def _shift_over_data_message(context: str) -> str:
         f'  ...and a where: excluding them        the vacated rows should not exist at all\n'
         f'A where: alone does not remove this refusal, and edge=0 alone keeps a row whose bound is that zero.'
     )
+
+
+# ---------------------------------------------------------------------------
+# macro calls, substituted into the syntax tree before an expression resolves
+# ---------------------------------------------------------------------------
+
+
+def expand(node: ParsedNode, ns: Namespace, context: str) -> ParsedNode:
+    """Expand every macro call under *node*, which keeps the kind of node it is at its top.
+
+    Args:
+        node: The parsed tree.
+        ns: Where the macros are declared.
+        context: What an error names.
+    """
+    if not ns.spec.macros:
+        return node
+    return _expand(node, ns, context, ())
+
+
+def macro_signature(name: str, macro: MacroSpec) -> str:
+    """Human-readable call signature, for error messages."""
+    parts = [*macro.args, *(f'{k}=...' for k in macro.kwargs)]
+    return f'{name}({", ".join(parts)})'
+
+
+def parse_template(name: str, macro: MacroSpec, context: str) -> ParsedNode:
+    """Parse a macro template, rejecting comparisons."""
+    body = parse(macro.template)
+    if isinstance(body, ComparisonNode):
+        msg = (
+            f"{context}: macro '{name}' template {macro.template!r} holds a comparison. "
+            f'Move the comparison into the constraint that calls the macro.'
+        )
+        raise SchemaError(msg)
+    return body
+
+
+def _expand(node: ParsedNode, ns: Namespace, context: str, stack: tuple[str, ...]) -> ParsedNode:
+    """*node* with every macro call under it substituted; *stack* is the macros this walk is inside.
+
+    A name a template reads is checked against the entries being resolved
+    here, where the macros it came through are known, so a cycle closed
+    through a macro is reported with the macros in its chain.
+    """
+    if isinstance(node, NameNode) and stack and (refusal := ns.cycle(node.name, context, stack)) is not None:
+        raise SchemaError(refusal)
+    if isinstance(node, FunctionCallNode) and node.name in ns.spec.macros:
+        if node.name in stack:
+            msg = (
+                f"{context}: macro '{node.name}' calls itself through {' -> '.join([*stack, node.name])}. "
+                f'Remove one of the calls in that chain.'
+            )
+            raise SchemaError(msg)
+        return _expand_macro(node, ns, context, stack)
+    return with_children(node, lambda child: _expand(child, ns, context, stack))
+
+
+def _expand_macro(call: FunctionCallNode, ns: Namespace, context: str, stack: tuple[str, ...]) -> ParsedNode:
+    """Call-by-value: arguments are expanded before substitution, and the substituted body is expanded again."""
+    macro = ns.spec.macros[call.name]
+    signature = macro_signature(call.name, macro)
+    if len(call.args) != len(macro.args):
+        msg = (
+            f"{context}: macro '{call.name}' expects {len(macro.args)} "
+            f'positional argument(s), and the call passes {len(call.args)}. Call it as {signature}.'
+        )
+        raise SchemaError(msg)
+    if set(call.kwargs) != set(macro.kwargs):
+        msg = (
+            f"{context}: macro '{call.name}' expects the keyword argument(s) "
+            f'{sorted(macro.kwargs)}, and the call passes {sorted(call.kwargs)}. Call it as {signature}.'
+        )
+        raise SchemaError(msg)
+
+    bindings = {
+        **{formal: _expand(arg, ns, context, stack) for formal, arg in zip(macro.args, call.args, strict=True)},
+        **{formal: _expand(call.kwargs[formal], ns, context, stack) for formal in macro.kwargs},
+    }
+    body = parse_template(call.name, macro, context)
+    substituted = _substitute(body, bindings, f"{context}: macro '{call.name}'")
+    return _expand(substituted, ns, context, (*stack, call.name))
+
+
+def _substitute(node: ParsedNode, bindings: dict[str, ParsedNode], caller: str) -> ParsedNode:
+    """Replace formal-name NameNodes in *node* with their bound subtrees, and formals in a list or a column selection with the names bound to them."""
+    if isinstance(node, NameNode) and node.name in bindings:
+        return bindings[node.name]
+    if isinstance(node, NameListNode):
+        return NameListNode(tuple(bound for name in node.names for bound in _names(name, node, bindings, caller)))
+    if isinstance(node, ColumnsNode):
+        return _substitute_columns(node, bindings, caller)
+    return with_children(node, lambda child: _substitute(child, bindings, caller))
+
+
+def _names(name: str, listed: NameListNode, bindings: dict[str, ParsedNode], caller: str) -> tuple[str, ...]:
+    """What *name* in the list *listed* stands for: a list holds names, so a formal binds a name or a list spliced in."""
+    if name not in bindings:
+        return (name,)
+    bound = bindings[name]
+    if isinstance(bound, NameNode):
+        return (bound.name,)
+    if isinstance(bound, NameListNode):
+        return bound.names
+    msg = (
+        f"{caller} writes its formal '{name}' in the list {listed}, and the call binds it to {bound}. "
+        f'Bind a name, or a list of names.'
+    )
+    raise SchemaError(msg)
+
+
+def _substitute_columns(node: ColumnsNode, bindings: dict[str, ParsedNode], caller: str) -> ColumnsNode:
+    """``dimension[column, …]`` with each formal in it replaced by the bare name bound to it.
+
+    A selection holds names only, so a formal there takes a name and nothing
+    else: a number or an expression has no place between the brackets.
+    """
+    names: list[str] = []
+    for name in (node.table, *node.columns):
+        bound = bindings.get(name)
+        if bound is not None and not isinstance(bound, NameNode):
+            msg = (
+                f"{caller}: the formal '{name}' is inside {node}, where only a name is allowed, and the call "
+                f'passes {bound}. Pass the name of a dimension or of one of its columns.'
+            )
+            raise SchemaError(msg)
+        names.append(name if bound is None else bound.name)
+    return ColumnsNode(names[0], tuple(names[1:]))
+
+
+# ---------------------------------------------------------------------------
+# degree: 2 in the math, 1 in what stands beside it
+# ---------------------------------------------------------------------------
+
+
+def check_binary(node: Multiply | Divide | Power, context: str, *, ceiling: int) -> None:
+    """Check that *node* stays inside the degree its position allows.
+
+    Args:
+        node: The product, quotient or power to judge.
+        context: What to name in the message — the entry being read.
+        ceiling: The highest degree this position can honour — 2 in an
+            objective or a constraint, 1 everywhere else.
+
+    Raises:
+        LanguageError: A product of two variable-carrying factors where the
+            position allows only degree 1 or where both factors are sums of
+            terms, a power over anything carrying a variable, a divisor carrying
+            a variable.
+    """
+    where = f'{context}: ' if context else ''
+    if isinstance(node, Power):
+        if carries_variable(node):
+            raise LanguageError(_a_variable_under_a_power_message(where))
+        return
+    if isinstance(node, Divide):
+        if carries_variable(node.divisor):
+            raise LanguageError(
+                f'{where}the divisor contains variables, which is not affine. '
+                f'Divide by a parameter, or precompute the reciprocal as one.'
+            )
+        return
+    if not (carries_variable(node.left) and carries_variable(node.right)):
+        return
+    if ceiling < 2:
+        raise LanguageError(_degree_two_here_message(where))
+    if (degree := _degree(node)) > ceiling:
+        raise LanguageError(_above_the_ceiling_message(where, degree))
+    _check_single_term_factor(node, where)
+
+
+def _degree(node: Expression) -> int:
+    """The polynomial degree *node* stands for, counted structurally.
+
+    A product adds its factors' degrees and a division keeps the dividend's
+    ([`check_binary`][] has already refused a divisor carrying a variable);
+    everything else — a sum, a reduction, a shape operator — is the highest
+    degree beneath it. No data, so this answers at ``check`` time, which is
+    what stops a cubic from reaching a consumer to be refused by whichever one
+    happens to notice.
+    """
+    if isinstance(node, VariableReference):
+        return 1
+    if isinstance(node, Multiply):
+        return _degree(node.left) + _degree(node.right)
+    if isinstance(node, Divide):
+        return _degree(node.numerator)
+    return max((_degree(child) for child in children(node)), default=0)
+
+
+def _above_the_ceiling_message(where: str, degree: int) -> str:
+    """About the product's own degree, since ``p * p * p`` is two admissible products nested."""
+    return (
+        f'{where}this product is degree {degree}, and the limit is degree 2.\n'
+        f'Multiply by a parameter instead, or declare a variable constrained to equal the inner product.'
+    )
+
+
+def _a_variable_under_a_power_message(where: str) -> str:
+    return (
+        f'{where}`**` has a variable in its base or exponent.\n'
+        f'Write the product out, such as `x * x` for a square, or precompute the factor as a parameter. '
+        f'See docs/about/limits.md.'
+    )
+
+
+def _degree_two_here_message(where: str) -> str:
+    return (
+        f'{where}both factors of a product contain variables, which is degree 2, and only the objective '
+        f'and constraints allow degree 2.\n'
+        f'Multiply the variable by a parameter instead, or write the product in a constraint of its own, '
+        f'with a variable holding the result.'
+    )
+
+
+def _check_single_term_factor(node: Multiply, where: str) -> None:
+    """Refuse a degree-2 product of two multi-term factors."""
+    if not (_multi_term(node.left) and _multi_term(node.right)):
+        return
+    raise LanguageError(
+        f'{where}both factors of this product are sums of more than one term, which makes an outer product.\n'
+        f'Multiply before you reduce: write ``sum(x * y, over=d)``, not '
+        f'``sum(x, over=d) * sum(y, over=d)``.'
+    )
+
+
+def _multi_term(node: Expression) -> bool:
+    """Whether *node* stands for more than one variable term at a coordinate.
+
+    A reduction does, and so does an addition of two variable-carrying
+    operands; a product is multi-term exactly when one of its factors is, a
+    coefficient not multiplying the count. Structural, so it needs no data.
+    """
+    return any(_joins_terms(found) for found in walk(node))
+
+
+def _joins_terms(node: Expression) -> bool:
+    """Whether *node* itself makes several terms of one: a reduction over a variable, or a sum of two variable-carrying sides.
+
+    A lookup and a translation re-index and are not reductions: they move a
+    term, leaving one term where there was one.
+    """
+    if isinstance(node, Sum | WindowSum):
+        return carries_variable(node.operand)
+    return isinstance(node, Add) and carries_variable(node.left) and carries_variable(node.right)
+
+
+def check_expression(node: Expression, context: str, *, ceiling: int = 1) -> None:
+    """What the math admits at one position: no dual anywhere under *node*, then [`check_binary`][] everywhere in it.
+
+    Asked of the resolved tree, so a dual or a product reached through a
+    macro or a named expression is caught alongside one written in place.
+    What a plan node can represent is the consumer's question, not this one's.
+
+    Raises:
+        LanguageError: A dual, which exists only after a solve; or what
+            [`check_binary`][] refuses.
+    """
+    for found in walk(node):
+        if isinstance(found, Dual):
+            raise LanguageError(
+                f'{context}: a dual exists only after a solve, so it cannot stand here. Keep the entry '
+                f'that reads it out of constraints, the objective, bounds and where.'
+            )
+        if isinstance(found, Multiply | Divide | Power):
+            check_binary(found, context, ceiling=ceiling)
+
+
+def calls_dual(node: Expression) -> bool:
+    """Whether a [`Dual`][mathspec.program.Dual] stands anywhere under *node*."""
+    return any(isinstance(found, Dual) for found in walk(node))
+
+
+# ---------------------------------------------------------------------------
+# a divisor that the file itself makes 0
+# ---------------------------------------------------------------------------
+
+
+def zero_divisor_refusals(
+    expression: Expression,
+    context: str,
+    parameters: Mapping[str, ParameterSpec],
+    guards: Mapping[str, frozenset[str]],
+    where: Mask | None = None,
+) -> list[str]:
+    """A refusal for each ``missing: 0`` parameter or ``edge=0`` shift that can make a divisor under *expression* 0.
+
+    *guards* holds what [`spared_by`][] reads off the ``where`` mask of each
+    variable that is absent outside it, and *where* is the mask of the
+    declaration that holds *expression*. A named expression is not entered:
+    it is read over its own frame, so it is checked as its own entry.
+    """
+    causes = dict.fromkeys(_zero_divisors(expression, parameters, guards, spared_by(where)))
+    return [f'{context}: the divisor {cause}' for cause in causes]
+
+
+def _missing_zero(name: str, declared: ParameterSpec) -> str:
+    """Why a missing row of *name* makes the divisor 0, and the three rewrites that remove it.
+
+    Under a reading per label, the 0 comes from the keys that read 0, so the rewrite changes those.
+    """
+    guard = f'or guard the quotient with a where such as "{name} > 0".'
+    if not isinstance(declared.missing, MissingBySpec):
+        return (
+            f"contains '{name}', which is declared missing: 0, so a missing row of '{name}' makes the divisor 0. "
+            f'Declare missing: refused, absent, or a value other than 0, {guard}'
+        )
+    keys = declared.missing.keys_reading(0)
+    which = 'the reading' if len(keys) == 1 else 'each reading'
+    return (
+        f"contains '{name}', whose missing: reads 0 under {' and '.join(keys)}, so a missing row of '{name}' there "
+        f'makes the divisor 0. Change {which} to refused, absent, or a value other than 0, {guard}'
+    )
+
+
+def _edge_zero(along: str) -> str:
+    """Why the edge of an ``edge=0`` shift makes the divisor 0. No guard spares it, so the rewrite is the edge."""
+    return f"is 0 where shift(along={along}, edge=0) vacates. Write edge='wrap', or an edge= value other than 0."
+
+
+def _fill_zero(dimension: str) -> str:
+    """Why an ``at(missing=0)`` makes the divisor 0. No guard spares it, so the rewrite is the fill."""
+    return (
+        f"is 0 where the at(missing=0) through '{dimension}' reads nothing. Leave missing= out, so the row drops "
+        f'there, or write a value other than 0.'
+    )
+
+
+def _zero_divisors(
+    e: Expression, parameters: Mapping[str, ParameterSpec], guards: Mapping[str, frozenset[str]], spared: frozenset[str]
+) -> Iterator[str]:
+    """Why each divisor under *e* can be 0, for each cause *spared* does not leave out."""
+    match e:
+        case Multiply() | Divide():
+            for factor in _factors(e):
+                if isinstance(factor, VariableReference):
+                    spared |= guards.get(factor.name, frozenset())
+            if isinstance(e, Divide) and (cause := _zero_in(e.divisor, parameters, spared)) is not None:
+                yield cause
+        case Cases(regions=regions):
+            for region in regions:
+                yield from _zero_divisors(region.value, parameters, guards, spared | spared_by(region.when))
+            return
+        case Sum() | WindowSum() | Translate() | Join():
+            spared = frozenset()
+        case ExpressionReference():
+            return
+    for child in children(e):
+        yield from _zero_divisors(child, parameters, guards, spared)
+
+
+def _factors(e: Expression) -> tuple[Expression, ...]:
+    """The factors of the product *e* heads, through a negation; a divisor is no factor, since it never is absent alone."""
+    match e:
+        case Multiply(left=left, right=right):
+            return _factors(left) + _factors(right)
+        case Divide(numerator=numerator):
+            return _factors(numerator)
+        case Negate(operand=operand):
+            return _factors(operand)
+    return (e,)
+
+
+def _zero_in(e: Expression, parameters: Mapping[str, ParameterSpec], spared: frozenset[str]) -> str | None:
+    """Why the file can make *e* 0, or ``None`` where it cannot.
+
+    The cause is a ``missing: 0`` parameter not in *spared*, or a shift
+    written ``edge=0`` or a lookup written ``missing=0``, which no guard
+    spares. A factor, the numerator of a
+    quotient, the base of a power, and the operand of a sum, a shift, a lookup
+    or a named expression make *e* 0 where they are 0; a sum of terms only
+    where every term is, so ``p + 1`` never is; a case where any region is.
+    """
+    match e:
+        case ParameterReference(name=name):
+            declared = parameters.get(name)
+            if declared is None or 0 not in declared.readings or name in spared:
+                return None
+            return _missing_zero(name, declared)
+        case Translate(along=along, fill=fill) if fill == 0:
+            return _edge_zero(along)
+        case Join(columns=columns, fill=fill) if fill == 0:
+            return _fill_zero(columns.name)
+        case Sum(operand=operand) | WindowSum(operand=operand) | Translate(operand=operand) | Join(operand=operand):
+            return _zero_in(operand, parameters, frozenset())
+        case Negate(operand=operand) | ExpressionReference(body=operand):
+            return _zero_in(operand, parameters, spared)
+        case Multiply(left=left, right=right):
+            return _zero_in(left, parameters, spared) or _zero_in(right, parameters, spared)
+        case Divide(numerator=numerator):
+            return _zero_in(numerator, parameters, spared)
+        case Power(base=base):
+            return _zero_in(base, parameters, spared)
+        case Add(left=left, right=right):
+            cause = _zero_in(left, parameters, spared)
+            return cause if cause is not None and _zero_in(right, parameters, spared) is not None else None
+        case Cases(regions=regions):
+            return next(
+                (c for r in regions if (c := _zero_in(r.value, parameters, spared | spared_by(r.when)))),
+                None,
+            )
+    return None
+
+
+def spared_by(mask: Mask | None) -> frozenset[str]:
+    """The parameters whose every missing row *mask* leaves out, read off its ``AND`` spine."""
+    return frozenset() if mask is None else _left_out(mask.root)
+
+
+def _left_out(condition: Condition) -> frozenset[str]:
+    """The parameters *condition* is false at wherever their row is missing and reads as 0, down its ``AND`` spine.
+
+    A named condition's body was folded when the entry was read, so its spine
+    is read as it stands.
+    """
+    match condition:
+        case And(left=left, right=right):
+            return _left_out(left) | _left_out(right)
+        case ParameterDefined(name=name):
+            return frozenset({name})
+        case ParameterComparison(name=name, op=op, value=float() | int() as value) if not _holds(0.0, op, value):
+            return frozenset({name})
+        case ConditionReference(body=body):
+            return _left_out(body)
+    return frozenset()
+
+
+def _holds(left: float, op: ComparisonOperator, right: float) -> bool:
+    """Whether ``left <op> right`` holds."""
+    match op:
+        case '<':
+            return left < right
+        case '<=':
+            return left <= right
+        case '>':
+            return left > right
+        case '>=':
+            return left >= right
+        case '==':
+            return left == right
+        case '!=':
+            return left != right

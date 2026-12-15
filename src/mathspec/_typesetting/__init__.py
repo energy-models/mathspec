@@ -28,9 +28,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal, TypedDict, Unpack
 
-from mathspec._typesetting.latex import LatexFormat
+from mathspec._typesetting.latex import LatexFormat, MarkdownFormat
 from mathspec._typesetting.legend import Legend, notice
-from mathspec._typesetting.markdown import MarkdownFormat
 from mathspec._typesetting.symbols import Symbols, SymbolTable, resolve
 from mathspec._typesetting.typst import TypstFormat
 from mathspec._typesetting.walk import Walk

@@ -17,8 +17,7 @@ from __future__ import annotations
 from itertools import combinations
 from typing import TYPE_CHECKING, assert_never
 
-from mathspec._messages import case_context, listed, tuples_of
-from mathspec._spelling import spelled
+from mathspec._messages import case_context, listed, spelled, tuples_of
 from mathspec.errors import DimensionError
 from mathspec.program import (
     Cases,
@@ -481,7 +480,7 @@ def operand_over(operands: Iterable[Expression], over: Iterable[str], without: s
 
     A named expression is a name the file wrote, so the walk takes it before
     the body it stands for. Where no name is over them, the text is the
-    outermost operand that is, as [`spelled`][mathspec._spelling.spelled]
+    outermost operand that is, as [`spelled`][mathspec._messages.spelled]
     writes it, so that a rewrite never prints a placeholder for an operand
     the file wrote.
     """

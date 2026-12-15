@@ -2,122 +2,40 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""Several files into one spec, each checked as a spec where it is one.
+"""Several files into one spec, and one spec under other names.
 
-Two verbs, and they answer different questions. [`merge`][] composes
-**peers**: fragments that each own part of the math, where a name two of them
-declare is a collision. [`override`][] lays **patches** over a **base**: what a
-framework ships and a project extends, where a name the patch declares is the
-point. They compose as ``override(merge([...]), [...])``, which builds the spec
-and then configures the run.
-
-Each verb takes its files as a list. The order of the list is the order a sum
-writes its terms in, and the order patches are laid in. A refusal names a file
-by its path as the list gives it, and anything else by its place in the list,
-such as ``'#2'``.
-
-[`merge`][] writes nothing a fragment did not write, except a ``+``. It
-joins fragments' text in one place, a named expression that terms add to;
-every other entry is copied as written, refused where two fragments own it,
-or held identical where it is a dimension or a mapping.
-What that means for each section:
-
-* **A dimension or a mapping every fragment may declare**, and the ones that
-  do have to say the same thing about it. Prose is not a claim, so two
-  descriptions of one dimension agree, and the first one given is carried.
-  ``ordered`` is a claim about the space, not the space, so a dimension one
-  fragment declares ordered is ordered.
-  The mappings of one dimension are joined, so a fragment declares only the
-  mappings it reads. A mapping's ``missing:`` is a claim about the data, and
-  the fragments that declare the mapping agree on it: ``absent`` and
-  ``refused`` change the result differently, so neither folds into the
-  other. ``missing: refused`` is the same as none.
-* **Every other entry is owned.** A name two fragments declare is refused,
-  both named.
-* **One fragment sets the objective.** A second one is refused, both named.
-  Where several files contribute to it, the objective reads a sum, and each
-  file adds its part to that sum with ``adds_to:``.
-* **Terms add to a named expression.** ``adds_to:`` adds a named
-  expression as a term to the sum it names, a ``given: expressions:`` entry
-  of its own fragment. The term keeps its name in the composed spec. Where a fragment
-  defines that name with one ``expression:``, the composed body is that
-  body followed by every term, in the order the fragments are given in,
-  so a composed spec takes more terms in a later merge. A definition
-  written as ``cases:`` takes no term. Where no fragment defines the
-  name, the composed spec defines it as its terms, indexed over each dim
-  the readers state that a term is indexed over. Some
-  fragment then has to read the name for more than adding to it: read it without
-  adding to it, or use it in its math. A name only its terms read, or only one fragment reads, is what a
-  misspelt ``given:`` entry looks like, so it is refused. A term that
-  reads its own sum through another fragment is refused, both named.
-* **A given entry is folded** into the entry that introduces the
-  name, once the reader is checked to say the same as the introducer or less.
-  A given expression's body may carry no dimension its reader does not
-  state. A given condition states exactly the dims its definer's condition reads.
-  A name read as one kind and introduced as another is refused. A
-  reader's description fills an entry its owner left undescribed.
-  Two fragments that both read a name have to read it over one frame, as a
-  set. What no fragment introduces stays under ``given:`` until a host model
-  provides it.
-
-A patch says only what it changes, because entries are laid over a field
-at a time::
-
-    constraints:
-      ramp: {dims: [snapshot, generator, investment_period]}
-
-A fragment is a [`Spec`][mathspec.spec.Spec] of its own, and a base is one
-too: each goes through [`to_spec`][mathspec.to_spec] before anything is
-composed, so a composed spec never hides a file that does not load alone. A
-patch is not one. It names only what it changes and may carry ``null`` where an
-entry would go, so it is laid over as written, and the result goes
-through [`to_spec`][mathspec.to_spec] like any other file.
-
-What a patch may say, and what is refused:
-
-* **A partial entry edits, and a whole one creates.** An entry that does not
-  validate as an entry on its own has to land on one the base declares,
-  and a miss is refused with the near miss named.
-* **Patches are laid in order.** Each is laid on the base with every
-  earlier patch laid on it, so a later patch wins a field an earlier one
-  writes, and edits or removes an entry an earlier one creates.
-* **A patch adds a dimension or a mapping, and does not change one its
-  base declares.** It may change only the ``description``, a dimension's
-  ``ordered`` and a mapping's ``missing``, and may write them alone. A
-  dimension may gain ``ordered: true`` and may not lose it. An entry that
-  writes any other field must declare it as the base does, a field it leaves
-  out reading as its default.
-* ``null`` **makes what it names absent.** An entry set to ``null`` is
-  removed, and a removal of what the base does not declare is refused. A field
-  set to ``null`` is dropped, and takes its default when the result loads:
-  ``variables: {p: {bounds: {upper: null}}}`` opens that bound. A whole section
-  set to ``null`` is refused, because it removes nothing.
-* **``given:`` is laid over one kind at a time**, by the same rules as any
-  owned section.
+[`merge`][] composes peers, [`override`][] lays patches over a base, and
+[`rename`][] changes names; each checks every file as a spec where it is one.
+The rules are the composition reference's (``docs/reference/composition.md``).
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import re
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
 from copy import deepcopy
+from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, cast, get_args, get_origin
+from typing import TYPE_CHECKING, Annotated, Literal, cast, get_args, get_origin
 
 from pydantic import BaseModel, ValidationError
 
 from mathspec._frozen import Frozen
+from mathspec._grammar import NAME, REAL
 from mathspec._messages import schema_error
 from mathspec._validation import to_spec
 from mathspec._yaml import read_spec
 from mathspec.errors import LanguageError, SchemaError, did_you_mean
 from mathspec.program import variables_of
-from mathspec.spec import GivenSpec, Spec
+from mathspec.spec import GivenSpec, MacroSpec, Spec
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from mathspec.program import Program
     from mathspec.spec import DimensionSpec
+
 
 SHARED_SECTIONS = ('dimensions', 'mappings')
 
@@ -1000,3 +918,246 @@ def _field_by_field(under: object, over: object) -> object:
                 merged[key] = _field_by_field(merged.get(key), value)
         return merged
     return over
+
+
+# ---------------------------------------------------------------------------
+# rename
+# ---------------------------------------------------------------------------
+
+
+#: One token of expression or where text: a quoted label, a number, or a name.
+#: A number is matched before a name, so the exponent of ``1e6`` is not read as one.
+_TOKEN = re.compile(rf"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|(?:{REAL})|[0-9]+|(?P<name>{NAME})""")
+
+#: What follows a keyword's name in a call: ``over=``, and not the ``==`` of a comparison.
+_KEYWORD = re.compile(r'\s*=(?!=)')
+
+_KEPT = frozenset({'description', 'one_of'})
+_LABELLED = frozenset({'cases', 'links'})
+
+
+def rename(source: Source, names: Mapping[str, str | None] | Callable[[str], str | None]) -> Spec:
+    """*source* with each name that *names* changes replaced by its new name.
+
+    A name is replaced everywhere it occurs in the spec: as the key of its
+    entry, in ``dims:``, under ``mappings:``, in ``adds_to:``, under ``given:``,
+    and in the text of every expression, ``where:``, bound, case and
+    assumption. Only whole names are replaced, and the text around each name
+    is unchanged. A mapping named after its dimension is renamed with the
+    dimension, because an expression reads a mapping as ``subject[mapping]``.
+
+    Prose and labels stay as written: a description, the labels of
+    ``one_of:``, the name of a case or of a piecewise link, and the arguments
+    of a macro with the template text that uses them.
+
+    The result is a spec like any other. So one fragment written with
+    placeholder names can state several components in one merge:
+    ``merge([..., rename('unit.yaml', {'unit': 'generator', ...}), ...])``.
+
+    Args:
+        source: The spec to rename: a YAML path, YAML text, a mapping, or a
+            loaded [`Spec`][mathspec.spec.Spec].
+        names: A map from each name to its new name, or a function. All
+            names are replaced at once, so two names may swap. A function is
+            called once with each name that *source* declares or lists under
+            ``given:``. It returns the new name, or ``None`` to keep the name.
+            In a map too, ``None`` or the same name keeps the name.
+
+    Returns:
+        The renamed spec, loaded. An empty *names* returns *source* loaded.
+        A second call with the inverse map returns a spec with the canonical
+        form of *source*.
+
+    Raises:
+        LanguageError: *source* does not load, or the renamed spec does not
+            load. Also when a key of *names* is not a name that *source*
+            declares or lists under ``given:``. Also when a new name is the
+            name of an entry that is not renamed, or an argument of a macro
+            whose template uses the old name.
+            Also when two names get the same new name, or when an old or a new
+            name is a mapping that is not named after its dimension.
+        FileNotFoundError: A ``str`` with no newline that names no file.
+        TypeError: *names* is neither a mapping nor a function.
+    """
+    spec = to_spec(source)
+    declared = _declared(spec)
+    if isinstance(names, Mapping):
+        asked = names
+    elif callable(names):
+        asked = {old: names(old) for old in declared}
+    else:
+        msg = f'rename takes a mapping or a function as names, not {type(names).__name__}.'
+        raise TypeError(msg)
+    changed = _checked(asked, declared, spec)
+    return to_spec(cast('dict[str, object]', _renamed(Spec, spec.to_dict(), changed)))
+
+
+def _declared(spec: Spec) -> dict[str, str]:
+    """Every name that *spec* declares or lists under ``given:``, with the kind of its entry for a refusal.
+
+    ``mappings:`` declares no name of its own: its keys are dimensions.
+    """
+    declared = {name: GIVEN_KINDS[kind] for kind in GIVEN_KINDS for name in getattr(spec.given, kind)}
+    for section in (s for s in (*SHARED_SECTIONS, *OWNED_SECTIONS) if s != 'mappings'):
+        declared |= dict.fromkeys(getattr(spec, section), _singular(section))
+    return declared
+
+
+def _checked(names: Mapping[str, str | None], declared: Mapping[str, str], spec: Spec) -> dict[str, str]:
+    """The names that change, after refusing a map that would change the meaning of *spec* or not load.
+
+    A token in text is renamed wherever it has the spelling, so a new name that
+    is the argument of a macro whose template uses the old name, or a name that
+    is a mapping named after something else, would change an
+    expression without a refusal.
+    """
+    for old in names:
+        if old not in declared:
+            msg = (
+                f"rename cannot change '{old}', which the spec neither declares nor lists under 'given:'. "
+                f'{did_you_mean(old, declared, label="Names")}'
+            )
+            raise LanguageError(msg)
+    changed = {old: new for old, new in names.items() if new is not None and new != old}
+    columns = {
+        name: subject
+        for subject, mappings in spec.mappings.items()
+        for name, entry in mappings.items()
+        if name != entry.dim
+    }
+    for old, new in changed.items():
+        for macro, entry in spec.macros.items():
+            if new in (*entry.args, *entry.kwargs) and old in _names_in(entry.template):
+                msg = (
+                    f"rename gives the {declared[old]} '{old}' the name '{new}', which is an argument of the macro "
+                    f"'{macro}', whose template uses '{old}'. Choose another name."
+                )
+                raise LanguageError(msg)
+        if (column := old if old in columns else new) in columns:
+            msg = (
+                f"rename changes '{old}' to '{new}', and '{column}' is also a mapping of '{columns[column]}'. "
+                f'Give the mapping another name in the file, or choose another name.'
+            )
+            raise LanguageError(msg)
+    for old, new in changed.items():
+        if new in declared and new not in changed:
+            msg = (
+                f"rename gives the {declared[old]} '{old}' the name '{new}', which the {declared[new]} '{new}' "
+                f'already has. Rename that one too, or choose another name.'
+            )
+            raise LanguageError(msg)
+    for new, count in Counter(changed.values()).items():
+        if count > 1:
+            olds = [f"'{old}'" for old, to in changed.items() if to == new]
+            msg = (
+                f"rename gives {', '.join(olds[:-1])} and {olds[-1]} the one name '{new}'. Give each a name of its own."
+            )
+            raise LanguageError(msg)
+    return changed
+
+
+def _renamed(cls: type[BaseModel], entry: object, names: Mapping[str, str]) -> object:
+    """*entry*, as *cls* is written, with *names* replaced wherever the schema has a name or an expression.
+
+    The annotation of a field sets what the field contains, so a new field
+    with a name or an expression is renamed without a change here. A new field
+    with prose or labels needs a place in ``_KEPT`` or ``_LABELLED``. A description, the labels
+    of ``one_of:`` and a fixed choice (a ``Literal``, such as a dtype) are
+    kept, unless the field holds an entry, such as the mapping form of a
+    parameter's ``missing:``. A field of entries has its keys renamed, except ``cases:`` and
+    ``links:``, whose keys are labels of rows, and ``mappings:`` holds entries by
+    subject and then by mapping. Every other string is text that
+    may contain names. An entry that is not a mapping is a short form of one:
+    an expression on one line, or a piecewise link written as a list.
+    """
+    if not isinstance(entry, Mapping):
+        return _in_text(entry, names)
+    if cls is MacroSpec:
+        return _macro(entry, names)
+    out: dict[str, object] = {}
+    for field, value in cast('Mapping[str, object]', entry).items():
+        annotation = cls.model_fields[field].annotation
+        model = _model_in(annotation)
+        if field in _KEPT:
+            out[field] = value
+        elif (each := _entries_of(annotation)) is not None:
+            out[field] = _keyed(each, value, names, labels=field in _LABELLED)
+        elif model is not None and isinstance(value, list):
+            out[field] = [_renamed(model, item, names) for item in value]
+        elif model is not None and isinstance(value, Mapping):
+            out[field] = _renamed(model, value, names)
+        elif _is_choice(annotation):
+            out[field] = value
+        else:
+            out[field] = _in_text(value, names)
+    return out
+
+
+def _keyed(annotation: object, value: object, names: Mapping[str, str], *, labels: bool = False) -> object:
+    """Entries by key, each as *annotation* is written, with each key renamed unless the keys are *labels*."""
+    nested = _entries_of(annotation)
+    model = _model_in(annotation)
+    out: dict[str, object] = {}
+    for key, item in cast('Mapping[str, object]', value).items():
+        if nested is not None:
+            renamed = _keyed(nested, item, names)
+        elif model is not None:
+            renamed = _renamed(model, item, names)
+        else:
+            renamed = _in_text(item, names)
+        out[key if labels else names.get(key, key)] = renamed
+    return out
+
+
+def _macro(entry: Mapping[str, object], names: Mapping[str, str]) -> dict[str, object]:
+    """A macro renamed except for its arguments, which are names of the template and not names the spec declares."""
+    formals = {*cast('list[str]', entry.get('args', [])), *cast('list[str]', entry.get('kwargs', []))}
+    outside = {old: new for old, new in names.items() if old not in formals}
+    return {field: _in_text(value, outside) if field == 'template' else value for field, value in entry.items()}
+
+
+def _in_text(value: object, names: Mapping[str, str]) -> object:
+    """*value* with every name token in *names* replaced: a string, or a list or mapping of strings."""
+    if isinstance(value, str):
+        return _TOKEN.sub(partial(_token, text=value, names=names), value)
+    if isinstance(value, list):
+        return [_in_text(item, names) for item in value]
+    if isinstance(value, Mapping):
+        return {_in_text(key, names): _in_text(item, names) for key, item in value.items()}
+    return value
+
+
+def _names_in(text: str) -> set[str]:
+    """The name tokens of *text*, as the rename reads them."""
+    return {match['name'] for match in _TOKEN.finditer(text) if match['name']}
+
+
+def _token(match: re.Match[str], text: str, names: Mapping[str, str]) -> str:
+    """One token, renamed where it is a name in *names* and not the keyword of a call, such as ``over=``."""
+    name = match['name']
+    if name is None or name not in names or _KEYWORD.match(text, match.end()):
+        return match[0]
+    return names[name]
+
+
+def _entries_of(annotation: object) -> object | None:
+    """The annotation of each entry where a field maps names to entries, as ``parameters:`` and ``cases:`` do."""
+    if get_origin(annotation) is Annotated:
+        annotation = get_args(annotation)[0]
+    origin = get_origin(annotation)
+    if not (isinstance(origin, type) and issubclass(origin, Mapping)):
+        return None
+    each = get_args(annotation)[1]
+    return each if _model_in(each) is not None else None
+
+
+def _model_in(annotation: object) -> type[BaseModel] | None:
+    """The schema class in an annotation, alone, in a list or beside ``None``, or ``None`` where it has none."""
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        return annotation
+    return next((model for arg in get_args(annotation) if (model := _model_in(arg)) is not None), None)
+
+
+def _is_choice(annotation: object) -> bool:
+    """Whether the value of a field is one of a fixed set of words, none of which is a name."""
+    return get_origin(annotation) is Literal or any(_is_choice(arg) for arg in get_args(annotation))

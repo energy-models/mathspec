@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""Expand ``piecewise:`` entries into plain variables and constraints.
+"""Expand ``piecewise:`` and ``sos:`` entries into plain variables and constraints.
 
 An entry becomes ordinary affine declarations when a caller asks
 [`expand`][mathspec.spec.Spec.expand] for them, under names prefixed with the
@@ -21,28 +21,19 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-import mathspec._sos as sos
 from mathspec._expression_resolver import ExpressionResolver
 from mathspec._grammar import NAME, columns_of, parse
 from mathspec._resolution import mask_of, resolve_condition_text, resolve_expression_text
 from mathspec._syntax import ColumnsNode, FunctionCallNode, NameNode
 from mathspec.errors import DimensionError, SchemaError
 from mathspec.program import Gate, Join, Link, Piecewise, PiecewiseMethod, Variable, carries_variable
-from mathspec.spec import (
-    AssumptionSpec,
-    Curvature,
-    MissingBySpec,
-    PiecewiseLinkSpec,
-    PiecewiseSpec,
-    Spec,
-    VariableSpec,
-)
+from mathspec.spec import AssumptionSpec, Curvature, MissingBySpec, PiecewiseLinkSpec, PiecewiseSpec, Spec, VariableSpec
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping
 
     from mathspec._resolution import Namespace
-    from mathspec.program import Expression, JoinColumns, Mask, Program
+    from mathspec.program import Expression, JoinColumns, Mask, Program, SosType
 
 
 _UNGATED = '_ungated'
@@ -360,13 +351,13 @@ class Emitted:
     Every name is reserved whichever method the entry declares: which method
     writes which is the method's business, and a collision is the file's
     either way. ``set`` holds the names a method that states a set writes
-    through [`mathspec._sos.emit`][].
+    through [`emit`][].
     """
 
     name: str
     lam: str
     convexity: str
-    set: sos.Emitted
+    set: EmittedSet
     chord: str
     domain_lo: str
     domain_hi: str
@@ -386,7 +377,7 @@ class Emitted:
             name,
             f'{name}_lam',
             f'{name}_convexity',
-            sos.Emitted.of(name, 2),
+            EmittedSet.of(name, 2),
             f'{name}_chord',
             f'{name}_domain_lo',
             f'{name}_domain_hi',
@@ -882,14 +873,14 @@ class _Expansion:
         spec that has been written out carries them as language rather than
         as something a consumer has to know to ask for.
         """
-        assumptions = sos.section(self.raw, 'assumptions')
+        assumptions = section(self.raw, 'assumptions')
         for name, assumed in assumptions_of(self.name, self.curve, self.pw.where).items():
             assumptions[name] = assumed.model_dump()
 
     # -- emitters ----------------------------------------------------------
 
     def _constraint(self, name: str, dims: Iterable[str], expression: str, where: str | None = None) -> None:
-        sos.section(self.raw, 'constraints')[name] = {
+        section(self.raw, 'constraints')[name] = {
             'dims': list(dims),
             **({'where': where} if where else {}),
             'expression': expression,
@@ -898,7 +889,7 @@ class _Expansion:
     def _weights(self) -> None:
         """The convex-combination form: weights, their convexity, a row per link, and the method's restriction."""
         pw, emitted, d = self.pw, self.emitted, self.pw.along
-        sos.section(self.raw, 'variables')[emitted.lam] = {
+        section(self.raw, 'variables')[emitted.lam] = {
             'dims': [*self.frame, d],
             **({'where': pw.where} if pw.where else {}),
             'bounds': {'lower': 0.0, 'upper': 1.0},
@@ -919,7 +910,7 @@ class _Expansion:
                 _on_walk(self.exists, link, self.curve),
             )
         if pw.method in ('sos2', 'adjacency'):
-            sos.section(self.raw, 'sos')[self.name] = {'variable': emitted.lam, 'along': d, 'type': 2}
+            section(self.raw, 'sos')[self.name] = {'variable': emitted.lam, 'along': d, 'type': 2}
 
     def _increments(self) -> None:
         """The incremental form: a fill fraction per segment, filled in order, and a row per link.
@@ -935,7 +926,7 @@ class _Expansion:
         pw, emitted, d = self.pw, self.emitted, self.pw.along
         dims = [*self.frame, d]
         pieces = _all_of(self.frame_mask, _pieces(d, self.mask))
-        variables = sos.section(self.raw, 'variables')
+        variables = section(self.raw, 'variables')
         variables[emitted.delta] = {
             'dims': dims,
             'where': pieces,
@@ -1078,7 +1069,7 @@ def expand_piecewise(spec: Spec) -> Spec:
     A ``method: adjacency`` entry states its restriction as the set
     ``method: sos2`` states, and then that set is written out here too: the
     binaries are what the method *is*, so the spec that comes back carries no
-    set of its own ([`mathspec._sos.emit`][] is where they are spelled).
+    set of its own ([`emit`][] is where they are spelled).
     Each entry's rows and names are read off the program *spec* lowered to.
     """
     if not spec.piecewise:
@@ -1092,5 +1083,146 @@ def expand_piecewise(spec: Spec) -> Spec:
     raw['piecewise'].clear()
     for name, pw in spec.piecewise.items():
         if pw.method == 'adjacency':
-            sos.emit(raw, name)
+            emit(raw, name)
     return Spec.model_validate(raw)
+
+
+# ---------------------------------------------------------------------------
+# sos: entries
+# ---------------------------------------------------------------------------
+
+
+Coefficients = tuple[float | str | None, float | str | None]
+
+
+def coefficients(domain: str, lower: float | str | None, upper: float | str | None) -> Coefficients:
+    """What an element's two linking rows multiply its binary by, ``None`` on a side the spec leaves open.
+
+    The 0 and 1 a binary's domain fixes, which no ``bounds:`` carries;
+    otherwise the element's own declared bounds, each a number, the name of a
+    parameter, or its lookup through a dimension table. A parameter is a coefficient
+    like any other: it is what the row multiplies by, and no rewrite needs to
+    know its value. Nothing else is a
+    coefficient: a number below the bound would cap a picked element the set
+    does not cap, and one above it is a looser row than the bound already
+    states.
+    """
+    if domain == 'binary':
+        return 0.0, 1.0
+    return lower, upper
+
+
+@dataclass(frozen=True)
+class EmittedSet:
+    """Every name one set's expansion writes, spelled once for the emitter and the collision check.
+
+    The linking row is named after what it says, which the two orders do not
+    share: order 2 admits an element in either half of one segment, and order 1
+    admits it alone. ``below`` is the same row from underneath, written only
+    where the element may be nonzero below zero.
+    """
+
+    seg: str
+    pick: str
+    link: str
+
+    @classmethod
+    def of(cls, name: str, order: SosType) -> EmittedSet:
+        """The names set *name* of *order* writes."""
+        admits = 'adjacency' if order == 2 else 'nonzero'
+        return cls(f'{name}_seg', f'{name}_pick', f'{name}_{admits}')
+
+    @property
+    def below(self) -> str:
+        """The linking row from underneath."""
+        return f'{self.link}_below'
+
+    @property
+    def by_kind(self) -> tuple[tuple[str, tuple[str, ...]], ...]:
+        """Each name by the kind of entry it would collide with."""
+        return (('variable', (self.seg,)), ('constraint', (self.pick, self.link, self.below)))
+
+
+_SEGMENTS = {
+    1: 'a binary per element, 1 where that element may be nonzero',
+    2: 'a binary per segment, 1 where the two elements it spans may be nonzero',
+}
+
+
+def expand_sets(spec: Spec) -> Spec:
+    """*spec* with every ``sos:`` entry written out as binaries and the rows that link them.
+
+    An unpicked element is held at zero from both sides, so the rewrite states
+    the same feasible set whatever sign the element takes; the load refuses a
+    set whose element has no coefficient on a side. The curves an expansion
+    wrote out ride along.
+    """
+    raw = spec.model_dump()
+    for name in list(spec.sos):
+        emit(raw, name)
+    return Spec.model_validate(raw)
+
+
+def emit(raw: dict[str, object], name: str) -> None:
+    """Write what the set *name* states as entries of *raw*, and drop the entry.
+
+    Args:
+        raw: A spec as data, mid-expansion, declaring the set and the variable
+            it runs over.
+        name: Which set to lower.
+    """
+    sets = section(raw, 'sos')
+    entry = sets.pop(name)
+    assert isinstance(entry, dict), 'a validated spec carries each set as a mapping'
+    variable, over, order = entry['variable'], entry['along'], entry['type']
+    member = section(raw, 'variables')[variable]
+    assert isinstance(member, dict), 'a validated spec carries each variable as a mapping'
+    dims = list(member['dims'])
+    emitted = EmittedSet.of(name, order)
+
+    section(raw, 'variables')[emitted.seg] = {
+        'dims': dims,
+        **({'where': member['where']} if member.get('where') else {}),
+        'domain': 'binary',
+        'description': _SEGMENTS[order],
+    }
+    picked = emitted.seg if order == 1 else f'sum_back({emitted.seg}, along={over}, window=2)'
+    constraints = section(raw, 'constraints')
+    constraints[emitted.pick] = {
+        'dims': [d for d in dims if d != over],
+        'expression': f'sum({emitted.seg}, over={over}) <= 1',
+    }
+    below, above = _coefficients(member)
+    constraints[emitted.link] = {'dims': dims, 'expression': f'{variable} <= {_scaled(above, picked)}'}
+    if below != 0.0:
+        constraints[emitted.below] = {'dims': dims, 'expression': f'{variable} >= {_scaled(below, picked)}'}
+
+
+def _scaled(factor: float | str, picked: str) -> str:
+    """The binaries an element is admitted by, times *factor*.
+
+    A coefficient of 1 is left out. It is the common one — a weight and a binary
+    are both bounded by 1 — and ``x <= 1 * (seg)`` is a factor every reader of
+    the row has to work out means nothing.
+    """
+    return f'({picked})' if factor == 1.0 else f'{factor} * ({picked})'
+
+
+def _coefficients(member: dict[str, object]) -> tuple[float | str, float | str]:
+    """The two coefficients as an expression writes them, read off the member."""
+    declared = member.get('bounds')
+    assert declared is None or isinstance(declared, dict), 'a validated spec carries `bounds:` as a mapping'
+    lower, upper = (declared.get('lower'), declared.get('upper')) if declared else (None, None)
+    assert isinstance(lower, float | str | None) and isinstance(upper, float | str | None), (
+        'a bound is a number, a parameter or its lookup, or open'
+    )
+    below, above = coefficients(str(member.get('domain', 'continuous')), lower, upper)
+    assert below is not None and above is not None, 'a set with a side left open is refused at load'
+    return below, above
+
+
+def section(raw: dict[str, object], name: str) -> dict[str, object]:
+    """The *name* section of the raw spec, created empty where the file declares none."""
+    section = raw.setdefault(name, {})
+    assert isinstance(section, dict), f'{name}: is a mapping in a validated spec'
+    return section

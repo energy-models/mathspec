@@ -9,17 +9,43 @@ One door, [`advice`][], over every pass of that kind.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal, assert_never
 
-from mathspec._boundedness import unbounded_notes
 from mathspec._validation import to_spec
-from mathspec.program import Advice, Dimension, Join, Program, walk
+from mathspec.program import (
+    Add,
+    Advice,
+    Cases,
+    Constant,
+    Dimension,
+    Divide,
+    Dual,
+    Expression,
+    ExpressionReference,
+    Join,
+    Multiply,
+    Negate,
+    ParameterReference,
+    Power,
+    Program,
+    Sum,
+    Translate,
+    VariableReference,
+    WindowSum,
+    children,
+    variables_of,
+    walk,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
 
     from mathspec.spec import Spec
+
+Sign = Literal['+', '-'] | None
+
+BoundSide = Literal['lower', 'upper']
 
 
 def advice(spec: str | Path | Mapping[str, object] | Spec | Program) -> tuple[Advice, ...]:
@@ -155,3 +181,119 @@ def _grouped_axes(program: Program) -> set[str]:
         if isinstance(node, Join):
             axes.update((*node.columns.added_dims, node.columns.name))
     return axes
+
+
+# ---------------------------------------------------------------------------
+# unboundedness
+# ---------------------------------------------------------------------------
+
+
+def unbounded_notes(program: Program) -> list[Advice]:
+    """Name every variable the objective can drive to infinity unopposed.
+
+    A variable is unbounded when no constraint names it and its bound is open
+    on the side the sign of its objective term improves toward: under
+    ``minimize`` a ``+v`` term runs down toward ``lower``. A curve's links and
+    a set's variable count as named, as the rows they expand into would. A
+    sign that is not decidable without data (a parameter coefficient, or
+    occurrences of both signs) and a bound that names a parameter claim
+    nothing, and a given column has its bounds where it is built.
+    """
+    if program.objective is None:
+        return []
+    signs: dict[str, Sign] = {}
+    _record_signs(program.objective.expression, '+', signs)
+    constrained = _named_by_a_row(program)
+    sense = program.objective.sense
+    notes: list[Advice] = []
+    for name, sign in signs.items():
+        if sign is None or name in constrained or name not in program.variables:
+            continue
+        side: BoundSide = 'lower' if (sense == 'minimize') == (sign == '+') else 'upper'
+        if getattr(program.variables[name], side) is None:
+            notes.append(
+                Advice(
+                    'unbounded',
+                    name,
+                    f"Variable '{name}' makes this spec unbounded: no constraint names it, and "
+                    f'bounds.{side} is open, and the {sign}{name} term in the {sense} '
+                    f'objective improves toward it.\n'
+                    f'Give it a finite bounds.{side}, or the constraint that was meant to define it.',
+                )
+            )
+    return notes
+
+
+def _named_by_a_row(program: Program) -> set[str]:
+    constrained = {entry.variable for entry in program.sos.values()}
+    for curve in program.piecewise.values():
+        constrained |= variables_of(*(link.expression for link in curve.links))
+    for constraint in program.constraints.values():
+        constrained |= variables_of(constraint.lhs, constraint.rhs)
+    return constrained
+
+
+def _flip(sign: Sign) -> Sign:
+    return None if sign is None else ('-' if sign == '+' else '+')
+
+
+def _times(sign: Sign, other: Sign) -> Sign:
+    return None if sign is None or other is None else ('+' if sign == other else '-')
+
+
+def _coefficient_sign(node: Expression) -> Sign:
+    """The sign *node* scales a term by, or ``None`` unless it is a signed constant.
+
+    ``-2`` lowers to a negation over a constant, so the sign of a literal
+    coefficient is not always on the node itself, and a named one is its
+    body's. Zero is ``None`` on purpose: a term multiplied away is not in the
+    objective, so the variable it names is driven nowhere.
+    """
+    if isinstance(node, Negate):
+        return _flip(_coefficient_sign(node.operand))
+    if isinstance(node, ExpressionReference):
+        return _coefficient_sign(node.body)
+    if isinstance(node, Constant) and node.value != 0:
+        return '+' if node.value > 0 else '-'
+    return None
+
+
+def _record_signs(node: Expression, sign: Sign, signs: dict[str, Sign]) -> None:
+    """Record the sign each variable under *node* carries into the objective.
+
+    A variable reached twice with different signs, or once with an undecidable
+    one, lands on ``None``, which claims nothing. A reduction, a re-index, a
+    window and a cases selection pass *sign* to their children unchanged; a
+    power carries no sign in either half. A Constant, Parameter or Dual is a
+    variable-free leaf and contributes nothing — the Dual arm only keeps the
+    walk exhaustive, since the loader refuses one in any objective.
+    """
+    if isinstance(node, VariableReference):
+        signs[node.name] = sign if signs.setdefault(node.name, sign) == sign else None
+        return
+    if isinstance(node, Constant | ParameterReference | Dual):
+        return
+    if isinstance(node, Negate):
+        _record_signs(node.operand, _flip(sign), signs)
+        return
+    if isinstance(node, Add):
+        _record_signs(node.left, sign, signs)
+        _record_signs(node.right, sign, signs)
+        return
+    if isinstance(node, Multiply):
+        _record_signs(node.left, _times(sign, _coefficient_sign(node.right)), signs)
+        _record_signs(node.right, _times(sign, _coefficient_sign(node.left)), signs)
+        return
+    if isinstance(node, Divide):
+        _record_signs(node.numerator, _times(sign, _coefficient_sign(node.divisor)), signs)
+        _record_signs(node.divisor, None, signs)
+        return
+    if isinstance(node, Power):
+        _record_signs(node.base, None, signs)
+        _record_signs(node.exponent, None, signs)
+        return
+    if isinstance(node, Sum | Join | Translate | WindowSum | Cases | ExpressionReference):
+        for child in children(node):
+            _record_signs(child, sign, signs)
+        return
+    assert_never(node)
