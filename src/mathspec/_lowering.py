@@ -181,11 +181,16 @@ def lower(spec: Spec) -> Program:
         },
         conditions=conditions,
         given=GivenTargets(
-            parameters={n: GivenParameter(g.dims, g.dtype, g.description) for n, g in spec.given.parameters.items()},
-            variables={n: Given(g.dims, g.description) for n, g in spec.given.variables.items()},
-            constraints={n: Given(g.dims, g.description) for n, g in spec.given.constraints.items()},
-            expressions={n: Given(g.dims, g.description) for n, g in spec.given.expressions.items()},
-            conditions={n: Given(g.dims, g.description) for n, g in spec.given.conditions.items()},
+            {n: GivenParameter(g.dims, g.dtype, g.description) for n, g in spec.given.parameters.items()},
+            *(
+                {n: Given(g.dims, g.description) for n, g in group.items()}
+                for group in (
+                    spec.given.variables,
+                    spec.given.constraints,
+                    spec.given.expressions,
+                    spec.given.conditions,
+                )
+            ),
         ),
         description=spec.description,
     )

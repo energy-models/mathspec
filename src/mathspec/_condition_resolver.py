@@ -434,10 +434,8 @@ class ConditionResolver:
             return None
         if value.value < 0:
             decided = 'every' if node.op in ('>', '>=', '!=') else 'no'
-        elif value.value == 0 and node.op in ('>=', '<'):
-            decided = 'every' if node.op == '>=' else 'no'
         else:
-            decided = None
+            decided = {'>=': 'every', '<': 'no'}.get(node.op) if value.value == 0 else None
         if decided is not None:
             self.errors.append(
                 f'{self.context}: count(…, over={shown(over)}) {node.op} {value} holds at {decided} coordinate, '
@@ -445,7 +443,7 @@ class ConditionResolver:
             )
             return None
         if unread := [n for n in over if n not in mask.dims]:
-            read = tuple(n for n in over if n in mask.dims)
+            read = tuple(sorted(set(over) & set(mask.dims)))
             rewrite = f'Write over={shown(read)}.' if read else f'Count along one of {listed(mask.dims)}.'
             self.errors.append(
                 f'{self.context}: count(<condition>, over={shown(over)}) counts along {listed(unread)}, which the '
@@ -614,14 +612,9 @@ class ConditionResolver:
     def _plain_comparison(self, plain: _Plain) -> Condition | None:
         """``name <op> literal``, or ``table <op> table``; a bare undeclared word on the right is the label it spells."""
         ns, context, left, op = self.ns, self.context, plain.left, plain.op
-        for side in (plain.left, plain.value):
-            if isinstance(side, _Entry) and side.column is not None and (kind := _side_kind(ns, side)) != 'table':
-                self.errors.append(
-                    ns.unknown(side.name, context, allow_dims=True)
-                    if kind is None
-                    else _no_columns(ns, context, ColumnsNode(side.name, (side.column,)))
-                )
-                return None
+        if (refusal := self._column_of_no_table(plain)) is not None:
+            self.errors.append(refusal)
+            return None
         if isinstance(plain.value, _Entry) and (rhs_kind := _side_kind(ns, plain.value)) is not None:
             if rhs_kind == 'table' and _side_kind(ns, left) == 'table':
                 return self._table_pair(left, op, plain.value)
@@ -657,6 +650,15 @@ class ConditionResolver:
                     f"{context}: where references variable '{left.name}'. Test only parameters "
                     f'and dimension coordinates.'
                 )
+        return None
+
+    def _column_of_no_table(self, plain: _Plain) -> str | None:
+        """The refusal for a side written ``name[column]`` where *name* has no dimension table, or ``None``."""
+        for side in (plain.left, plain.value):
+            if isinstance(side, _Entry) and side.column is not None and (kind := _side_kind(self.ns, side)) != 'table':
+                if kind is None:
+                    return self.ns.unknown(side.name, self.context, allow_dims=True)
+                return _no_columns(self.ns, self.context, ColumnsNode(side.name, (side.column,)))
         return None
 
     def _checked_value(
