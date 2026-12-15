@@ -224,6 +224,12 @@ class TestProvesApart:
                 'a value no data produces, with a rewrite the file has already followed',
                 id='an-integer-admits-no-value-between-its-bands',
             ),
+            pytest.param(
+                {'big': '+capacity > 10', 'small': 'capacity <= 10'},
+                'a unary plus is the parameter it signs, so the case tests a parameter against a literal; it was '
+                'refused as a comparison of expressions while each comparison had a class of its own',
+                id='a-unary-plus-on-a-parameter',
+            ),
         ],
     )
     def test_a_pair_that_shares_no_coordinate_is_proved_apart(self, spec: Spec, cases: dict[str, str], claim: str):
