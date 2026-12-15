@@ -56,7 +56,7 @@ GRAMMARS: tuple[Grammar, ...] = ('expression', 'condition')
 
 NAME_FIELDS = frozenset({'name', 'table', 'columns', 'names'})
 
-NUMBER = re.compile(r'\d+\.?\d*(?:[eE][+-]?\d+)?')
+NUMBER = re.compile(r'[0-9]+\.?[0-9]*(?:[eE][+-]?[0-9]+)?')
 
 WORD = re.compile(NAME)
 
