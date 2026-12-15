@@ -21,12 +21,12 @@ from mathspec.program import (
     Multiply,
     Negate,
     ParameterReference,
-    Partition,
     Power,
     Sum,
     Translate,
     VariableReference,
     WindowSum,
+    children,
 )
 
 if TYPE_CHECKING:
@@ -111,6 +111,9 @@ def case_context(name: str, label: str | None) -> str:
 # ---------------------------------------------------------------------------
 
 
+_OPERATORS: dict[type[Expression], str] = {Add: '+', Multiply: '*', Divide: '/', Power: '**'}
+
+
 def spelled(node: Expression) -> str:
     """The text that resolves to *node*, so that a refusal prints the operand its rewrite wraps.
 
@@ -128,14 +131,9 @@ def spelled(node: Expression) -> str:
             return f'-{_operand(node.operand)}'
         case Add(right=Negate(operand=subtracted)):
             return f'{_operand(node.left)} - {_operand(subtracted)}'
-        case Add():
-            return f'{_operand(node.left)} + {_operand(node.right)}'
-        case Multiply():
-            return f'{_operand(node.left)} * {_operand(node.right)}'
-        case Divide():
-            return f'{_operand(node.numerator)} / {_operand(node.divisor)}'
-        case Power():
-            return f'{_operand(node.base)} ** {_operand(node.exponent)}'
+        case Add() | Multiply() | Divide() | Power():
+            left, right = children(node)
+            return f'{_operand(left)} {_OPERATORS[type(node)]} {_operand(right)}'
         case Sum(operand=Join(columns=columns) as join) if not columns.one_row_per_group:
             over = ', '.join(columns.dropped)
             return f'sum({spelled(join.operand)}, over=[{over}], by={columns.name}[{", ".join(columns.added)}])'
@@ -145,12 +143,8 @@ def spelled(node: Expression) -> str:
             named = columns.grouped if columns.spreads else columns.dropped
             missing = '' if node.fill is None else f', missing={spelled(Constant(node.fill, dims=()))}'
             return f'at({spelled(node.operand)}, by={columns.name}[{", ".join(named)}]{missing})'
-        case Translate():
-            edge = "'wrap'" if node.wrap else None if node.fill is None else spelled(Constant(node.fill, dims=()))
-            passed = (f'offset={node.offset}', *(() if edge is None else (f'edge={edge}',)))
-            return _step_text('shift', node, passed)
-        case WindowSum():
-            return _step_text('sum_back', node, (f'window={node.width}', *(("edge='wrap'",) if node.wrap else ())))
+        case Translate() | WindowSum():
+            return _step_text(node)
         case Cases():
             return '<cases>'
     msg = f'{node!r} is a condition or a literal no arithmetic spells'
@@ -163,11 +157,13 @@ def _operand(node: Expression) -> str:
     return f'({text})' if isinstance(node, Negate | Add | Multiply | Divide | Power) else text
 
 
-def _step_text(operator: str, node: Translate | WindowSum, passed: tuple[str, ...]) -> str:
-    """A ``shift`` or a ``sum_back`` with the arguments *passed*, and its ``within=`` where it has a partition."""
-    within = _within(node.partition)
-    return f'{operator}({", ".join((spelled(node.operand), f"along={node.along}", *passed, *within))})'
-
-
-def _within(partition: Partition | None) -> tuple[str, ...]:
-    return () if partition is None else (f'within={partition.name}[{", ".join(partition.grouped)}]',)
+def _step_text(node: Translate | WindowSum) -> str:
+    """A ``shift`` or a ``sum_back``, its edge and its ``within=`` where it has a partition."""
+    if isinstance(node, Translate):
+        edge = "'wrap'" if node.wrap else None if node.fill is None else spelled(Constant(node.fill, dims=()))
+        passed = ('shift', f'offset={node.offset}', *(() if edge is None else (f'edge={edge}',)))
+    else:
+        passed = ('sum_back', f'window={node.width}', *(("edge='wrap'",) if node.wrap else ()))
+    within = () if node.partition is None else (f'within={node.partition.name}[{", ".join(node.partition.grouped)}]',)
+    operator, *rest = passed
+    return f'{operator}({", ".join((spelled(node.operand), f"along={node.along}", *rest, *within))})'
