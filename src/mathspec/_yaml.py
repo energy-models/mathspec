@@ -23,7 +23,7 @@ Every spec this package writes is laid out by ``dump_yaml``.
 from __future__ import annotations
 
 import re
-from functools import partial
+from functools import partial, reduce
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, cast, override
 
@@ -52,9 +52,6 @@ if TYPE_CHECKING:
     from mathspec.spec import Spec
 
 
-_BOOL_1_2 = re.compile(r'^(?:true|True|TRUE|false|False|FALSE)$')
-
-
 if TYPE_CHECKING:
     # Typed as SafeLoader: typeshed declares CSafeLoader unconditionally, and a PyYAML without libyaml lacks it.
     _BaseLoader = yaml.SafeLoader
@@ -72,7 +69,9 @@ _StrictLoader.yaml_implicit_resolvers = {
     ch: [(tag, rx) for tag, rx in pairs if tag != 'tag:yaml.org,2002:bool']
     for ch, pairs in _BaseLoader.yaml_implicit_resolvers.items()
 }
-_StrictLoader.add_implicit_resolver('tag:yaml.org,2002:bool', _BOOL_1_2, list('tTfF'))
+_StrictLoader.add_implicit_resolver(
+    'tag:yaml.org,2002:bool', re.compile(r'^(?:true|True|TRUE|false|False|FALSE)$'), list('tTfF')
+)
 
 
 def _check_duplicate_keys(node: yaml.Node, origin: str) -> None:
@@ -173,9 +172,6 @@ class _Dumper(yaml.SafeDumper):
             self.column += len(sentence)
 
 
-_WORD = re.compile(r'[\w.+-]+')
-
-
 def _one_line(value: object) -> bool:
     """Whether *value* is a list or a mapping that may be written on one line.
 
@@ -190,7 +186,8 @@ def _one_line(value: object) -> bool:
             for item in value
         )
     return isinstance(value, dict) and all(
-        _one_line(item) if isinstance(item, list) else _WORD.fullmatch(str(item)) is not None for item in value.values()
+        _one_line(item) if isinstance(item, list) else re.fullmatch(r'[\w.+-]+', str(item)) is not None
+        for item in value.values()
     )
 
 
@@ -213,28 +210,21 @@ def _string(dumper: yaml.SafeDumper, text: str) -> yaml.ScalarNode:
     return dumper.represent_scalar('tag:yaml.org,2002:str', text, style='>' if prose else None)
 
 
-def _flow_style(value: list[object] | dict[object, object]) -> int | bool:
-    """The width of *value* on one line, where it may go on one line, and ``False`` where not.
+def _collection(dumper: yaml.SafeDumper, value: list[object] | dict[object, object]) -> yaml.Node:
+    """A list or a mapping, flow style carrying its width on one line where it may go on one line, and ``False`` where not.
 
     The width rides to [`_Dumper.expect_node`][mathspec._yaml._Dumper.expect_node]
     as the flow style, which PyYAML reads only as true or false.
     """
-    return _width(value) if _one_line(value) else False
-
-
-def _sequence(dumper: yaml.SafeDumper, items: list[object]) -> yaml.SequenceNode:
-    width = _flow_style(items)
-    return dumper.represent_sequence('tag:yaml.org,2002:seq', items, flow_style=width)  # pyrefly: ignore[bad-argument-type] -- the width rides to expect_node, and PyYAML reads it only as true or false
-
-
-def _mapping(dumper: yaml.SafeDumper, entries: dict[object, object]) -> yaml.MappingNode:
-    width = _flow_style(entries)
-    return dumper.represent_mapping('tag:yaml.org,2002:map', entries, flow_style=width)  # pyrefly: ignore[bad-argument-type] -- the width rides to expect_node, and PyYAML reads it only as true or false
+    width = _width(value) if _one_line(value) else False
+    if isinstance(value, list):
+        return dumper.represent_sequence('tag:yaml.org,2002:seq', value, flow_style=width)  # pyrefly: ignore[bad-argument-type] -- the width rides to expect_node, and PyYAML reads it only as true or false
+    return dumper.represent_mapping('tag:yaml.org,2002:map', value, flow_style=width)  # pyrefly: ignore[bad-argument-type] -- the width rides to expect_node, and PyYAML reads it only as true or false
 
 
 _Dumper.add_representer(str, _string)
-_Dumper.add_representer(list, _sequence)
-_Dumper.add_representer(dict, _mapping)
+_Dumper.add_representer(list, _collection)
+_Dumper.add_representer(dict, _collection)
 
 
 def dump_yaml(data: dict[str, object]) -> str:
@@ -339,29 +329,11 @@ def normalised(node: ParsedNode) -> ParsedNode:
             terms.extend(_signed_terms(normalised(term), sign))
         return _sum(sorted(terms, key=_order))
     if isinstance(node, BinaryOperatorNode) and node.op == '*':
-        return _normalised_product(node)
+        factors = [split for factor in _factors(node) for split in _factors(normalised(factor))]
+        return reduce(partial(BinaryOperatorNode, '*'), sorted(factors, key=str))
     if isinstance(node, (AndNode, OrNode)):
-        return _normalised_chain(node)
+        return reduce(type(node), sorted(map(normalised, _chain(node)), key=partial(_chained, chain=node)))
     return with_children(node, normalised)
-
-
-def _normalised_product(node: BinaryOperatorNode) -> ParsedNode:
-    factors: list[ParsedNode] = []
-    for factor in _factors(node):
-        factors.extend(_factors(normalised(factor)))
-    factors.sort(key=str)
-    product = factors[0]
-    for factor in factors[1:]:
-        product = BinaryOperatorNode('*', product, factor)
-    return product
-
-
-def _normalised_chain(node: AndNode | OrNode) -> ParsedNode:
-    items = sorted((normalised(item) for item in _chain(node)), key=partial(_chained, chain=node))
-    chained = items[0]
-    for item in items[1:]:
-        chained = type(node)(chained, item)
-    return chained
 
 
 def _chained(item: ParsedNode, chain: AndNode | OrNode) -> str:
@@ -407,9 +379,17 @@ def canonical_condition(text: str) -> str:
 
 
 def _canonical_entry(entry: object) -> object:
-    """One entry, with every expression under it normalised and everything else untouched."""
+    """One entry, with every expression and condition under it normalised and everything else untouched."""
     if isinstance(entry, dict):
-        return {key: _canonical_field(key, value) for key, value in entry.items()}
+        fields: dict[str, object] = {}
+        for key, value in entry.items():
+            if key in ('expression', 'otherwise', 'template') and isinstance(value, str):
+                fields[key] = canonical_text(value)
+            elif key in ('where', 'when', 'condition', 'holds') and isinstance(value, str):
+                fields[key] = canonical_condition(value)
+            else:
+                fields[key] = _canonical_entry(value)
+        return fields
     if isinstance(entry, list):
         return [_canonical_entry(item) for item in entry]
     return entry
@@ -423,28 +403,13 @@ def _canonical_entries(section: dict[str, object], *, bare: Callable[[str], str]
     }
 
 
-def _canonical_field(key: str, value: object) -> object:
-    """One field of an entry in the normal form, an expression or a condition being the ones it rewrites."""
-    if key in ('expression', 'otherwise', 'template') and isinstance(value, str):
-        return canonical_text(value)
-    if key in ('where', 'when', 'condition', 'holds') and isinstance(value, str):
-        return canonical_condition(value)
-    return _canonical_entry(value)
-
-
-_BARE: dict[str, Callable[[str], str]] = {
-    'expressions': canonical_text,
-    'conditions': canonical_condition,
-    'assumptions': canonical_condition,
-}
-
-
 def canonical_dict(spec: Spec) -> dict[str, object]:
     """The spec as plain data, in the form two files that state the same spec share.
 
     Every expression and condition is printed from its parsed tree and entries
     arrive sorted by name, so what is left of a difference is a difference in
-    the spec; a piecewise entry's links keep their order. Loading the result
+    the spec; a piecewise entry's links keep their order, a list link's
+    expression being its first item. Loading the result
     gives the same spec back, though not an equal `Spec`.
     """
     data = spec.model_dump(exclude_defaults=True)
@@ -453,22 +418,22 @@ def canonical_dict(spec: Spec) -> dict[str, object]:
         if section == 'given' and isinstance(value, dict):
             built[section] = {kind: _canonical_entries(entries) for kind, entries in sorted(value.items())}
         elif isinstance(value, dict) and section != 'objective':
-            built[section] = _canonical_entries(value, bare=_BARE.get(section))
+            bare = {
+                'expressions': canonical_text,
+                'conditions': canonical_condition,
+                'assumptions': canonical_condition,
+            }
+            built[section] = _canonical_entries(value, bare=bare.get(section))
         else:
             built[section] = _canonical_entry(value)
     piecewise = built.get('piecewise')
     if isinstance(piecewise, dict):
         for entry in piecewise.values():
-            entry['links'] = _canonical_links(entry['links'])
+            entry['links'] = {
+                name: [canonical_text(cast('str', link[0])), *link[1:]] if isinstance(link, list) else link
+                for name, link in entry['links'].items()
+            }
     return built
-
-
-def _canonical_links(links: dict[str, object]) -> dict[str, object]:
-    """A piecewise entry's links by name, in the order the file wrote them; a list link's expression is its first item."""
-    return {
-        name: [canonical_text(cast('str', link[0])), *link[1:]] if isinstance(link, list) else link
-        for name, link in links.items()
-    }
 
 
 def canonical_yaml(spec: Spec) -> str:
