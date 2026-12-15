@@ -12,6 +12,7 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 
 ## Upcoming version
 
+- fix(language)!: COUNT is refused as an unknown operator ([#1121](https://github.com/energy-models/mathspec/pull/1121))
 - refactor(api)!: errors and spec export only `__all__` ([#1110](https://github.com/energy-models/mathspec/pull/1110))
 - fix: mathspec requires pydantic 2.12 and pyyaml 6.0.1 ([#1109](https://github.com/energy-models/mathspec/pull/1109))
 - docs: the pages match the 0.5.0 language ([#1108](https://github.com/energy-models/mathspec/pull/1108))
