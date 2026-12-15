@@ -126,12 +126,65 @@ def test_a_named_condition_declares_no_frame():
         to_spec(varied(CORE, **young))
 
 
-def test_a_variable_that_asks_through_a_named_condition_whether_it_exists_is_refused():
-    """The condition resolver refused the bare name only: a named condition is read under its own name."""
-    with pytest.raises(
-        LanguageError, match=r"variable 'p' asks whether it exists in its own `where:`, through a named condition"
-    ):
-        to_spec(varied(CORE, **{'conditions.live': 'p', 'variables.p.where': 'live'}))
+@pytest.mark.parametrize(
+    ('patch', 'chain'),
+    [
+        pytest.param({'conditions.live': 'p', 'variables.p.where': 'live'}, 'p -> p', id='itself-through-a-condition'),
+        pytest.param({'variables.p.where': 'count(p, over=period) >= 1'}, 'p -> p', id='itself-under-an-operator'),
+        pytest.param({'variables.p.where': 'q', 'variables.q': {'dims': FRAME, 'where': 'p'}}, 'p -> q -> p', id='two'),
+        pytest.param(
+            {
+                'conditions.q_exists': 'q',
+                'variables.p.where': 'q_exists',
+                'variables.q': {'dims': FRAME, 'where': 'p'},
+            },
+            'p -> q -> p',
+            id='two-through-a-condition',
+        ),
+        pytest.param(
+            {
+                'variables.p.where': 'r',
+                'variables.q': {'dims': FRAME, 'where': 'p'},
+                'variables.r': {'dims': FRAME, 'where': 'q'},
+            },
+            'p -> r -> q -> p',
+            id='three',
+        ),
+        pytest.param(
+            {
+                'variables.p.where': 'r',
+                'variables.q': {'dims': FRAME, 'where': 'r'},
+                'variables.r': {'dims': FRAME, 'where': 'q'},
+            },
+            'q -> r -> q',
+            id='two-behind-a-third',
+        ),
+    ],
+)
+def test_variables_whose_where_name_each_other_in_a_cycle_are_refused(patch, chain):
+    """A variable's `where:` decides where it exists, so a cycle of them decides nothing.
+
+    Only a bare variable naming itself was refused: two or three variables
+    whose `where:` named each other loaded. The refusal names the cycle
+    from its first name in sorted order.
+    """
+    first = chain.split()[0]
+    with pytest.raises(LanguageError, match=rf"Variable '{first}': circular `where:` reference: {chain}\. Remove one"):
+        to_spec(varied(CORE, **patch))
+
+
+def test_a_chain_of_variables_whose_where_name_the_next_loads():
+    spec = to_spec(
+        varied(
+            CORE,
+            **{
+                'variables.q': {'dims': FRAME, 'where': 'p'},
+                'variables.r': {'dims': FRAME, 'where': 'q AND p'},
+            },
+        )
+    )
+    where = spec.program.variables['r'].where
+    assert where is not None and {a.name for a in where.atoms} == {'p', 'q'}, 'r exists where p and q both do'
 
 
 def test_a_named_condition_may_ask_whether_another_variable_exists():

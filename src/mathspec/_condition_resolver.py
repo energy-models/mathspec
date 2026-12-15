@@ -122,10 +122,8 @@ class ConditionResolver:
 
     A node that cannot be typed comes back as ``None`` with its refusal
     appended to ``errors``; every sibling is still read, so a mask with two
-    faults reports both. ``self_variable`` is the variable whose own
-    ``where`` is being read, which may not ask whether it exists. ``frame`` is
-    the dims of the entry the condition is read in, or ``None`` where it has
-    none, as a named condition has. It decides the view each dimension table is read in
+    faults reports both. ``frame`` is the dims of the entry the condition is
+    read in, or ``None`` where it has none, as a named condition has. It decides the view each dimension table is read in
     ([`view`][mathspec.program.DimensionTable.view]): keyed by its dimension where the
     frame is over the dimension, and by its members otherwise. A side
     that is an expression is built by an [`ExpressionResolver`][] over
@@ -135,7 +133,6 @@ class ConditionResolver:
     ns: Namespace
     context: str
     errors: list[str]
-    self_variable: str | None = None
     frame: frozenset[str] | None = None
 
     @property
@@ -235,12 +232,7 @@ class ConditionResolver:
                     f'Remove it, or compare it: where: "{compared}".'
                 )
             case 'variable':
-                if node.name != self.self_variable:
-                    return VariableDefined(node.name, ns.leaf_dims[node.name])
-                self.errors.append(
-                    f"{context}: variable '{node.name}' tests itself in its own where. "
-                    f'Test a parameter, or another variable.'
-                )
+                return VariableDefined(node.name, ns.leaf_dims[node.name])
         return None
 
     def _operand(self, call: FunctionCallNode) -> Mask | None:
