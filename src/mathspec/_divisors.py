@@ -91,10 +91,10 @@ def _edge_zero(along: str) -> str:
     return f"is 0 where shift(along={along}, edge=0) vacates. Write edge='wrap', or an edge= value other than 0."
 
 
-def _fill_zero(table: str) -> str:
+def _fill_zero(dimension: str) -> str:
     """Why an ``at(missing=0)`` makes the divisor 0. No guard spares it, so the rewrite is the fill."""
     return (
-        f"is 0 where the at(missing=0) through '{table}' reads nothing. Leave missing= out, so the row drops "
+        f"is 0 where the at(missing=0) through '{dimension}' reads nothing. Leave missing= out, so the row drops "
         f'there, or write a value other than 0.'
     )
 

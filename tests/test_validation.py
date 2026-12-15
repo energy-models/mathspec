@@ -4426,7 +4426,9 @@ def test_a_lookup_states_what_stands_where_it_reads_nothing(expression, fill):
     program = to_spec(varied(SMALL_MODEL, **_cap(expression))).program
     (join,) = (n for n in walk(program.constraints['cap'].lhs, program.constraints['cap'].rhs) if isinstance(n, Join))
     assert join.fill == fill
-    assert program.footprint.fills == (frozenset() if fill is None else {'g'}), 'the footprint names a filled table'
+    assert program.footprint.fills == (frozenset() if fill is None else {'g'}), (
+        'the footprint names a filled dimension table'
+    )
 
 
 @pytest.mark.parametrize(
