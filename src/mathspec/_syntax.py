@@ -70,10 +70,8 @@ class KeywordNode:
 
     def __str__(self) -> str:
         """In single quotes, with the escapes that read back as the same label."""
-        return f"'{''.join(_ESCAPED.get(char, char) for char in self.value)}'"
-
-
-_ESCAPED = {'\\': '\\\\', "'": "\\'", '\t': '\\t', '\n': '\\n', '\f': '\\f', '\r': '\\r'}
+        escapes = {'\\': '\\\\', "'": "\\'", '\t': '\\t', '\n': '\\n', '\f': '\\f', '\r': '\\r'}
+        return f"'{''.join(escapes.get(char, char) for char in self.value)}'"
 
 
 @dataclass(frozen=True)

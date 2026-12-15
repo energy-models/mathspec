@@ -76,7 +76,7 @@ def check_node(node: Sum | Join | Translate | WindowSum, spec: Spec, context: st
     elif isinstance(node, Join):
         join_dims(node.columns, inner, context, 'the expression', spec, spelled(node.operand))
     else:
-        verb = _VERBS[type(node)]
+        verb = 'shift' if isinstance(node, Translate) else 'sum_back'
         if node.along not in inner:
             raise DimensionError(
                 _not_carried(
@@ -297,9 +297,6 @@ def sorted_dims(*dims: Iterable[str]) -> tuple[str, ...]:
 def joined(columns: JoinColumns, inner: Iterable[str]) -> frozenset[str]:
     """The dims a join on *columns* leaves of *inner*: the dims joined on go, and the dims grouped by arrive."""
     return (frozenset(inner) - set(columns.joined_dims)) | set(columns.grouped_dims)
-
-
-_VERBS: dict[type[Translate | WindowSum], str] = {Translate: 'shift', WindowSum: 'sum_back'}
 
 
 def _check_joined(call: str, use: JoinColumns | Partition, inner: frozenset[str], context: str) -> None:

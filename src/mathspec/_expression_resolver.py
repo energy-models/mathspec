@@ -922,12 +922,6 @@ def expand(node: ParsedNode, ns: Namespace, context: str) -> ParsedNode:
     return _expand(node, ns, context, ())
 
 
-def macro_signature(name: str, macro: MacroSpec) -> str:
-    """Human-readable call signature, for error messages."""
-    parts = [*macro.args, *(f'{k}=...' for k in macro.kwargs)]
-    return f'{name}({", ".join(parts)})'
-
-
 def parse_template(name: str, macro: MacroSpec, context: str) -> ParsedNode:
     """Parse a macro template, rejecting comparisons."""
     body = parse(macro.template)
@@ -962,7 +956,7 @@ def _expand(node: ParsedNode, ns: Namespace, context: str, stack: tuple[str, ...
 def _expand_macro(call: FunctionCallNode, ns: Namespace, context: str, stack: tuple[str, ...]) -> ParsedNode:
     """Call-by-value: arguments are expanded before substitution, and the substituted body is expanded again."""
     macro = ns.spec.macros[call.name]
-    signature = macro_signature(call.name, macro)
+    signature = f'{call.name}({", ".join([*macro.args, *(f"{k}=..." for k in macro.kwargs)])})'
     if len(call.args) != len(macro.args):
         msg = (
             f"{context}: macro '{call.name}' expects {len(macro.args)} "

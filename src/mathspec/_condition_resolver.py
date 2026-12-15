@@ -757,7 +757,7 @@ class ConditionResolver:
             try:
                 return (
                     datetime.datetime.fromisoformat(value)
-                    if _HAS_TIME.search(value)
+                    if re.search(r'[T ]\d', value)
                     else datetime.date.fromisoformat(value)
                 )
             except ValueError:
@@ -782,8 +782,6 @@ class ConditionResolver:
             return None
         return value
 
-
-_HAS_TIME = re.compile(r'[T ]\d')
 
 _INEQUALITY_DTYPES: tuple[DeclaredDtype, ...] = ('float', 'int', 'datetime')
 
