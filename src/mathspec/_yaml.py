@@ -75,9 +75,6 @@ _StrictLoader.yaml_implicit_resolvers = {
 _StrictLoader.add_implicit_resolver('tag:yaml.org,2002:bool', _BOOL_1_2, list('tTfF'))
 
 
-_MERGE = 'tag:yaml.org,2002:merge'
-
-
 def _check_duplicate_keys(node: yaml.Node, origin: str) -> None:
     """Reject a mapping that declares the same key twice, or a key that is not a scalar.
 
@@ -92,7 +89,7 @@ def _check_duplicate_keys(node: yaml.Node, origin: str) -> None:
                 msg = f'{origin}:{line}: a key is a list or a mapping. Write a name as the key.'
                 raise SchemaError(msg)
             key = key_node.value
-            if key_node.tag == _MERGE:
+            if key_node.tag == 'tag:yaml.org,2002:merge':
                 _check_duplicate_keys(value_node, origin)
                 continue
             if key in seen:
@@ -148,9 +145,6 @@ def parse_yaml(text: str, origin: str = '<string>') -> dict[str, object]:
 _SENTENCE_BREAK = re.compile(r'(?<=[.!?]) (?=[A-Z`])')
 
 
-_LINE_LIMIT = 100
-
-
 class _Dumper(yaml.SafeDumper):
     """A dumper writing short lists and mappings on one line, and prose one sentence to a line."""
 
@@ -165,7 +159,7 @@ class _Dumper(yaml.SafeDumper):
         """
         event = self.event
         if isinstance(event, yaml.CollectionStartEvent) and event.flow_style:
-            event.flow_style = self.column + 1 + event.flow_style <= _LINE_LIMIT
+            event.flow_style = self.column + 1 + event.flow_style <= 100
         super().expect_node(root, sequence, mapping, simple_key)
 
     @override
@@ -189,7 +183,12 @@ def _one_line(value: object) -> bool:
     and such lists, as ``bounds`` does; an entry with prose keeps one key a line.
     """
     if isinstance(value, list):
-        return all(_one_line(item) if isinstance(item, list) else _one_line_scalar(item) for item in value)
+        return all(
+            _one_line(item)
+            if isinstance(item, list)
+            else (not isinstance(item, (dict, list)) and not (isinstance(item, str) and '\n' in item))
+            for item in value
+        )
     return isinstance(value, dict) and all(
         _one_line(item) if isinstance(item, list) else _WORD.fullmatch(str(item)) is not None for item in value.values()
     )
@@ -205,11 +204,6 @@ def _width(value: object) -> int:
     if isinstance(value, dict):
         return sum(len(str(key)) + _width(item) + 4 for key, item in value.items()) or 2
     return len(str(value))
-
-
-def _one_line_scalar(value: object) -> bool:
-    """Whether *value* is a scalar with no line break, which a flow collection can hold."""
-    return not isinstance(value, (dict, list)) and not (isinstance(value, str) and '\n' in value)
 
 
 def _string(dumper: yaml.SafeDumper, text: str) -> yaml.ScalarNode:
@@ -259,10 +253,6 @@ def dump_yaml(data: dict[str, object]) -> str:
 
 
 Sign = Literal['+', '-']
-
-_EXPRESSION_KEYS = ('expression', 'otherwise', 'template')
-
-_CONDITION_KEYS = ('where', 'when', 'condition', 'holds')
 
 
 def _signed(sign: Sign, node: ParsedNode) -> tuple[Sign, ParsedNode]:
@@ -317,11 +307,6 @@ def _sum(terms: list[tuple[Sign, ParsedNode]]) -> ParsedNode:
     return built
 
 
-def _default(call: str, key: str, value: ParsedNode) -> bool:
-    """Whether ``key=value`` says what leaving it out says: ``missing='absent'`` of ``at``, and of no macro."""
-    return call == 'at' and key == 'missing' and value == KeywordNode(MISSING_ABSENT)
-
-
 def normalised(node: ParsedNode) -> ParsedNode:
     """*node* with every order the math and the logic do not fix put into one order.
 
@@ -337,7 +322,7 @@ def normalised(node: ParsedNode) -> ParsedNode:
             {
                 key: normalised(value)
                 for key, value in sorted(node.kwargs.items())
-                if not _default(node.name, key, value)
+                if not (node.name == 'at' and key == 'missing' and value == KeywordNode(MISSING_ABSENT))
             },
         )
     if isinstance(node, NameListNode):
@@ -430,14 +415,6 @@ def _canonical_entry(entry: object) -> object:
     return entry
 
 
-def _canonical_links(links: dict[str, object]) -> dict[str, object]:
-    """A piecewise entry's links by name, in the order the file wrote them; a list link's expression is its first item."""
-    return {
-        name: [canonical_text(cast('str', link[0])), *link[1:]] if isinstance(link, list) else link
-        for name, link in links.items()
-    }
-
-
 def _canonical_entries(section: dict[str, object], *, bare: Callable[[str], str] | None = None) -> dict[str, object]:
     """One section's entries, each with its expressions and conditions in the normal form, a one-line entry through *bare*."""
     return {
@@ -448,9 +425,9 @@ def _canonical_entries(section: dict[str, object], *, bare: Callable[[str], str]
 
 def _canonical_field(key: str, value: object) -> object:
     """One field of an entry in the normal form, an expression or a condition being the ones it rewrites."""
-    if key in _EXPRESSION_KEYS and isinstance(value, str):
+    if key in ('expression', 'otherwise', 'template') and isinstance(value, str):
         return canonical_text(value)
-    if key in _CONDITION_KEYS and isinstance(value, str):
+    if key in ('where', 'when', 'condition', 'holds') and isinstance(value, str):
         return canonical_condition(value)
     return _canonical_entry(value)
 
@@ -484,6 +461,14 @@ def canonical_dict(spec: Spec) -> dict[str, object]:
         for entry in piecewise.values():
             entry['links'] = _canonical_links(entry['links'])
     return built
+
+
+def _canonical_links(links: dict[str, object]) -> dict[str, object]:
+    """A piecewise entry's links by name, in the order the file wrote them; a list link's expression is its first item."""
+    return {
+        name: [canonical_text(cast('str', link[0])), *link[1:]] if isinstance(link, list) else link
+        for name, link in links.items()
+    }
 
 
 def canonical_yaml(spec: Spec) -> str:

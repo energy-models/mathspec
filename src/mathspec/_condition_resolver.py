@@ -109,12 +109,6 @@ class _Plain(NamedTuple):
     value: float | str | _Entry
 
 
-def _any_tuple(name: str, members: tuple[str, ...], outside: list[str]) -> str:
-    """The test of the tuples of *name*, counted over the members in *outside*, which the entry is short of."""
-    spelling = tuples_of(name, members)
-    return f'count({spelling}, over={shown(tuple(sorted(outside)))}) >= 1' if outside else spelling
-
-
 @dataclass(frozen=True)
 class ConditionResolver:
     """One resolution walk over a condition, and the things every step of it reads.
@@ -320,7 +314,9 @@ class ConditionResolver:
     def _tuples_listed(self, node: ColumnsNode, members: tuple[str, ...]) -> DimensionTableDefined | None:
         """``dimension[members]`` alone: true at the tuples the dimension lists, read at its members, every one named."""
         name = node.table
-        outside = [] if self.frame is None or name in self.frame else [m for m in members if m not in self.frame]
+        outside: list[str] = (
+            [] if self.frame is None or name in self.frame else [m for m in members if m not in self.frame]
+        )
         spelling = _any_tuple(name, members, outside)
         if sorted(node.columns) != list(members):
             self.errors.append(
@@ -564,7 +560,9 @@ class ConditionResolver:
                 f'{context}: a condition compares expressions, and one side reads a dual. Test only parameters '
                 f'and dimension coordinates.'
             )
-        if (filled := _filled(side)) is not None:
+        if (
+            filled := next((node.fill for node in walk(side) if isinstance(node, Join) and node.fill is not None), None)
+        ) is not None:
             return (
                 f'{context}: at(missing={filled:g}) is in a condition, and a lookup in a condition does not '
                 f"take 'missing='. The comparison is false where the lookup reads nothing. Leave missing= out."
@@ -793,6 +791,12 @@ _HAS_TIME = re.compile(r'[T ]\d')
 _INEQUALITY_DTYPES: tuple[DeclaredDtype, ...] = ('float', 'int', 'datetime')
 
 
+def _any_tuple(name: str, members: tuple[str, ...], outside: list[str]) -> str:
+    """The test of the tuples of *name*, counted over the members in *outside*, which the entry is short of."""
+    spelling = tuples_of(name, members)
+    return f'count({spelling}, over={shown(tuple(sorted(outside)))}) >= 1' if outside else spelling
+
+
 def _declared_as(ns: Namespace, name: str) -> str:
     kind = ns.kind(name)
     return f'a {kind}' if kind else 'not declared'
@@ -841,11 +845,6 @@ def _decided_count(op: str, value: float) -> str | None:
     if value == 0 and op in ('>=', '<'):
         return 'every' if op == '>=' else 'no'
     return None
-
-
-def _filled(side: Expression) -> float | None:
-    """The fill of an ``at(missing=)`` under *side*, a macro's or a named expression's included, or ``None``."""
-    return next((node.fill for node in walk(side) if isinstance(node, Join) and node.fill is not None), None)
 
 
 def _is_number(side: Expression) -> bool:

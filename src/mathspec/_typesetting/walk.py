@@ -279,10 +279,6 @@ class Walk:
         table = self.program.dimension_table(name, dims)
         return self._table_read(name, table, self._frame_key(table, ctx), column)
 
-    def _partition_read(self, partition: Partition, column: str, ctx: _Context) -> str:
-        """A column *partition* groups by, read at the frame's own indices of the key of its dimension table."""
-        return self._table_read(partition.name, partition.table, self._frame_key(partition.table, ctx), column)
-
     def _tuple(self, reads: list[str]) -> str:
         """Several reads as one group label: the read alone where there is one, a bracketed tuple otherwise."""
         return reads[0] if len(reads) == 1 else self.format.parenthesise(self.format.joined(reads, ''))
@@ -395,7 +391,17 @@ class Walk:
     def _sum(self, node: Sum, ctx: _Context) -> tuple[str, int]:
         """A reduction over named dims: one dummy index per dim, sorted by name, or the group-by over a join."""
         if isinstance(node.operand, Join) and node.operand.columns.axes:
-            return self._grouped_sum(node.operand, ctx)
+            columns = node.operand.columns
+            dummies: dict[str, str] = {}
+            inner = ctx
+            for d in columns.dropped_dims:
+                dummies[d], inner = inner.reducing(d)
+            conditions = list(self._grouping(columns, dummies, ctx))
+            domain = (
+                f'{self.format.joined([self._membership(d, dummies[d]) for d in columns.dropped_dims], "")} '
+                f'{self._op("such_that")} {self.format.joined(conditions, self._op("and"))}'
+            )
+            return self.format.summation(domain, self._reduction_body(node.operand.operand, inner)), _PRECEDENCE['+']
         dims = sorted({axis.dimension for axis in node.over})
         dummies: dict[str, str] = {}
         inner = ctx
@@ -409,20 +415,6 @@ class Walk:
         if not isinstance(operand, VariableReference) or (entry := self.program.variables.get(operand.name)) is None:
             return []
         return self._narrowed(dims, entry.where)[0]
-
-    def _grouped_sum(self, join: Join, ctx: _Context) -> tuple[str, int]:
-        """A sum over the axes a join opens: a dummy per dim it drops, and the row it joins on as the domain's condition."""
-        columns = join.columns
-        dummies: dict[str, str] = {}
-        inner = ctx
-        for d in columns.dropped_dims:
-            dummies[d], inner = inner.reducing(d)
-        conditions = list(self._grouping(columns, dummies, ctx))
-        domain = (
-            f'{self.format.joined([self._membership(d, dummies[d]) for d in columns.dropped_dims], "")} '
-            f'{self._op("such_that")} {self.format.joined(conditions, self._op("and"))}'
-        )
-        return self.format.summation(domain, self._reduction_body(join.operand, inner)), _PRECEDENCE['+']
 
     def _join(self, node: Join, ctx: _Context) -> tuple[str, int]:
         """``at`` re-indexes the operand at the leaves; ``missing=`` prints as cases, the read or the fill."""
@@ -625,7 +617,14 @@ class Walk:
             grouping = (
                 None
                 if node.partition is None
-                else self._tuple([self._partition_read(node.partition, c, ctx) for c in node.partition.grouped])
+                else self._tuple(
+                    [
+                        self._table_read(
+                            node.partition.name, node.partition.table, self._frame_key(node.partition.table, ctx), c
+                        )
+                        for c in node.partition.grouped
+                    ]
+                )
             )
             left = self._position(ctx.subscript(node.name), grouping)
             right = self._ordinal(node.name, node.position, grouping)
@@ -666,15 +665,11 @@ class Walk:
             size = self.format.subscript(size, [grouping])
         return f'{self.format.cardinality(size)} {self._op("minus")} {self._number(-at)}'
 
-    def _mask_condition(self, ctx: _Context, mask: Mask | None) -> str:
-        """The mask on a quantifier, printed; a mask every row passes arrives as ``None`` and prints none."""
-        return '' if mask is None else self._condition(mask.root, ctx)
-
     def _quantified(self, dims: list[str], mask: Mask | None, ctx: _Context) -> str:
         """The quantifier over *dims* under *mask*: each dimension *mask* narrows to as a range, the rest after the colon."""
         sets, rest = self._narrowed(dims, mask)
         if not sets:
-            return self._quantifier(dims, self._mask_condition(ctx, mask))
+            return self._quantifier(dims, '' if mask is None else self._condition(mask.root, ctx))
         need = _CONDITION_PRECEDENCE['and']
         condition = self.format.joined([self._condition(c, ctx, need=need) for c in rest], self._op('and'))
         return self._quantifier(dims, condition, sets)
@@ -696,7 +691,7 @@ class Walk:
         return [
             ('Conditions', [self.condition(name) for name in self.program.conditions]),
             ('Variable domains', [self._variable(name) for name in self.program.variables]),
-            ('Definitions', self._definitions()),
+            ('Definitions', [self.definition(name) for name in self.defined()]),
             ('Objective', self._objective()),
             ('Subject to', self._constraints()),
             ('Assumptions', self._assumptions()),
@@ -727,14 +722,6 @@ class Walk:
             right=f'{self._op(_COMPARISONS[constraint.sense])} {self._expression(constraint.rhs, ctx)}',
             condition=self._quantified(list(constraint.dims), constraint.where, ctx),
         )
-
-    def _definitions(self) -> list[Line]:
-        """One line per named expression, sorted by name, defining it.
-
-        Every declared one prints, used or not; inlining leaves only those
-        [`defined`][] names.
-        """
-        return [self.definition(name) for name in self.defined()]
 
     def parameter_masks(self) -> dict[str, str]:
         """Each masked parameter's mask, printed over the parameter's own indices for its legend row."""
@@ -819,11 +806,14 @@ class Walk:
     def _arms(self, node: Cases, ctx: _Context) -> list[tuple[str, str]]:
         """Each region as its value and the words saying where it applies; the last is the ``otherwise``, its mask unprinted."""
         *stated, last = node.regions
-        arms = [(self._expression(region.value, ctx), self._arm_condition(region.when, ctx)) for region in stated]
+        arms = [
+            (
+                self._expression(region.value, ctx),
+                f'{self.format.prose("if ")} {self._condition(region.when.root, ctx, need=_CONDITION_PRECEDENCE["and"])}',
+            )
+            for region in stated
+        ]
         return [*arms, (self._expression(last.value, ctx), self.format.prose('otherwise'))]
-
-    def _arm_condition(self, when: Mask, ctx: _Context) -> str:
-        return f'{self.format.prose("if ")} {self._condition(when.root, ctx, need=_CONDITION_PRECEDENCE["and"])}'
 
     def _variable(self, name: str) -> Line:
         entry = self.program.variables[name]
@@ -951,7 +941,11 @@ class Walk:
         cdot = self._op('cdot')
         if not self._counts(entry):
             return f'{gate} {cdot} {locus}'
-        start = self._first_point(entry, admitted, ctx)
+        over = self.symbols.set[entry.along]
+        if admitted is not None:
+            over = self.format.set_of(self._membership(entry.along), self._condition(admitted.root, ctx))
+        first = ctx.looked_up(entry.along, f'{self._op("min")} {over}')
+        start = self._tuple([self._link(link, first)[1] for link in entry.links])
         clipped = self.format.apply(self._op('min'), self.format.joined([gate, '1'], ''))
         moved = self.format.parenthesise(f'{locus} {self._op("minus")} {start}')
         return f'{gate} {cdot} {start} {self._op("plus")} {clipped} {cdot} {moved}'
@@ -959,14 +953,6 @@ class Walk:
     def _counts(self, entry: Piecewise) -> bool:
         """Whether the entry's gate is an integer, whose locus is not the gate times the curve."""
         return entry.activity is not None and self.program.variables[entry.activity.variable].domain == 'integer'
-
-    def _first_point(self, entry: Piecewise, admitted: Mask | None, ctx: _Context) -> str:
-        """The links' values at the first breakpoint each curve runs through, the point an integer gate moves the curve by."""
-        over = self.symbols.set[entry.along]
-        if admitted is not None:
-            over = self.format.set_of(self._membership(entry.along), self._condition(admitted.root, ctx))
-        first = ctx.looked_up(entry.along, f'{self._op("min")} {over}')
-        return self._tuple([self._link(link, first)[1] for link in entry.links])
 
     def _breakpoints(self, entry: Piecewise, admitted: Mask | None, ctx: _Context) -> str:
         """Which breakpoints the curve runs through: every one, or those a ragged ``where:`` admits."""

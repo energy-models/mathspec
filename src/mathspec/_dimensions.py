@@ -66,7 +66,20 @@ def check_node(node: Sum | Join | Translate | WindowSum, spec: Spec, context: st
     elif isinstance(node, Join):
         join_dims(node.columns, inner, context, 'the expression', spec, spelled(node.operand))
     else:
-        _check_translation(node, inner, spec, context)
+        verb = _VERBS[type(node)]
+        if node.along not in inner:
+            raise DimensionError(
+                _not_carried(
+                    context,
+                    f'{verb}(along={node.along})',
+                    inner,
+                    f'Name a dimension the operand carries, or remove the {verb}',
+                )
+            )
+        _check_named_amount(node, verb, inner, spec, context)
+        if node.partition is not None:
+            within = f'{node.partition.name}[{", ".join(node.partition.grouped)}]'
+            _check_joined(f'{verb}(along={node.along}, within={within})', node.partition, inner, context)
 
 
 def _not_carried(context: str, call: str, inner: frozenset[str], rewrite: str) -> str:
@@ -296,24 +309,6 @@ def joined(columns: JoinColumns, inner: Iterable[str]) -> frozenset[str]:
 
 
 _VERBS: dict[type[Translate | WindowSum], str] = {Translate: 'shift', WindowSum: 'sum_back'}
-
-
-def _check_translation(node: Translate | WindowSum, inner: frozenset[str], spec: Spec, context: str) -> None:
-    """``shift`` and ``sum_back`` keep every dim, and a named amount and a partition are checked here."""
-    verb = _VERBS[type(node)]
-    if node.along not in inner:
-        raise DimensionError(
-            _not_carried(
-                context,
-                f'{verb}(along={node.along})',
-                inner,
-                f'Name a dimension the operand carries, or remove the {verb}',
-            )
-        )
-    _check_named_amount(node, verb, inner, spec, context)
-    if node.partition is not None:
-        within = f'{node.partition.name}[{", ".join(node.partition.grouped)}]'
-        _check_joined(f'{verb}(along={node.along}, within={within})', node.partition, inner, context)
 
 
 def _check_joined(call: str, use: JoinColumns | Partition, inner: frozenset[str], context: str) -> None:

@@ -278,7 +278,7 @@ def parse(text: str) -> ParsedNode:
     except UnexpectedInput as error:
         at = _position(error, text)
         hint = _hint(error, text, at)
-        complaint = _complaint(text, at, _expected(error))
+        complaint = _complaint(text, at, error)
         msg = f'Cannot parse {text!r}.\n{f"{hint}\n" if hint is not None else ""}{complaint}'
         raise SchemaError(msg) from error
     if (found := depth(node, children)) > MAX_DEPTH:
@@ -310,16 +310,13 @@ def _position(error: UnexpectedInput, text: str) -> int:
     return len(text)
 
 
-def _expected(error: UnexpectedInput) -> Iterable[str]:
-    """What the parser would have taken where it gave up, each in the words a file is written in."""
+def _complaint(text: str, at: int, error: UnexpectedInput) -> str:
+    """The grammar's own complaint: what it expected, in the words a file is written in, what it found, and where."""
     if isinstance(error, UnexpectedCharacters):
-        return ('a token of the language',)
-    terminals = error.accepts or error.expected if isinstance(error, UnexpectedToken) else ()
-    return (_SPOKEN.get(name.strip('_'), name.strip('_')) for name in terminals)
-
-
-def _complaint(text: str, at: int, expected: Iterable[str]) -> str:
-    """The grammar's own complaint: what it expected, what it found, and where."""
+        expected: Iterable[str] = ('a token of the language',)
+    else:
+        terminals = error.accepts or error.expected if isinstance(error, UnexpectedToken) else ()
+        expected = (_SPOKEN.get(name.strip('_'), name.strip('_')) for name in terminals)
     found = repr(text[at : at + 10]) if at < len(text) else 'the end of the text'
     line = text.count('\n', 0, at) + 1
     column = at - (text.rfind('\n', 0, at) + 1) + 1

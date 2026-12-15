@@ -208,9 +208,6 @@ _GAP: dict[PiecewiseMethod, str] = {
 }
 
 
-_ASSUMED = ('complete', 'increasing', 'curvature', 'breakpoints', 'contiguous')
-
-
 def through(text: str | None, link: Link, curve: Piecewise) -> str | None:
     """*text*, a where of *curve*, as *link*'s row reads it: through the link's dimension table where the row reads it so."""
     if text is None or not link.reads:
@@ -352,7 +349,7 @@ class Emitted:
             f'{name}_active_bound',
             tuple(f'{name}_{link.name}' for link in curve.links),
             (
-                *(f'{name}_{what}' for what in _ASSUMED),
+                *(f'{name}_{what}' for what in ('complete', 'increasing', 'curvature', 'breakpoints', 'contiguous')),
                 *(f'{name}_{link.name}_complete' for link in curve.links if link.walks),
             ),
         )
@@ -947,10 +944,9 @@ def expand_piecewise(spec: Spec) -> Spec:
 # ---------------------------------------------------------------------------
 
 
-Coefficients = tuple[float | str | None, float | str | None]
-
-
-def coefficients(domain: str, lower: float | str | None, upper: float | str | None) -> Coefficients:
+def coefficients(
+    domain: str, lower: float | str | None, upper: float | str | None
+) -> tuple[float | str | None, float | str | None]:
     """What an element's two linking rows multiply its binary by, ``None`` on a side the spec leaves open.
 
     The 0 and 1 of a binary's domain, else the element's own declared bounds; a

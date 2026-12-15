@@ -90,7 +90,12 @@ def overlapping(
     """
     for (first, left), (second, right) in itertools.combinations(cases.items(), 2):
         try:
-            witness = _witness(left, right, dtypes, defaults)
+            masks = (Mask(left), Mask(right))
+            grid = _Grid.of(masks, dtypes, defaults)
+            if grid.size > CELL_BUDGET:
+                raise Undecidable(_over_budget(grid))
+            cell = _first_shared_cell(masks, grid)
+            witness = None if cell is None else grid.witness(cell)
         except Undecidable as exc:
             yield (f"cases '{first}' and '{second}' cannot be told apart before the data arrives: {exc}.")
             continue
@@ -100,21 +105,6 @@ def overlapping(
                 f'Narrow one of the two `when:` strings by the negation of the other, or drop the wider one '
                 f'and let `otherwise:` cover that region.'
             )
-
-
-def _witness(
-    first: Condition,
-    second: Condition,
-    dtypes: Mapping[str, DeclaredDtype],
-    defaults: Mapping[str, Default],
-) -> str | None:
-    """A coordinate both masks claim, rendered — ``None`` where no cell holds both."""
-    masks = (Mask(first), Mask(second))
-    grid = _Grid.of(masks, dtypes, defaults)
-    if grid.size > CELL_BUDGET:
-        raise Undecidable(_over_budget(grid))
-    cell = _first_shared_cell(masks, grid)
-    return None if cell is None else grid.witness(cell)
 
 
 def _first_shared_cell(masks: tuple[Mask, Mask], grid: _Grid) -> dict[Subject, Cell] | None:
@@ -277,7 +267,7 @@ class _Grid:
         shown = [
             subject
             for subject in cell
-            if all(_has_row(row, cell) for row in _rows_holding(subject))
+            if all(cell.get(row) is not Special.NULL for row in _rows_holding(subject))
             and all(cell.get(label) is not Special.NULL for label in _pair_labels(subject))
         ]
         read = {row for subject in shown for row in _rows_holding(subject)}
@@ -412,11 +402,6 @@ def _rows_holding(subject: Subject) -> tuple[Subject, ...]:
     return rows
 
 
-def _has_row(row: Subject, cell: dict[Subject, Cell]) -> bool:
-    """Whether *row* is there in *cell*. A row no atom reads as missing is always there."""
-    return cell.get(row) is not Special.NULL
-
-
 def _subject_of(node: TypedCondition) -> Subject:
     match node:
         case ParameterDefined(name=name) | ParameterComparison(name=name):
@@ -468,10 +453,10 @@ def _cells_for(
     cells: list[Cell]
     if numeric:
         cells = list(_numeric_cells(_numbers(values), discrete=dtype == 'int'))
-    elif _dated(values):
+    elif values and all(isinstance(value, datetime.date) for value in values):
         cells = list(_dated_cells({v for v in values if isinstance(v, datetime.date)}))
     else:
-        cells = _label_cells(values)
+        cells = [*sorted(values, key=str), Special.OTHER]
     cells.extend(_absence_cells(subject, default, _numbers(values) if numeric else set()))
     return cells
 
@@ -513,10 +498,6 @@ def _numeric(dtype: DeclaredDtype | None, literals: set[_Literal]) -> bool:
     return bool(literals) and all(isinstance(value, int | float) and not isinstance(value, bool) for value in literals)
 
 
-def _dated(literals: set[_Literal]) -> bool:
-    return bool(literals) and all(isinstance(value, datetime.date) for value in literals)
-
-
 def _numbers(literals: set[_Literal]) -> set[float]:
     """The literals of a magnitude, as the numbers the dtype rules guarantee they are."""
     numbers = {float(value) for value in literals if isinstance(value, int | float)}
@@ -553,11 +534,6 @@ def _dated_cells(literals: set[datetime.date]) -> list[datetime.date]:
             cells.append(value + step)
     cells.append(values[-1] + step)
     return cells
-
-
-def _label_cells(literals: set[_Literal]) -> list[Cell]:
-    """Every named label, and one standing for all the labels not named."""
-    return [*sorted(literals, key=str), Special.OTHER]
 
 
 def _rank_cells(subject: Subject, positions_seen: set[int]) -> list[Cell]:

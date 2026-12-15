@@ -434,8 +434,15 @@ class ExpressionResolver:
                 f'allowed. Write edge=0, and add the constant to the expression.'
             )
             return False
-        if fill is None and _vacates(offset) and not has_var:
-            self.errors.append(_shift_over_data_message(self.context))
+        if fill is None and offset != 0 and not has_var:
+            self.errors.append(
+                f'{self.context}: shift() over an expression with no variable leaves the vacated positions with no '
+                f'value. Write which you mean:\n'
+                f"  shift(x, along=d, offset=n, edge='wrap')   the dimension really is cyclic\n"
+                f'  shift(x, along=d, offset=n, edge=0)        the vacated positions contribute zero\n'
+                f'  ...and a where: excluding them        the vacated rows should not exist at all\n'
+                f'A where: alone does not remove this refusal, and edge=0 alone keeps a row whose bound is that zero.'
+            )
             return False
         if fill is None and isinstance(offset, str):
             self.errors.append(f'{self.context}: {_named_offset_edge_message(offset)}')
@@ -919,11 +926,6 @@ def _without_sign(value: ParsedNode) -> ParsedNode:
     return value.operand if isinstance(value, UnaryOperatorNode) else value
 
 
-def _vacates(offset: int | str) -> bool:
-    """Whether a translation leaves anything behind: a literal zero step does not, and a named offset may."""
-    return offset != 0
-
-
 def condition_compared(name: str, context: str) -> str:
     """The refusal for a named condition written where a number goes: a side of a comparison, or arithmetic."""
     return (
@@ -943,18 +945,6 @@ def _named_offset_edge_message(name: str) -> str:
         f'absent yet.\n'
         f"Add edge='wrap' for a cyclic translation, or edge=<number> for what the "
         f'vacated positions contribute.'
-    )
-
-
-def _shift_over_data_message(context: str) -> str:
-    """The three ways out of a translation over data with no ``edge=``, the third being two things at once."""
-    return (
-        f'{context}: shift() over an expression with no variable leaves the vacated positions with no '
-        f'value. Write which you mean:\n'
-        f"  shift(x, along=d, offset=n, edge='wrap')   the dimension really is cyclic\n"
-        f'  shift(x, along=d, offset=n, edge=0)        the vacated positions contribute zero\n'
-        f'  ...and a where: excluding them        the vacated rows should not exist at all\n'
-        f'A where: alone does not remove this refusal, and edge=0 alone keeps a row whose bound is that zero.'
     )
 
 
@@ -1091,7 +1081,11 @@ def check_binary(node: Multiply | Divide | Power, context: str, *, ceiling: int)
     where = f'{context}: ' if context else ''
     if isinstance(node, Power):
         if carries_variable(node):
-            raise LanguageError(_a_variable_under_a_power_message(where))
+            raise LanguageError(
+                f'{where}`**` has a variable in its base or exponent.\n'
+                f'Write the product out, such as `x * x` for a square, or precompute the factor as a parameter. '
+                f'See docs/about/limits.md.'
+            )
         return
     if isinstance(node, Divide):
         if carries_variable(node.divisor):
@@ -1103,9 +1097,17 @@ def check_binary(node: Multiply | Divide | Power, context: str, *, ceiling: int)
     if not (carries_variable(node.left) and carries_variable(node.right)):
         return
     if ceiling < 2:
-        raise LanguageError(_degree_two_here_message(where))
+        raise LanguageError(
+            f'{where}both factors of a product contain variables, which is degree 2, and only the objective '
+            f'and constraints allow degree 2.\n'
+            f'Multiply the variable by a parameter instead, or write the product in a constraint of its own, '
+            f'with a variable holding the result.'
+        )
     if (degree := _degree(node)) > ceiling:
-        raise LanguageError(_above_the_ceiling_message(where, degree))
+        raise LanguageError(
+            f'{where}this product is degree {degree}, and the limit is degree 2.\n'
+            f'Multiply by a parameter instead, or declare a variable constrained to equal the inner product.'
+        )
     _check_single_term_factor(node, where)
 
 
@@ -1118,31 +1120,6 @@ def _degree(node: Expression) -> int:
     if isinstance(node, Divide):
         return _degree(node.numerator)
     return max((_degree(child) for child in children(node)), default=0)
-
-
-def _above_the_ceiling_message(where: str, degree: int) -> str:
-    """About the product's own degree, since ``p * p * p`` is two admissible products nested."""
-    return (
-        f'{where}this product is degree {degree}, and the limit is degree 2.\n'
-        f'Multiply by a parameter instead, or declare a variable constrained to equal the inner product.'
-    )
-
-
-def _a_variable_under_a_power_message(where: str) -> str:
-    return (
-        f'{where}`**` has a variable in its base or exponent.\n'
-        f'Write the product out, such as `x * x` for a square, or precompute the factor as a parameter. '
-        f'See docs/about/limits.md.'
-    )
-
-
-def _degree_two_here_message(where: str) -> str:
-    return (
-        f'{where}both factors of a product contain variables, which is degree 2, and only the objective '
-        f'and constraints allow degree 2.\n'
-        f'Multiply the variable by a parameter instead, or write the product in a constraint of its own, '
-        f'with a variable holding the result.'
-    )
 
 
 def _check_single_term_factor(node: Multiply, where: str) -> None:
@@ -1234,19 +1211,6 @@ def _missing_zero(name: str, declared: ParameterSpec) -> str:
     )
 
 
-def _edge_zero(along: str) -> str:
-    """Why the edge of an ``edge=0`` shift makes the divisor 0. No guard spares it, so the rewrite is the edge."""
-    return f"is 0 where shift(along={along}, edge=0) vacates. Write edge='wrap', or an edge= value other than 0."
-
-
-def _fill_zero(dimension: str) -> str:
-    """Why an ``at(missing=0)`` makes the divisor 0. No guard spares it, so the rewrite is the fill."""
-    return (
-        f"is 0 where the at(missing=0) through '{dimension}' reads nothing. Leave missing= out, so the row drops "
-        f'there, or write a value other than 0.'
-    )
-
-
 def _zero_divisors(
     e: Expression, parameters: Mapping[str, ParameterSpec], guards: Mapping[str, frozenset[str]], spared: frozenset[str]
 ) -> Iterator[str]:
@@ -1296,9 +1260,14 @@ def _zero_in(e: Expression, parameters: Mapping[str, ParameterSpec], spared: fro
                 return None
             return _missing_zero(name, declared)
         case Translate(along=along, fill=fill) if fill == 0:
-            return _edge_zero(along)
+            return (
+                f"is 0 where shift(along={along}, edge=0) vacates. Write edge='wrap', or an edge= value other than 0."
+            )
         case Join(columns=columns, fill=fill) if fill == 0:
-            return _fill_zero(columns.name)
+            return (
+                f"is 0 where the at(missing=0) through '{columns.name}' reads nothing. Leave missing= out, so the row drops "
+                f'there, or write a value other than 0.'
+            )
         case Sum(operand=operand) | WindowSum(operand=operand) | Translate(operand=operand) | Join(operand=operand):
             return _zero_in(operand, parameters, frozenset())
         case Negate(operand=operand) | ExpressionReference(body=operand):

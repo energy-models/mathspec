@@ -177,7 +177,6 @@ _MISSING_SCHEMA: dict[str, object] = {
     ],
 }
 
-_VARIABLE_MISSING_SCHEMA: dict[str, object] = {'anyOf': [{'enum': ['absent']}, {'type': 'number'}]}
 
 _WORDS = ', '.join(get_args(LabelMissing))
 
@@ -596,7 +595,9 @@ class VariableSpec(_StrictSpec):
     where: str | None = None
     bounds: BoundsSpec = BoundsSpec()
     domain: VariableDomain = 'continuous'
-    missing: Annotated[Literal['absent'] | float, WithJsonSchema(_VARIABLE_MISSING_SCHEMA)] = 'absent'
+    missing: Annotated[
+        Literal['absent'] | float, WithJsonSchema({'anyOf': [{'enum': ['absent']}, {'type': 'number'}]})
+    ] = 'absent'
     description: str | None = None
 
     @field_validator('missing', mode='before')
@@ -1208,9 +1209,6 @@ class PiecewiseSpec(_StrictSpec):
         return v
 
 
-_SOS_TYPES = frozenset(get_args(SosType))
-
-
 class SosSpec(_StrictSpec):
     """A special-ordered set over one dimension of one variable.
 
@@ -1236,7 +1234,7 @@ class SosSpec(_StrictSpec):
     @field_validator('type', mode='wrap')
     @classmethod
     def _check_type(cls, v: object, handler: ValidatorFunctionWrapHandler) -> SosType:
-        orders = ' or '.join(str(t) for t in sorted(_SOS_TYPES))
+        orders = ' or '.join(str(t) for t in sorted(get_args(SosType)))
         msg = f'sos type is {v!r}. Write type: {orders}.'
         if type(v) is not int:  # True == 1 == 1.0, and a set of order True is nothing
             raise ValueError(msg)

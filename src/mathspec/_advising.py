@@ -45,8 +45,6 @@ if TYPE_CHECKING:
 
 Sign = Literal['+', '-'] | None
 
-BoundSide = Literal['lower', 'upper']
-
 
 def advice(spec: str | Path | Mapping[str, object] | Spec | Program) -> tuple[Advice, ...]:
     """Everything the language advises about *spec*, decided without data.
@@ -87,7 +85,12 @@ def _given(program: Program) -> list[Advice]:
             Advice(
                 'given',
                 name,
-                _term_note(name) if name in written else _given_note('expression', name),
+                (
+                    f"expression '{name}' is read here, and this file adds a term to it. merge() sums the term with the "
+                    f'terms other files add under that name. Until then, the program reads it and does not build it.'
+                )
+                if name in written
+                else _given_note('expression', name),
             )
             for name in given.expressions
         ),
@@ -102,13 +105,6 @@ def _given_note(kind: str, name: str) -> str:
         f'A tool refuses the spec where that model does not, over the same dims. merge() replaces this '
         f'entry with the one another file '
         f'declares{", or builds it from the terms other files add" if kind == "expression" else ""}.'
-    )
-
-
-def _term_note(name: str) -> str:
-    return (
-        f"expression '{name}' is read here, and this file adds a term to it. merge() sums the term with the "
-        f'terms other files add under that name. Until then, the program reads it and does not build it.'
     )
 
 
@@ -132,7 +128,12 @@ def _never_an_axis(program: Program) -> list[Advice]:
         reached.update(entry.dims)
         where = getattr(entry, 'where', None)
         reached.update(where.names_read & program.dimensions.keys() if where is not None else ())
-    reached |= _grouped_axes(program)
+    reached.update(
+        d
+        for node in walk(*program.roots)
+        if isinstance(node, Join)
+        for d in (*node.columns.added_dims, node.columns.name)
+    )
     reached |= {
         d for name, lk in program.dimension_tables.items() for c in program.mappings_of(name) for d in (name, lk.dim(c))
     }
@@ -158,18 +159,18 @@ def _behind(dimension: Dimension) -> set[str]:
     return {*dimension.over, *([dimension.alias] if dimension.alias is not None else [])}
 
 
-def _grouped_axes(program: Program) -> set[str]:
-    """The axes a join creates beyond what any entry indexes: the dims it groups by, and its dimension table."""
-    axes: set[str] = set()
-    for node in walk(*program.roots):
-        if isinstance(node, Join):
-            axes.update((*node.columns.added_dims, node.columns.name))
-    return axes
-
-
 # ---------------------------------------------------------------------------
 # unboundedness
 # ---------------------------------------------------------------------------
+
+
+def _named_by_a_row(program: Program) -> set[str]:
+    constrained = {entry.variable for entry in program.sos.values()}
+    for curve in program.piecewise.values():
+        constrained |= variables_of(*(link.expression for link in curve.links))
+    for constraint in program.constraints.values():
+        constrained |= variables_of(constraint.lhs, constraint.rhs)
+    return constrained
 
 
 def unbounded_notes(program: Program) -> list[Advice]:
@@ -191,7 +192,7 @@ def unbounded_notes(program: Program) -> list[Advice]:
     for name, sign in signs.items():
         if sign is None or name in constrained or name not in program.variables:
             continue
-        side: BoundSide = 'lower' if (sense == 'minimize') == (sign == '+') else 'upper'
+        side: Literal['lower', 'upper'] = 'lower' if (sense == 'minimize') == (sign == '+') else 'upper'
         if getattr(program.variables[name], side) is None:
             notes.append(
                 Advice(
@@ -204,15 +205,6 @@ def unbounded_notes(program: Program) -> list[Advice]:
                 )
             )
     return notes
-
-
-def _named_by_a_row(program: Program) -> set[str]:
-    constrained = {entry.variable for entry in program.sos.values()}
-    for curve in program.piecewise.values():
-        constrained |= variables_of(*(link.expression for link in curve.links))
-    for constraint in program.constraints.values():
-        constrained |= variables_of(constraint.lhs, constraint.rhs)
-    return constrained
 
 
 def _flip(sign: Sign) -> Sign:

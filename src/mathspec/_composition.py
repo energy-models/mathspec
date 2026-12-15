@@ -115,7 +115,10 @@ def merge(fragments: Sequence[Source], description: str | None = None) -> Spec:
             merged[section] = claimed
     summed = _summed(loaded, merged, readings['expressions'], read)
     if expressions := {**_mapping(merged.get('expressions')), **summed}:
-        merged['expressions'] = {key: _without(entry, 'adds_to') for key, entry in expressions.items()}
+        merged['expressions'] = {
+            key: {f: v for f, v in entry.items() if f != 'adds_to'} if isinstance(entry, dict) else entry
+            for key, entry in expressions.items()
+        }
     if given := _folded(read, merged, loaded, readings):
         merged['given'] = given
     if (objective := _one_objective(read)) is not None:
@@ -446,11 +449,6 @@ def _as_mapping(entry: object) -> dict[str, object]:
     return cast('dict[str, object]', entry) if isinstance(entry, dict) else {'expression': entry}
 
 
-def _without(entry: object, field: str) -> object:
-    """*entry* with *field* dropped, where it is a mapping that has it."""
-    return {f: v for f, v in entry.items() if f != field} if isinstance(entry, dict) else entry
-
-
 def _folded(
     read: Mapping[str, dict[str, object]],
     merged: Mapping[str, object],
@@ -669,7 +667,10 @@ def _lay_over(base: dict[str, object], patch: dict[str, object], name: str) -> d
             section = _section(value, key, name)
             if key == 'expressions':
                 section = {
-                    entry: _body(over) if entry in _mapping(laid.get(key)) else over for entry, over in section.items()
+                    entry: {'expression': over, 'cases': None, 'otherwise': None}
+                    if isinstance(over, str) and entry in _mapping(laid.get(key))
+                    else over
+                    for entry, over in section.items()
                 }
             laid[key] = _owned(_mapping(laid.get(key)), section, _singular(key), _entry_class(Spec, key), name)
         elif key == 'objective':
@@ -679,11 +680,6 @@ def _lay_over(base: dict[str, object], patch: dict[str, object], name: str) -> d
         else:
             laid[key] = value
     return laid
-
-
-def _body(over: object) -> object:
-    """A patch's edit to a named expression: the one-line form replaces the body and keeps the entry's other fields."""
-    return {'expression': over, 'cases': None, 'otherwise': None} if isinstance(over, str) else over
 
 
 def _section(value: object, where: str, name: str) -> dict[str, object]:
@@ -731,7 +727,8 @@ def _shared(declared: dict[str, object], patch: dict[str, object], section: str,
             continue
         changed = {f: v for f, v in _mapping(entry).items() if f in changeable}
         restated = {f: v for f, v in _mapping(entry).items() if f not in changeable}
-        base, out[key] = out[key], _lay(out[key], changed)
+        kept = {f: v for f, v in _mapping(out[key]).items() if f not in changed}
+        base, out[key] = out[key], {**kept, **{f: v for f, v in changed.items() if v is not None}}
         was, now = (getattr(_read(Spec, section, e), 'ordered', False) for e in (base, out[key]))
         if was and not now:
             raise LanguageError(
@@ -753,12 +750,6 @@ def _shared(declared: dict[str, object], patch: dict[str, object], section: str,
     return out
 
 
-def _lay(declared: object, written: dict[str, object]) -> dict[str, object]:
-    """*declared* with each field of *written* as the patch writes it, where ``null`` puts back the default."""
-    kept = {f: v for f, v in _mapping(declared).items() if f not in written}
-    return {**kept, **{f: v for f, v in written.items() if v is not None}}
-
-
 def _owned(
     declared: dict[str, object], patch: dict[str, object], label: str, cls: type[BaseModel], name: str
 ) -> dict[str, object]:
@@ -766,7 +757,12 @@ def _owned(
     out = dict(declared)
     for key, entry in patch.items():
         if entry is None:
-            _removed(out, key, label, name)
+            if key not in out:
+                raise LanguageError(
+                    f"patch '{name}' removes the {label} '{key}', which its base does not declare. "
+                    f'Delete the removal from the patch, or fix the name. ' + did_you_mean(key, list(out))
+                )
+            del out[key]
         elif key in out:
             out[key] = _field_by_field(out[key], entry)
         elif _whole(cls, entry):
@@ -778,16 +774,6 @@ def _owned(
                 f'and this one is not: {_incomplete(label, cls, entry)}.'
             )
     return out
-
-
-def _removed(out: dict[str, object], key: str, label: str, name: str) -> None:
-    """Delete what the patch nulled, refusing a removal its base cannot satisfy."""
-    if key not in out:
-        raise LanguageError(
-            f"patch '{name}' removes the {label} '{key}', which its base does not declare. "
-            f'Delete the removal from the patch, or fix the name. ' + did_you_mean(key, list(out))
-        )
-    del out[key]
 
 
 def _objective(laid: dict[str, object], patch: object, name: str) -> dict[str, object]:
@@ -917,26 +903,17 @@ def _checked(names: Mapping[str, str | None], declared: Mapping[str, str], spec:
     is a macro argument, or a mapping named after something else, would change
     an expression silently.
     """
-    changed = {old: new for old, new in names.items() if new is not None and new != old}
-    refusal = (
-        _not_declared(names, declared)
-        or _changes_text(changed, declared, spec)
-        or _taken(changed, declared)
-        or _shared_name(changed)
-    )
-    if refusal is not None:
-        raise LanguageError(refusal)
-    return changed
-
-
-def _not_declared(names: Mapping[str, str | None], declared: Mapping[str, str]) -> str | None:
     for old in names:
         if old not in declared:
-            return (
+            msg = (
                 f"rename cannot change '{old}', which the spec neither declares nor lists under 'given:'. "
                 f'{did_you_mean(old, declared, label="Names")}'
             )
-    return None
+            raise LanguageError(msg)
+    changed = {old: new for old, new in names.items() if new is not None and new != old}
+    if (refusal := _changes_text(changed, declared, spec) or _clash(changed, declared)) is not None:
+        raise LanguageError(refusal)
+    return changed
 
 
 def _changes_text(changed: Mapping[str, str], declared: Mapping[str, str], spec: Spec) -> str | None:
@@ -962,17 +939,14 @@ def _changes_text(changed: Mapping[str, str], declared: Mapping[str, str], spec:
     return None
 
 
-def _taken(changed: Mapping[str, str], declared: Mapping[str, str]) -> str | None:
+def _clash(changed: Mapping[str, str], declared: Mapping[str, str]) -> str | None:
+    """A new name that an entry left alone already has, or that two entries are given."""
     for old, new in changed.items():
         if new in declared and new not in changed:
             return (
                 f"rename gives the {declared[old]} '{old}' the name '{new}', which the {declared[new]} '{new}' "
                 f'already has. Rename that one too, or choose another name.'
             )
-    return None
-
-
-def _shared_name(changed: Mapping[str, str]) -> str | None:
     for new, count in Counter(changed.values()).items():
         if count > 1:
             olds = [f"'{old}'" for old, to in changed.items() if to == new]

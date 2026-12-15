@@ -52,9 +52,6 @@ if TYPE_CHECKING:
     from mathspec.spec import ConditionSpec, DimensionSpec, ExpressionSpec, Spec
 
 
-NameKind = Literal['variable', 'parameter', 'dimension']
-
-
 def labels_of(spec: Spec, name: str) -> DimensionSpec:
     """The declaration that sets the dtype, labels and order of dimension *name*: its own, or that of the one it aliases."""
     declared = spec.dimensions[name]
@@ -271,7 +268,7 @@ class Namespace:
         """The dimension that the declared dimension *name* is an alias of, or ``None``."""
         return self.spec.dimensions[name].alias
 
-    def kind(self, name: str) -> NameKind | None:
+    def kind(self, name: str) -> Literal['variable', 'parameter', 'dimension'] | None:
         """What *name* was declared as, or ``None`` where the file declares it nowhere."""
         if name in self.variables:
             return 'variable'
@@ -441,9 +438,10 @@ def resolve_constraint_text(
             f'{context}: the constraint has no comparison operator.\nGot: {text!r}\nWrite <=, >= or == between two sides.'
         )
         return None
-    if (sense := _sense(ast.op)) is None:
+    if ast.op not in get_args(ConstraintSense):
         errors.append(f'{context}: {_not_a_sense(ast.op)}\nGot: {text!r}')
         return None
+    sense = cast('ConstraintSense', ast.op)
     found = len(errors)
     resolver = ExpressionResolver(ns, context, errors, frame=frozenset(frame))
     left, right = resolver.build(ast.left), resolver.build(ast.right)
@@ -459,11 +457,6 @@ def resolve_constraint_text(
         )
         return None
     return left, sense, right
-
-
-def _sense(op: str) -> ConstraintSense | None:
-    """*op* as the sense of a constraint, or ``None`` where it is one of the comparisons only a condition makes."""
-    return cast('ConstraintSense', op) if op in get_args(ConstraintSense) else None
 
 
 def _not_a_sense(op: str) -> str:

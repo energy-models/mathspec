@@ -121,13 +121,6 @@ def notice(program: Program) -> Noticed:
     return Noticed(frozenset(policies), grouped, frozenset(positions), frozenset(numeric))
 
 
-_NO_ROW = 'where the data has no row'
-
-_NO_LABEL = 'where the data gives no label'
-
-_MASKED_OUT = 'where the mask leaves it out'
-
-
 @dataclass(frozen=True)
 class Legend:
     """The glossary, spelled with one program's symbols in one format."""
@@ -167,7 +160,7 @@ class Legend:
         variables = [
             self._item(
                 self.symbols.name[v],
-                f'{fmt.mono(v)}{self._over(self.variable_ranges.get(v, list(entry.dims)))}{self._missing(entry.missing, "absent", _MASKED_OUT)}',
+                f'{fmt.mono(v)}{self._over(self.variable_ranges.get(v, list(entry.dims)))}{self._missing(entry.missing, "absent", "where the mask leaves it out")}',
                 entry.description,
             )
             for v, entry in program.variables.items()
@@ -254,7 +247,9 @@ class Legend:
         mask = self.parameter_masks.get(parameter)
         return '' if mask is None else f', only where {self.format.math(mask)}'
 
-    def _missing(self, value: ParameterMissing, default: str = 'refused', where: str = _NO_ROW) -> str:
+    def _missing(
+        self, value: ParameterMissing, default: str = 'refused', where: str = 'where the data has no row'
+    ) -> str:
         """What *where* means: the reading or the value ``missing:`` names, and nothing for the *default* reading."""
         if isinstance(value, MissingBy):
             return f', {where}: {self._by(value)}'
@@ -318,7 +313,7 @@ class Legend:
             maps = self.format.joined([self._signature(subject, mapping) for subject, mapping in carried], '')
             clauses.append(f' with {self.format.math(maps)}')
             clauses.extend(
-                f', {self.format.mono(f"{subject}[{mapping}]")} is {self.format.mono("absent")} {_NO_LABEL}'
+                f', {self.format.mono(f"{subject}[{mapping}]")} is {self.format.mono("absent")} where the data gives no label'
                 for subject, mapping in carried
                 if mapping in self.program.dimension_tables[subject].partial
             )
