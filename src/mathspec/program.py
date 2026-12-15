@@ -806,8 +806,8 @@ class Parameter:
     ``dtype`` is what the entry claims the values are, and a consumer
     attaching data refuses a column that is not it — so the *entry* is
     what is read, rather than whatever the column happens to hold. It
-    refuses a null or NaN value too: a coordinate with no value has no row,
-    and ``inf`` is a value.
+    refuses a null, NaN or infinite value too: a coordinate with no value
+    has no row, and ``missing`` sets what a missing row means.
     """
 
     dims: tuple[str, ...]
@@ -1465,7 +1465,7 @@ class BooleanLiteral:
 
 @dataclass(frozen=True)
 class ParameterDefined:
-    """True wherever the named parameter is non-null and finite.
+    """True wherever the data of the named parameter has a row.
 
     ``dims`` is the parameter's own, copied off the entry during
     resolution; every leaf below that names an entry carries its dims

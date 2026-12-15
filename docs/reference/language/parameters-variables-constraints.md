@@ -292,9 +292,12 @@ With data attached, a tool requires the column to match the `dtype`:
 | `bool`  | a boolean column                  | a column of `1` and `0` is not a boolean column |
 | `str`   | a string column                   |                                                 |
 
-When the data is attached, a tool **refuses** a null value or a not-a-number
-value (NaN), so a coordinate with no value has no row. `inf` and `-inf` are
-values.
+When the data is attached, a tool **refuses** a null value, a not-a-number
+value (NaN), `inf` and `-inf`, so a coordinate with no value has no row. Where
+a value would be infinite, such as a cap that does not apply, leave out the row
+and set what a missing row means with [`missing:`](#missing). Under `absent`,
+that side of a bound is open and a constraint has no row there. `missing: .inf`
+reads a missing row as infinite.
 
 Only a `float` or an `int` parameter is a number. A `str` parameter is a label
 and a `bool` parameter is a condition, and each one selects rows in a
@@ -354,9 +357,7 @@ an `absent` parameter wherever its `where:` is true.
 A condition treats a missing row in one of three ways:
 
 - Whatever the `missing:`, a bare numeric name is true where the data has a
-  row. A bare `float` name is true only where its value is also
-  finite. So
-  `where: p_nom_max` selects the rows that the data contains. Unless the
+  row. So `where: p_nom_max` selects the rows that the data contains. Unless the
   parameter has a [`where:`](#where), mathspec refuses a bare `int` or `str`
   name under `refused` at load, because the condition would be true everywhere.
 - A comparison uses the value. So `where: efficiency <= 1` is true at a
@@ -367,12 +368,12 @@ A condition treats a missing row in one of three ways:
 
 A value has the `dtype` of the parameter:
 
-| `dtype` | A value                                                 |
-| ------- | ------------------------------------------------------- |
-| `float` | a number. `.inf`, `inf`, `-.inf` and `-inf` are numbers |
-| `int`   | an integer. An integer column has no `inf`              |
-| `bool`  | `true` or `false`                                       |
-| `str`   | none. A label has no value to fill                      |
+| `dtype` | A value                                                                              |
+| ------- | ------------------------------------------------------------------------------------ |
+| `float` | a number. `.inf`, `inf`, `-.inf` and `-inf` are numbers, which data does not contain |
+| `int`   | an integer. An integer column has no `inf`                                           |
+| `bool`  | `true` or `false`                                                                    |
+| `str`   | none. A label has no value to fill                                                   |
 
 #### A reading per label
 

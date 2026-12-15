@@ -86,8 +86,9 @@ parameters:
     description: least nominal apparent power an extendable transformer may be built at
     dims: [scenario, transformer]
   Transformer_s_nom_max:
-    description: most nominal apparent power an extendable transformer may be built at
+    description: most nominal apparent power an extendable transformer may be built at. One without a cap has no row here
     dims: [scenario, transformer]
+    missing: absent
   Transformer_capital_cost:
     description: >-
       cost of one unit of nominal apparent power for the modelled horizon
@@ -148,14 +149,16 @@ parameters:
       the least a varying transformer's phase shift may take, in degrees. It
       is PyPSA's `phase_shift_min`. Where it is below `phase_shift_max` the
       shift is a decision, otherwise the transformer keeps its fixed
-      `phase_shift`
+      `phase_shift`. One without a lower limit has no row here
     dims: [scenario, transformer]
+    missing: absent
   Transformer_phase_shift_max:
     description: >-
       the most a varying transformer's phase shift may take, in degrees. It is
       PyPSA's `phase_shift_max`. Equal to `phase_shift_min` for a fixed
-      transformer
+      transformer. One without an upper limit has no row here
     dims: [scenario, transformer]
+    missing: absent
   Transformer_phase_shift_fixed:
     description: >-
       a fixed transformer's phase shift at each snapshot, in degrees. It is
@@ -289,7 +292,7 @@ constraints:
     where: Transformer_s_nom_extendable AND Transformer_active_asset
     expression: Transformer_s_nom_ext >= Transformer_s_nom_min
   Transformer_ext_s_nom_upper:
-    description: "`Transformer-ext-s_nom-upper` — the chosen build is at most its cap in every scenario. A cap of infinity is no row"
+    description: "`Transformer-ext-s_nom-upper` — the chosen build is at most its cap in every scenario. One without a cap has no row"
     dims: [scenario, transformer]
     where: Transformer_s_nom_extendable AND Transformer_active_asset AND Transformer_s_nom_max
     expression: Transformer_s_nom_ext <= Transformer_s_nom_max

@@ -88,7 +88,7 @@ integration (CI).
 
 Some questions have no answer until the data is attached. mathspec cannot
 know whether `load` has a row for every snapshot, or whether a value is not a
-number (NaN). It cannot know whether `p_min <= p_max` is true for each
+number (NaN) or infinite. It cannot know whether `p_min <= p_max` is true for each
 generator either. The file specifies the condition that the data must meet,
 and the engine that attaches the data checks the condition.
 

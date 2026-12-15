@@ -236,9 +236,9 @@ assumptions:
       the events together longer than the horizon, in generator weightings,
       cannot all be scheduled. PyPSA refuses it (`consistency.py:1564`)
   Generator_maintenance_build_cap_is_finite:
-    holds: "Generator_p_nom_max < inf"
+    holds: "Generator_p_nom_max"
     where: "Generator_maintainable AND Generator_p_nom_extendable"
     description: >-
       the `maintcap` rows bound the chosen build in maintenance by
-      `p_nom_max`, so an infinite cap is an infinite coefficient. PyPSA
-      refuses it (`consistency.py:1576`)
+      `p_nom_max`, so the build has a cap. PyPSA refuses an infinite
+      one (`consistency.py:1576`)

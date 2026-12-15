@@ -160,17 +160,20 @@ parameters:
     dims: [scenario, snapshot, link]
     missing: absent
   Link_e_sum_min:
-    description: least energy of its flow at `bus0`, the withdrawal there, over the horizon. It is minus infinity where no floor is meant
+    description: least energy of its flow at `bus0`, the withdrawal there, over the horizon. One without a floor has no row here
     dims: [scenario, link]
+    missing: absent
   Link_e_sum_max:
-    description: most energy of its flow at `bus0`, the withdrawal there, over the horizon. It is infinity where no cap is meant
+    description: most energy of its flow at `bus0`, the withdrawal there, over the horizon. One without a cap has no row here
     dims: [scenario, link]
+    missing: absent
   Link_p_nom_min:
     description: least nominal power an extendable link may be built at
     dims: [scenario, link]
   Link_p_nom_max:
-    description: most nominal power an extendable link may be built at
+    description: most nominal power an extendable link may be built at. One without a cap has no row here
     dims: [scenario, link]
+    missing: absent
   Link_capital_cost:
     description: >-
       cost of one unit of nominal power for the modelled horizon (PyPSA's
@@ -317,12 +320,12 @@ constraints:
     where: not Link_p_nom_extendable AND not Link_committable AND Link_active
     expression: Link_p <= Link_p_max_pu * Link_p_nom * (1 - Link_maintenance_pu * Link_maintenance)
   Link_e_sum_min:
-    description: "`Link-e_sum_min` — energy withdrawn at `bus0` over the horizon, each period weighted by its years, is at least its floor. A floor of minus infinity is no row, and so is a link active in no snapshot"
+    description: "`Link-e_sum_min` — energy withdrawn at `bus0` over the horizon, each period weighted by its years, is at least its floor. One without a floor has no row, and nor has a link active in no snapshot"
     dims: [scenario, link]
     where: Link_e_sum_min AND count(Link_active, over=snapshot) > 0
     expression: sum(Link_p * energy_limit_weight, over=snapshot) >= Link_e_sum_min
   Link_e_sum_max:
-    description: "`Link-e_sum_max` — energy withdrawn at `bus0` over the horizon, each period weighted by its years, is at most its budget. A budget of infinity is no row, and so is a link active in no snapshot"
+    description: "`Link-e_sum_max` — energy withdrawn at `bus0` over the horizon, each period weighted by its years, is at most its budget. One without a budget has no row, and nor has a link active in no snapshot"
     dims: [scenario, link]
     where: Link_e_sum_max AND count(Link_active, over=snapshot) > 0
     expression: sum(Link_p * energy_limit_weight, over=snapshot) <= Link_e_sum_max
@@ -342,7 +345,7 @@ constraints:
     where: Link_p_nom_extendable AND Link_active_asset
     expression: Link_p_nom_ext >= Link_p_nom_min
   Link_ext_p_nom_upper:
-    description: "`Link-ext-p_nom-upper` — the chosen build is at most its cap in every scenario. A cap of infinity is no row"
+    description: "`Link-ext-p_nom-upper` — the chosen build is at most its cap in every scenario. One without a cap has no row"
     dims: [scenario, link]
     where: Link_p_nom_extendable AND Link_active_asset AND Link_p_nom_max
     expression: Link_p_nom_ext <= Link_p_nom_max
