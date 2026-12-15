@@ -5,7 +5,7 @@
 """The legend: the glossary of symbols, and a row for each notation the equations use.
 
 What the equations use is read off the program before anything prints
-([`notice`][]), so the legend explains every symbol the walk will print and
+([`read_notes`][]), so the legend explains every symbol the walk will print and
 nothing the walk decides is asked of it twice.
 """
 
@@ -50,7 +50,7 @@ def policy_of(node: Translate | WindowSum) -> TranslationPolicy:
 
 
 @dataclass(frozen=True)
-class Noticed:
+class Notes:
     """What the equations use that the legend has to explain.
 
     Attributes:
@@ -68,7 +68,7 @@ class Noticed:
     numeric_coordinates: frozenset[str]
 
 
-def notice(program: Program) -> Noticed:
+def read_notes(program: Program) -> Notes:
     """What printing *program* uses, read off every tree the walk prints."""
     policies: set[TranslationPolicy] = set()
     grouped = False
@@ -118,7 +118,7 @@ def notice(program: Program) -> Noticed:
         masks(assumption.holds)
         if assumption.where is not None:
             masks(assumption.where)
-    return Noticed(frozenset(policies), grouped, frozenset(positions), frozenset(numeric))
+    return Notes(frozenset(policies), grouped, frozenset(positions), frozenset(numeric))
 
 
 @dataclass(frozen=True)
@@ -134,7 +134,7 @@ class Legend:
     def _op(self, name: OperatorName) -> str:
         return self.format.operators[name]
 
-    def glossaries(self, noticed: Noticed, defined: Iterable[str]) -> list[tuple[str, list[LegendItem]]]:
+    def glossaries(self, notes: Notes, defined: Iterable[str]) -> list[tuple[str, list[LegendItem]]]:
         """The given entries, sets, parameters, conditions, variables and definitions, each with its symbol, dims and description, then the notation.
 
         *defined* names the expressions that print under their own symbol.
@@ -143,7 +143,7 @@ class Legend:
         sets = [
             self._item(
                 self.symbols.set[d],
-                f'index {fmt.math(self.symbols.index[d])} {fmt.dash} {fmt.mono(d)}{self._coordinates(d, noticed)}',
+                f'index {fmt.math(self.symbols.index[d])} {fmt.dash} {fmt.mono(d)}{self._coordinates(d, notes)}',
                 entry.description,
             )
             for d, entry in program.dimensions.items()
@@ -181,7 +181,7 @@ class Legend:
             ('Conditions', conditions),
             ('Variables', variables),
             ('Definitions', definitions),
-            ('Notation', self._notation(noticed)),
+            ('Notation', self._notation(notes)),
         )
         return [(title, items) for title, items in groups if items]
 
@@ -278,7 +278,7 @@ class Legend:
             if dim in (subject, table.dim(column))
         ]
 
-    def _coordinates(self, dim: str, noticed: Noticed) -> str:
+    def _coordinates(self, dim: str, notes: Notes) -> str:
         """The dimension's carried structure: the dimension it aliases, its ``one_of`` labels, its members, its mappings, and each mapping that may give no label.
 
         An alias shares the set symbol of the dimension it aliases. A mapping is
@@ -290,7 +290,7 @@ class Legend:
         clauses = []
         if (alias := dimensions[dim].alias) is not None:
             clauses.append(f', an alias of {self.format.mono(alias)}')
-        if dim in noticed.numeric_coordinates:
+        if dim in notes.numeric_coordinates:
             clauses.append(f' ({self.format.mono(self.program.dimensions[dim].dtype)} coordinates)')
         if (labels := self.program.dimensions[dim].one_of) is not None:
             clauses.append(f' (labels {", ".join(self.format.mono(m) for m in labels)})')
@@ -315,44 +315,44 @@ class Legend:
             )
         return ''.join(clauses)
 
-    def _notation(self, noticed: Noticed) -> list[LegendItem]:
+    def _notation(self, notes: Notes) -> list[LegendItem]:
         """A row for each translation and position symbol printed, meaning the spec spelling it stands for; plain ``t-k`` needs none."""
         fmt, dash = self.format, self.format.dash
         mapping = fmt.apply(fmt.upright('mapping'), 't')
         shifted, t = fmt.math('t-k'), fmt.math('t')
         items = []
-        if 'wrap' in noticed.policies:
+        if 'wrap' in notes.policies:
             cyclic = fmt.mono("edge='wrap'")
             items.append(LegendItem(f't {self._op("cyclic_minus")} k', f'{cyclic} {dash} {shifted}, cyclic'))
-        if 'edge' in noticed.policies:
+        if 'edge' in notes.policies:
             items.append(
                 LegendItem(
                     f't {fmt.subscript(self._op("edge_minus"), ["v"])} k',
                     f'{fmt.mono("edge=v")} {dash} {shifted}, and {fmt.math("v")} past the edge',
                 )
             )
-        if noticed.grouped:
+        if notes.grouped:
             items.append(
                 LegendItem(
                     f't {fmt.superscript(self._op("cyclic_minus"), mapping)} k',
                     f'{fmt.mono("within=dimension[...]")} {dash} {shifted} inside the group of {t}',
                 )
             )
-        if noticed.positions:
+        if notes.positions:
             items.append(
                 LegendItem(
                     fmt.apply(self._op('position'), 't'),
                     f'{fmt.mono("position()")} {dash} the position of {t}, counted from {fmt.math("0")}; {t} is the label',
                 )
             )
-        if 'grouped' in noticed.positions:
+        if 'grouped' in notes.positions:
             items.append(
                 LegendItem(
                     fmt.apply(fmt.subscript(self._op('position'), [mapping]), 't'),
                     f'{fmt.mono("position(within=dimension[...])")} {dash} the position of {t} inside its group',
                 )
             )
-        if 'from_end' in noticed.positions:
+        if 'from_end' in notes.positions:
             size = fmt.cardinality(fmt.script('T'))
             last = f'{size} {self._op("minus")} 1'
             items.append(

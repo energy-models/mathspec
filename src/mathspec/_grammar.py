@@ -134,7 +134,7 @@ _SPOKEN = {
     '$END': 'the end of the text',
 }
 
-_HABITS = (
+_HINTS = (
     (
         '=',
         "'=' is not a comparison. Write == for equality. A single '=' passes a keyword argument, as in sum(x, over=d).",
@@ -335,7 +335,7 @@ def _hint(error: UnexpectedInput, text: str, at: int) -> str | None:
                 f'or two conditions joined by AND.'
             )
         return None
-    for habit, rewrite in _HABITS:
+    for habit, rewrite in _HINTS:
         if rest.startswith(habit):
             return rewrite
     if (number := re.match(rf'(?:{REAL}|[0-9]+)(?=[A-Za-z_])', rest)) is not None:

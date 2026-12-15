@@ -13,7 +13,7 @@ import pytest
 
 from mathspec._typesetting import FORMATS, SymbolTable, to_latex, to_markdown, typeset, typeset_line
 from mathspec._typesetting.format import OPERATOR_NAMES
-from mathspec._typesetting.symbols import _derive_name_symbol, chosen_expressions, resolve
+from mathspec._typesetting.symbols import _default_name_symbol, chosen_expressions, resolve
 from mathspec._validation import to_spec
 from mathspec.errors import LanguageError
 from tests.fixtures import DISPATCH_MODEL, EXAMPLES, OPERATOR_PROBES, SPECS, entries_reversed, sets_reversed, varied
@@ -514,7 +514,7 @@ def test_an_entry_reading_a_dual_prints_italic(name: FormatName, fmt: Format):
 def test_an_underscore_is_only_a_qualifier_when_its_head_is_a_symbol(name: str, expected: str):
     """`marginal_cost` is not *marginal* raised to *cost*. Splitting every
     underscore turned about a third of real names into nonsense."""
-    assert _derive_name_symbol(name, frozenset({'p', 'soc'}), LATEX) == expected
+    assert _default_name_symbol(name, frozenset({'p', 'soc'}), LATEX) == expected
 
 
 @pytest.mark.parametrize(
@@ -530,7 +530,7 @@ def test_a_given_quantity_is_upright(name: str, expected: str):
     r"""Upright is what the data supplies, and it admits no exception — not for
     a single letter, and not for a Greek name, where an italic `\eta` that
     might be either is worse than an upright `\mathrm{eta}` that is one."""
-    assert _derive_name_symbol(name, frozenset({'p', 'soc'}), LATEX, upright=True) == expected
+    assert _default_name_symbol(name, frozenset({'p', 'soc'}), LATEX, upright=True) == expected
 
 
 @EVERY_FORMAT

@@ -206,7 +206,7 @@ def _unsigned(node: Expression) -> Expression | None:
 
 
 class Walk:
-    """Walks a program, emitting [`Line`][]s in one format; the legend reads what they use ([`notice`][])."""
+    """Walks a program, emitting [`Line`][]s in one format; the legend reads what they use ([`read_notes`][])."""
 
     def __init__(
         self,
@@ -408,7 +408,7 @@ class Walk:
             dummies = dict(zip(columns.dropped_dims, reduced, strict=True))
             conditions = list(self._group_conditions(columns, dummies, ctx))
             domain = (
-                f'{self.format.joined([self._membership(d, dummies[d]) for d in columns.dropped_dims], "")} '
+                f'{self.format.joined([self._member_of(d, dummies[d]) for d in columns.dropped_dims], "")} '
                 f'{self._op("such_that")} {self.format.joined(conditions, self._op("and"))}'
             )
             return self.format.summation(domain, self._sum_body(node.operand.operand, inner)), _PRECEDENCE['+']
@@ -494,7 +494,7 @@ class Walk:
         ranges = []
         for binder in self._binders(dims, sets):
             if isinstance(binder, str):
-                ranges.append(self._membership(binder, index[binder]))
+                ranges.append(self._member_of(binder, index[binder]))
                 continue
             table = self.program.dimension_table(binder.name, binder.dims)
             ranges.append(self._table_row(binder.name, table, {k: index[table.dim(k)] for k in table.key}))
@@ -509,7 +509,7 @@ class Walk:
                 ranges[name] = [b if isinstance(b, str) else b.name for b in self._binders(dims, sets)]
         return ranges
 
-    def _membership(self, dim: str, index: str | None = None) -> str:
+    def _member_of(self, dim: str, index: str | None = None) -> str:
         return f'{index or self.symbols.index[dim]} {self._op("in")} {self.symbols.set[dim]}'
 
     def _sum_body(self, node: Expression, ctx: _Context) -> str:
@@ -634,16 +634,16 @@ class Walk:
             symbol = self.format.subscript(symbol, [grouping])
         return self.format.apply(symbol, index)
 
-    def _quantified(self, dims: list[str], mask: Mask | None, ctx: _Context) -> str:
+    def _for_all_where(self, dims: list[str], mask: Mask | None, ctx: _Context) -> str:
         """The quantifier over *dims* under *mask*: each dimension *mask* narrows to as a range, the rest after the colon."""
         sets, rest = self._narrowed(dims, mask)
         if not sets:
-            return self._quantifier(dims, '' if mask is None else self._condition(mask.root, ctx))
+            return self._for_all(dims, '' if mask is None else self._condition(mask.root, ctx))
         need = _CONDITION_PRECEDENCE['and']
         condition = self.format.joined([self._condition(c, ctx, need=need) for c in rest], self._op('and'))
-        return self._quantifier(dims, condition, sets)
+        return self._for_all(dims, condition, sets)
 
-    def _quantifier(self, dims: list[str], condition: str, sets: Sequence[DimensionTableDefined] = ()) -> str:
+    def _for_all(self, dims: list[str], condition: str, sets: Sequence[DimensionTableDefined] = ()) -> str:
         if not dims and not condition:
             return ''
         over = self._ranges(dims, sets, self.symbols.index)
@@ -696,7 +696,7 @@ class Walk:
             label=name,
             left=self._expression(constraint.lhs, ctx),
             right=f'{self._op(_COMPARISONS[constraint.sense])} {self._expression(constraint.rhs, ctx)}',
-            condition=self._quantified(list(constraint.dims), constraint.where, ctx),
+            condition=self._for_all_where(list(constraint.dims), constraint.where, ctx),
         )
 
     def parameter_masks(self) -> dict[str, str]:
@@ -735,7 +735,7 @@ class Walk:
             label=name,
             left=ctx.indexed(self.symbols.name[name], frame),
             right=f'{self._op("equal")} {rendered}',
-            condition=self._quantifier(frame, ''),
+            condition=self._for_all(frame, ''),
         )
 
     def condition(self, name: str) -> Line:
@@ -747,7 +747,7 @@ class Walk:
             label=name,
             left=ctx.indexed(self.symbols.name[name], frame),
             right=f'{self._op("iff")} {self._condition(entry.condition.root, ctx)}',
-            condition=self._quantifier(frame, ''),
+            condition=self._for_all(frame, ''),
         )
 
     def line(self, name: str) -> Line:
@@ -795,7 +795,7 @@ class Walk:
         entry = self.program.variables[name]
         ctx = _Context(self, bound=tuple(entry.dims))
         symbol = ctx.indexed(self.symbols.name[name], list(entry.dims))
-        condition = self._quantified(list(entry.dims), entry.where, ctx)
+        condition = self._for_all_where(list(entry.dims), entry.where, ctx)
         lower, upper = entry.lower, entry.upper
 
         if entry.domain == 'binary':
@@ -823,9 +823,9 @@ class Walk:
         family = self.format.parenthesise(ctx.indexed(self.symbols.name[entry.variable], list(dims)))
         return Line(
             label=key,
-            left=self.format.subscript(family, [self._membership(entry.along)]),
+            left=self.format.subscript(family, [self._member_of(entry.along)]),
             right=f'{self._op("in")} {self._op("sos_set")}{entry.sos_type}',
-            condition=self._quantifier([d for d in dims if d != entry.along], ''),
+            condition=self._for_all([d for d in dims if d != entry.along], ''),
         )
 
     # -- assumptions -------------------------------------------------------
@@ -840,7 +840,7 @@ class Walk:
             left, right = self.sides(holds.root, ctx)
         else:
             left, right = self._condition(holds.root, ctx), ''
-        return Line(label=name, left=left, right=right, condition=self._quantified(frame, where, ctx))
+        return Line(label=name, left=left, right=right, condition=self._for_all_where(frame, where, ctx))
 
     def _piecewise(self, name: str) -> Line:
         """One ``piecewise:`` entry as the curve it states, over the ``dims:`` it states one per coordinate of.
@@ -871,7 +871,7 @@ class Walk:
             )
             left, right = self._tuple(list(points)), f'{self._op("in")} {locus} {self._op("plus")} {cone}'
         where = None if entry.ragged else entry.where
-        return Line(label=name, left=left, right=right, condition=self._quantified(frame, where, ctx))
+        return Line(label=name, left=left, right=right, condition=self._for_all_where(frame, where, ctx))
 
     def _link(self, link: Link, ctx: _Context) -> tuple[str, str]:
         """One link's point coordinate and its breakpoints, each a family over the fine indices where the link walks a dimension table."""
@@ -887,7 +887,7 @@ class Walk:
             f'{self._table_read(walk.name, walk.table, at, r)} {self._op("equal")} {ctx.subscript(walk.dim(r))}'
             for r in walk.dropped
         ]
-        members = self.format.joined([self._membership(walk.dim(r), dummies[r]) for r in walk.added], '')
+        members = self.format.joined([self._member_of(walk.dim(r), dummies[r]) for r in walk.added], '')
         domain = f'{members} {self._op("such_that")} {self.format.joined(conditions, self._op("and"))}'
         return (
             self.format.subscript(self.format.parenthesise(self._expression(link.expression, inner)), [domain]),
@@ -903,7 +903,7 @@ class Walk:
         ``g·v₀ + min(g, 1)·(curve - v₀)``, as the incremental rows state.
         """
         operator = self._op('hull' if entry.method == 'convex' else 'curve')
-        breakpoints = self._membership(entry.along)
+        breakpoints = self._member_of(entry.along)
         if admitted is not None:
             breakpoints = f'{breakpoints} {self._op("such_that")} {self._condition(admitted.root, ctx)}'
         through = self.format.subscript(operator, [breakpoints])
@@ -916,7 +916,7 @@ class Walk:
             return f'{gate} {cdot} {locus}'
         over = self.symbols.set[entry.along]
         if admitted is not None:
-            over = self.format.set_of(self._membership(entry.along), self._condition(admitted.root, ctx))
+            over = self.format.set_of(self._member_of(entry.along), self._condition(admitted.root, ctx))
         first = ctx.looked_up(entry.along, f'{self._op("min")} {over}')
         start = self._tuple([self._link(link, first)[1] for link in entry.links])
         clipped = self.format.apply(self._op('min'), self.format.joined([gate, '1'], ''))

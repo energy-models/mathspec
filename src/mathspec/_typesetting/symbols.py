@@ -49,7 +49,7 @@ def _name_symbol(name: str, fmt: Format, *, upright: bool) -> str:
     return name if len(name) == 1 else fmt.italic(name)
 
 
-def _derive_name_symbol(name: str, declared: frozenset[str], fmt: Format, *, upright: bool = False) -> str:
+def _default_name_symbol(name: str, declared: frozenset[str], fmt: Format, *, upright: bool = False) -> str:
     r"""``p`` → ``p``; ``load`` → ``\mathit{load}``; ``p_max`` → ``p^{\mathrm{max}}``.
 
     An underscore is a qualifier only where its head is a symbol in its own
@@ -134,11 +134,11 @@ def resolve(program: Program, fmt: Format, table: SymbolTable) -> Symbols:
     )
     declared = frozenset(names)
     name = {
-        n: table.names[n] if n in table.names else _derive_name_symbol(n, declared, fmt, upright=n not in chosen)
+        n: table.names[n] if n in table.names else _default_name_symbol(n, declared, fmt, upright=n not in chosen)
         for n in names
     }
     constraint = {
-        n: table.names[n] if n in table.names else _derive_name_symbol(n, declared, fmt, upright=True)
+        n: table.names[n] if n in table.names else _default_name_symbol(n, declared, fmt, upright=True)
         for n in (*program.constraints, *program.given.constraints)
     }
     index, sets = _dimension_symbols(program, fmt, table, {s for s in name.values() if len(s) == 1})

@@ -89,7 +89,7 @@ def emitted_name_errors(spec: Spec, program: Program) -> list[str]:
     ]
     first: dict[tuple[str, str], str] = {}
     for context, by_kind in emitters:
-        errors.extend(_collisions(spec, context, by_kind))
+        errors.extend(_check_clash(spec, context, by_kind))
     errors.extend(
         f"{context}: its expansion writes {kind} '{one}', which {owner} also writes. Rename one of "
         f'the entries, or the link whose row it is.'
@@ -104,7 +104,7 @@ def emitted_name_errors(spec: Spec, program: Program) -> list[str]:
 def reference_errors(spec: Spec) -> list[str]:
     """Every cross-entry rule *spec* breaks, collected rather than raised on the first."""
     return [
-        *_name_collisions(spec),
+        *_check_names(spec),
         *_frame_dimensions(spec),
         *_members(spec),
         *_frame_overlaps(spec),
@@ -146,7 +146,7 @@ def _flat_namespace(spec: Spec) -> list[tuple[str, Iterable[str]]]:
     ]
 
 
-def _name_collisions(spec: Spec) -> Iterator[str]:
+def _check_names(spec: Spec) -> Iterator[str]:
     """A name is declared once, and never as an operator, of an expression or of a where string."""
     seen: dict[str, str] = {}
     for kind, group in _flat_namespace(spec):
@@ -556,7 +556,7 @@ def _piecewise_link_shape(spec: Spec, name: str, pw: PiecewiseSpec, key: str, li
         )
 
 
-def _collisions(spec: Spec, context: str, by_kind: Iterable[tuple[str, Iterable[str]]]) -> Iterator[str]:
+def _check_clash(spec: Spec, context: str, by_kind: Iterable[tuple[str, Iterable[str]]]) -> Iterator[str]:
     """The refusal for each name *context*'s expansion writes that the file already declares, by kind."""
     sections = {'named expression': 'expressions', 'sos': 'sos', 'given variable': 'given: variables'}
     declared: dict[str, dict[str, str]] = {

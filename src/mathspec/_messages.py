@@ -148,9 +148,9 @@ def spelled(node: Expression) -> str:
         case Translate():
             edge = "'wrap'" if node.wrap else None if node.fill is None else spelled(Constant(node.fill, dims=()))
             passed = (f'offset={node.offset}', *(() if edge is None else (f'edge={edge}',)))
-            return _stepped('shift', node, passed)
+            return _step_text('shift', node, passed)
         case WindowSum():
-            return _stepped('sum_back', node, (f'window={node.width}', *(("edge='wrap'",) if node.wrap else ())))
+            return _step_text('sum_back', node, (f'window={node.width}', *(("edge='wrap'",) if node.wrap else ())))
         case Cases():
             return '<cases>'
         case _:
@@ -163,7 +163,7 @@ def _operand(node: Expression) -> str:
     return f'({text})' if isinstance(node, Negate | Add | Multiply | Divide | Power) else text
 
 
-def _stepped(operator: str, node: Translate | WindowSum, passed: tuple[str, ...]) -> str:
+def _step_text(operator: str, node: Translate | WindowSum, passed: tuple[str, ...]) -> str:
     """A ``shift`` or a ``sum_back`` with the arguments *passed*, and its ``within=`` where it has a partition."""
     within = _within(node.partition)
     return f'{operator}({", ".join((spelled(node.operand), f"along={node.along}", *passed, *within))})'
