@@ -155,6 +155,25 @@ f_{l} \le \mathrm{cap}_{l} \cdot \mathit{build}_{\mathrm{bus}(l)} \qquad \forall
 `at` removes the dimension of the column in `by=`, `bus`, and adds the
 subject, `line`, so `build` is read once per line.
 
+The dimension table of a dimension has one column for each of its
+[aliases](dimensions.md#the-dimension-table-of-the-alias), which sends each
+label to the same label. With `from_region: { alias: region }` and `export`
+over `from_region`, `at` renames `export` onto `region`:
+
+```yaml
+constraints:
+  balance:
+    dims: [region]
+    expression: import == at(export, by=region[from_region])
+```
+
+```math
+\mathit{import}_{r} = \mathit{export}_{r} \qquad \forall\, r \in \mathcal{R}
+```
+
+`sum(export, over=from_region, by=from_region[region])` has the same result,
+but adds up one term for each region, and the typesetter prints it as a sum.
+
 ### `at` by the members of a dimension
 
 A dimension can list its [members](dimensions.md#over). On an expression over

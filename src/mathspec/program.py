@@ -533,14 +533,14 @@ def children(expression: Expression) -> tuple[Expression, ...]:
 
 @dataclass(frozen=True)
 class DimensionTable:
-    """One row per label of a dimension, with a column per member or aliased dimension, and a column per mapping.
+    """One row per label of a dimension, with a column per member, aliased dimension or alias, and a column per mapping.
 
     ``columns`` maps each column to its dimension, the key's columns first and
     each side sorted by name. ``key`` is the columns a row is identified by,
     and [`values`][] the rest. [`Program.dimension_tables`][] holds the dimension table of a
     dimension under the name of the dimension, keyed by the dimension itself:
-    its non-key columns are the dimension it aliases or its members, each named
-    after its dimension, and its mappings.
+    its non-key columns are its members, the dimension it aliases or its
+    aliases, each named after its dimension, and its mappings.
 
     The data has one source per dimension, named after it, with its labels, or
     one column per member and one row per tuple. Each mapping has its own
@@ -760,7 +760,8 @@ class Dimension:
     alias: str | None = None
     """The dimension whose labels this one has, or ``None``. A tool reads no labels for an alias: it has the labels,
     dtype and order of that dimension, which ``dtype``, ``one_of`` and ``ordered`` repeat. Its dimension table in
-    [`Program.dimension_tables`][mathspec.program.Program.dimension_tables] sends each label to itself.
+    [`Program.dimension_tables`][mathspec.program.Program.dimension_tables] sends each label to itself, and so does
+    the column named after the alias in the dimension table of that dimension.
     """
     description: str | None = None
     over: tuple[str, ...] = ()
@@ -1253,10 +1254,10 @@ class Program:
     """
     dimensions: Mapping[str, Dimension] = Frozen({})
     dimension_tables: Mapping[str, DimensionTable] = Frozen({})
-    """The dimension table of each dimension that has an alias, members or mappings, under the name of the dimension and
-    keyed by it. The data has a dimension table for a dimension with members or mappings, and none for an alias without
-    mappings, whose rows a tool takes from the labels of the dimension. [`dimension_table`][] returns the view a
-    condition reads.
+    """The dimension table of each dimension with members or mappings, each alias, and each dimension that an alias
+    names, under the name of the dimension and keyed by it. The data has a dimension table for a dimension with members
+    or mappings. A column between an alias and its dimension has no data: a tool builds it from the labels, each sent to
+    itself. [`dimension_table`][] returns the view a condition reads.
     """
     sos: Mapping[str, Sos] = Frozen({})
     piecewise: Mapping[str, Piecewise] = Frozen({})
@@ -1299,7 +1300,8 @@ class Program:
         if (table := self.dimension_tables.get(dimension)) is None:
             return ()
         entry = self.dimensions[dimension]
-        return tuple(c for c in table.values if c not in entry.over and c != entry.alias)
+        aliases = {name for name, d in self.dimensions.items() if d.alias == dimension}
+        return tuple(c for c in table.values if c not in {*entry.over, entry.alias, *aliases})
 
     def dimension_table(self, name: str, dims: Iterable[str]) -> DimensionTable:
         """The view of dimension table *name* that a read at *dims* uses, where *dims* is the ``dims`` of a condition atom.

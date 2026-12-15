@@ -274,8 +274,9 @@ def _mappings(spec: Spec) -> Iterator[str]:
 
     A mapping is named after the dimension it refers to or after no dimension,
     so a name in a call reads the same as a column and as a dimension. The
-    dimension table of the subject already has a column for each member, so a mapping
-    takes the name of none, and not the name of the subject, which is the key.
+    dimension table of the subject already has a column for each member and
+    each alias, so a mapping takes the name of none, and not the name of the
+    subject, which is the key.
     """
     for subject, mappings in spec.mappings.items():
         declared = spec.dimensions.get(subject)
@@ -306,6 +307,11 @@ def _mappings(spec: Spec) -> Iterator[str]:
                 yield (
                     f"{shown} has the name of a member of '{subject}', and {subject}[{name}] already reads the "
                     f'member. Rename the mapping after what it holds.'
+                )
+            elif name in spec.dimensions and spec.dimensions[name].alias == subject:
+                yield (
+                    f"{shown} has the name of '{name}', an alias of '{subject}', and {subject}[{name}] already reads "
+                    f'the alias. Rename the mapping after what it holds: {subject}: {{<name>: {{dim: {mapping.dim}}}}}.'
                 )
             elif name in spec.dimensions and name != mapping.dim:
                 yield (
