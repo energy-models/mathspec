@@ -290,18 +290,22 @@ class ExpressionResolver:
         if node.name == 'sum':
             return self._sum(operand, kwargs.over, kwargs.columns)
         if node.name == 'at':
-            assert kwargs.columns is not None, 'the call shape requires at(by=)'
-            if kwargs.fill is not None and kwargs.fill != 0 and carries_variable(operand):
-                self.errors.append(
-                    f'{self.context}: at(missing={kwargs.fill:g}) reads a variable, and over a variable only missing=0 is '
-                    f'allowed. Write missing=0, and add the constant to the expression.'
-                )
-                return None
-            join = self.lookup(kwargs.columns, frozenset(operand.dims), operand)
-            if join is None or (read := self._joined(operand, join)) is None:
-                return None
-            return read if kwargs.fill is None else replace(read, fill=kwargs.fill)
+            return self._at(operand, kwargs)
         return self._translate(node.name, operand, kwargs)
+
+    def _at(self, operand: Expression, kwargs: _Kwargs) -> Expression | None:
+        """``at(operand, by=..., missing=...)``: the operand read through a dimension table."""
+        assert kwargs.columns is not None, 'the call shape requires at(by=)'
+        if kwargs.fill is not None and kwargs.fill != 0 and carries_variable(operand):
+            self.errors.append(
+                f'{self.context}: at(missing={kwargs.fill:g}) reads a variable, and over a variable only missing=0 is '
+                f'allowed. Write missing=0, and add the constant to the expression.'
+            )
+            return None
+        join = self.lookup(kwargs.columns, frozenset(operand.dims), operand)
+        if join is None or (read := self._joined(operand, join)) is None:
+            return None
+        return read if kwargs.fill is None else replace(read, fill=kwargs.fill)
 
     def _kwargs(self, node: FunctionCallNode) -> _Kwargs:
         """Every kwarg of *node*, each read by the kind its operator declares."""
@@ -686,23 +690,10 @@ class ExpressionResolver:
                 f'{did_you_mean(unknown[0], [*shape.roles, *ns.dimensions], label="Names")}'
             )
         if not from_roles:
-            listing = [
-                f"{n!r} is a member of '{r}', which is one dimension here, so write over={r}"
-                for n in plain
-                for r in shape.roles
-                if n in ns.spec.dimensions[shape.dim(r)].members
-            ]
-            named = [
-                f'the columns over {d!r} are {roles}'
-                for d in plain
-                if (roles := [r for r in shape.roles if shape.dim(r) == d])
-            ]
-            listing.append(
-                ', '.join(named) if named else f'its columns are {list(shape.roles)}, over {list(shape.dims)}'
-            )
             return (
                 f"{self.context}: {call}: over={shown(over)} names no column of '{name}', so the sum reads nothing "
-                f"through '{name}'. Name in over= the column that the operand is joined on: {listing[0]}."
+                f"through '{name}'. Name in over= the column that the operand is joined on: "
+                f'{self._column_hint(shape, plain)}.'
             )
         declared = ns.spec.dimensions[name]
         fixed = bool(declared.members) or declared.alias is not None
@@ -717,6 +708,19 @@ class ExpressionResolver:
             f"{self.context}: {call}: over={shown(from_roles)} names a member of '{name}', which is one "
             f'dimension here. Write {rewrite}.'
         )
+
+    def _column_hint(self, shape: DimensionTable, plain: tuple[str, ...]) -> str:
+        """The column a sum meant by its plain ``over=``: the dimension a member stands for, else the table's columns."""
+        for n in plain:
+            for r in shape.roles:
+                if n in self.ns.spec.dimensions[shape.dim(r)].members:
+                    return f"{n!r} is a member of '{r}', which is one dimension here, so write over={r}"
+        named = [
+            f'the columns over {d!r} are {roles}'
+            for d in plain
+            if (roles := [r for r in shape.roles if shape.dim(r) == d])
+        ]
+        return ', '.join(named) if named else f'its columns are {list(shape.roles)}, over {list(shape.dims)}'
 
     def _group_join_refusal(
         self,
@@ -1178,6 +1182,24 @@ def _factors(e: Expression) -> tuple[Expression, ...]:
     return (e,)
 
 
+def _zero_parameter(name: str, declared: ParameterSpec | None) -> str | None:
+    """Why a missing row of the parameter *name* reads 0, or ``None`` where none does."""
+    if declared is None or 0 not in declared.readings:
+        return None
+    guard = f'or guard the quotient with a where such as "{name} > 0".'
+    if not isinstance(declared.missing, MissingBySpec):
+        return (
+            f"contains '{name}', which is declared missing: 0, so a missing row of '{name}' makes the divisor 0. "
+            f'Declare missing: refused, absent, or a value other than 0, {guard}'
+        )
+    keys = declared.missing.keys_reading(0)
+    which = 'the reading' if len(keys) == 1 else 'each reading'
+    return (
+        f"contains '{name}', whose missing: reads 0 under {' and '.join(keys)}, so a missing row of '{name}' there "
+        f'makes the divisor 0. Change {which} to refused, absent, or a value other than 0, {guard}'
+    )
+
+
 def _zero_in(e: Expression, parameters: Mapping[str, ParameterSpec], spared: frozenset[str]) -> str | None:
     """Why the file can make *e* 0, or ``None`` where it cannot.
 
@@ -1187,21 +1209,7 @@ def _zero_in(e: Expression, parameters: Mapping[str, ParameterSpec], spared: fro
     """
     match e:
         case ParameterReference(name=name):
-            declared = parameters.get(name)
-            if declared is None or 0 not in declared.readings or name in spared:
-                return None
-            guard = f'or guard the quotient with a where such as "{name} > 0".'
-            if not isinstance(declared.missing, MissingBySpec):
-                return (
-                    f"contains '{name}', which is declared missing: 0, so a missing row of '{name}' makes the divisor 0. "
-                    f'Declare missing: refused, absent, or a value other than 0, {guard}'
-                )
-            keys = declared.missing.keys_reading(0)
-            which = 'the reading' if len(keys) == 1 else 'each reading'
-            return (
-                f"contains '{name}', whose missing: reads 0 under {' and '.join(keys)}, so a missing row of '{name}' there "
-                f'makes the divisor 0. Change {which} to refused, absent, or a value other than 0, {guard}'
-            )
+            return None if name in spared else _zero_parameter(name, parameters.get(name))
         case Translate(along=along, fill=fill) if fill == 0:
             return (
                 f"is 0 where shift(along={along}, edge=0) vacates. Write edge='wrap', or an edge= value other than 0."

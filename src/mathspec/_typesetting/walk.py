@@ -274,14 +274,7 @@ class Walk:
         return self.format.parenthesise(text) if precedence < need else text
 
     def _arithmetic(self, node: Expression, ctx: _Context) -> tuple[str, int]:
-        """Render *node*, returning the text and the precedence it binds at.
-
-        ``shift`` and ``at`` re-index the operand at the leaves; ``missing=`` prints
-        as cases, the read or the fill. ``sum_back`` is a sum over the positions
-        behind the row, the lag written as a translation of the index, a named
-        width the parameter's own symbol. A dual is λ subscripted by the
-        constraint's symbol, then the indices of the constraint's own frame.
-        """
+        """Render *node*, returning the text and the precedence it binds at."""
         if isinstance(node, ExpressionReference) and (body := self._substitute(node)) is not node:
             return self._arithmetic(body, ctx)
 
@@ -303,16 +296,7 @@ class Walk:
             return self._sum(node, ctx)
 
         if isinstance(node, Join):
-            read = self._arithmetic(node.operand, self._lookup(node.columns, ctx))
-            if node.fill is None:
-                return read
-            defined = self.format.prose(' exists' if carries_variable(node.operand) else ' is defined')
-            return self.format.cases(
-                [
-                    (read[0], f'{self.format.prose("if ")} {read[0]} {defined}'),
-                    (number(node.fill, self.format), self.format.prose('otherwise')),
-                ]
-            ), _ATOM
+            return self._join(node, ctx)
 
         if isinstance(node, Translate):
             fill = '' if node.fill is None else number(node.fill, self.format)
@@ -320,27 +304,47 @@ class Walk:
             return self._arithmetic(node.operand, ctx.translated(node.along, step))
 
         if isinstance(node, WindowSum):
-            step = _Step(1, policy_of(node), within=self._group(node.partition))
-            width = node.width
-            (source,), inner = ctx.reducing([node.along])
-            lag = f'{ctx.subscript(node.along)} {self._translate(step)} {source}'
-            domain = (
-                f'{source} {self._op("in")} {self.symbols.set[node.along]} {self._op("such_that")} '
-                f'0 {self._op("le")} {lag} {self._op("lt")} '
-                f'{self.symbols.name[width] if isinstance(width, str) else number(float(width), self.format)}'
-            )
-            return self.format.summation(domain, self._sum_body(node.operand, inner)), _PRECEDENCE['+']
+            return self._window_sum(node, ctx)
 
         if isinstance(node, Cases):
             return self.format.cases(self._regions(node, ctx)), _ATOM
 
         if isinstance(node, Dual):
-            frames = {**self.program.constraints, **self.program.given.constraints}
-            frame = frames[node.constraint].dims
-            dual = [self.symbols.constraint[node.constraint], *map(ctx.subscript, frame)]
-            return self.format.subscript(self._op('dual'), dual), _ATOM
+            return self._dual(node, ctx)
 
         assert_never(node)
+
+    def _join(self, node: Join, ctx: _Context) -> tuple[str, int]:
+        """``at``: the operand re-indexed at its leaves, and ``missing=`` as cases, the read or the fill."""
+        read = self._arithmetic(node.operand, self._lookup(node.columns, ctx))
+        if node.fill is None:
+            return read
+        defined = self.format.prose(' exists' if carries_variable(node.operand) else ' is defined')
+        return self.format.cases(
+            [
+                (read[0], f'{self.format.prose("if ")} {read[0]} {defined}'),
+                (number(node.fill, self.format), self.format.prose('otherwise')),
+            ]
+        ), _ATOM
+
+    def _window_sum(self, node: WindowSum, ctx: _Context) -> tuple[str, int]:
+        """``sum_back``: a sum over the positions behind the row, the lag a translation of the index."""
+        step = _Step(1, policy_of(node), within=self._group(node.partition))
+        width = node.width
+        (source,), inner = ctx.reducing([node.along])
+        lag = f'{ctx.subscript(node.along)} {self._translate(step)} {source}'
+        domain = (
+            f'{source} {self._op("in")} {self.symbols.set[node.along]} {self._op("such_that")} '
+            f'0 {self._op("le")} {lag} {self._op("lt")} '
+            f'{self.symbols.name[width] if isinstance(width, str) else number(float(width), self.format)}'
+        )
+        return self.format.summation(domain, self._sum_body(node.operand, inner)), _PRECEDENCE['+']
+
+    def _dual(self, node: Dual, ctx: _Context) -> tuple[str, int]:
+        """λ subscripted by the constraint's symbol, then the indices of the constraint's own frame."""
+        frames = {**self.program.constraints, **self.program.given.constraints}
+        dual = [self.symbols.constraint[node.constraint], *map(ctx.subscript, frames[node.constraint].dims)]
+        return self.format.subscript(self._op('dual'), dual), _ATOM
 
     def _binary(self, node: Add | Multiply | Divide | Power, ctx: _Context) -> tuple[str, int]:
         """Render a binary operator, bracketing only where the reading demands.
@@ -518,17 +522,8 @@ class Walk:
         if isinstance(node, ConditionReference):
             return ctx.indexed(self.symbols.name[node.name], list(self.program.conditions[node.name].dims)), _ATOM
 
-        if isinstance(node, ParameterDefined):
-            indexed = ctx.indexed(self.symbols.name[node.name], list(node.dims))
-            if node.name in self.program.given.conditions or self._parameters[node.name].dtype == 'bool':
-                return indexed, _ATOM
-            return f'{indexed} {self.format.prose(" is defined")}', comparison
-
-        if isinstance(node, VariableDefined):
-            return (
-                f'{ctx.indexed(self.symbols.name[node.name], list(node.dims))} {self.format.prose(" exists")}',
-                comparison,
-            )
+        if isinstance(node, ParameterDefined | VariableDefined):
+            return self._defined(node, ctx)
 
         if isinstance(node, AlignedComparison):
             left, right = self.sides(node, ctx)
@@ -545,23 +540,29 @@ class Walk:
             table = self.program.dimension_table(node.name, node.dims)
             return self._table_row(node.name, table, self._frame_key(table, ctx), node.column), comparison
 
-        if isinstance(node, Not):
-            return (
-                f'{self._op("not")} {self._condition(node.operand, ctx, need=_CONDITION_PRECEDENCE["not"])}',
-                _CONDITION_PRECEDENCE['not'],
-            )
-
-        if isinstance(node, And):
-            need = _CONDITION_PRECEDENCE['and']
-            sides = [self._condition(node.left, ctx, need=need), self._condition(node.right, ctx, need=need)]
-            return self.format.joined(sides, self._op('and')), need
-
-        if isinstance(node, Or):
-            need = _CONDITION_PRECEDENCE['or']
-            sides = [self._condition(node.left, ctx, need=need), self._condition(node.right, ctx, need=need)]
-            return self.format.joined(sides, self._op('or')), need
+        if isinstance(node, Not | And | Or):
+            return self._connective(node, ctx)
 
         assert_never(node)
+
+    def _defined(self, node: ParameterDefined | VariableDefined, ctx: _Context) -> tuple[str, int]:
+        """A parameter that is defined or a variable that exists; a boolean or a given condition is its symbol alone."""
+        indexed = ctx.indexed(self.symbols.name[node.name], list(node.dims))
+        if isinstance(node, VariableDefined):
+            return f'{indexed} {self.format.prose(" exists")}', _CONDITION_PRECEDENCE['comparison']
+        if node.name in self.program.given.conditions or self._parameters[node.name].dtype == 'bool':
+            return indexed, _ATOM
+        return f'{indexed} {self.format.prose(" is defined")}', _CONDITION_PRECEDENCE['comparison']
+
+    def _connective(self, node: Not | And | Or, ctx: _Context) -> tuple[str, int]:
+        """``NOT``, ``AND`` or ``OR``, each operand bracketed only where it binds looser."""
+        if isinstance(node, Not):
+            need = _CONDITION_PRECEDENCE['not']
+            return f'{self._op("not")} {self._condition(node.operand, ctx, need=need)}', need
+        word: OperatorName = 'and' if isinstance(node, And) else 'or'
+        need = _CONDITION_PRECEDENCE[word]
+        sides = [self._condition(node.left, ctx, need=need), self._condition(node.right, ctx, need=need)]
+        return self.format.joined(sides, self._op(word)), need
 
     def sides(self, node: AlignedComparison, ctx: _Context) -> tuple[str, str]:
         """One comparison as its two sides, the comparison sign leading the right, so the line aligns on it.

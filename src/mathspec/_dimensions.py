@@ -50,7 +50,7 @@ from mathspec.program import (
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-    from mathspec.program import Constraint, Program
+    from mathspec.program import Constraint, Program, TypedCondition
     from mathspec.spec import Spec, VariableSpec
 
 
@@ -215,19 +215,24 @@ def overlaps(dims: Iterable[str], spec: Spec) -> tuple[list[tuple[list[str], lis
     named = set(dims)
     declared = [d for d in sorted(named) if d in spec.dimensions and spec.dimensions[d].members]
     members = {d: set(spec.dimensions[d].members) for d in declared}
-    groups: list[set[str]] = []
-    for name, inner in members.items():
-        linked = [group for group in groups if any(inner & members[d] for d in group)]
-        groups = [group for group in groups if group not in linked]
-        groups.append({name}.union(*linked))
     shared = [
         (sorted(group), sorted({m for a, b in combinations(sorted(group), 2) for m in members[a] & members[b]}))
-        for group in groups
+        for group in _member_groups(members)
         if len(group) > 1
     ]
     grouped = {d for group, _ in shared for d in group}
     beside = [(d, sorted(inner & named)) for d, inner in members.items() if d not in grouped and inner & named]
     return shared, beside
+
+
+def _member_groups(members: Mapping[str, set[str]]) -> list[set[str]]:
+    """The dimensions grouped by shared members, a group linking every dimension a shared member reaches."""
+    groups: list[set[str]] = []
+    for name, inner in members.items():
+        linked = [group for group in groups if any(inner & members[d] for d in group)]
+        groups = [group for group in groups if group not in linked]
+        groups.append({name}.union(*linked))
+    return groups
 
 
 def shared_refusal(
@@ -482,29 +487,34 @@ def check_spec(spec: Spec, program: Program, bounds: Mapping[str, tuple[Expressi
     Raises:
         DimensionError: On the first entry that breaks one.
     """
-    for pname, parameter in program.parameters.items():
-        _check_condition_dims(parameter.where, frozenset(parameter.dims), f"Parameter '{pname}'", spec)
-    for vname, vdef in spec.variables.items():
-        _check_variable(vname, vdef, program, bounds[vname], spec)
-    for ename, entry in program.expressions.items():
-        if (dims := spec.expressions[ename].dims) is not None:
-            _check_named_expression(ename, entry.expression, frozenset(dims), spec)
-    for ename, entry in program.expressions.items():
-        if entry.adds_to is not None:
-            stated = program.given.expressions[entry.adds_to].dims
-            if extra := [d for d in entry.dims if d not in stated]:
-                raise DimensionError(
-                    f"Named expression '{ename}': it adds to {entry.adds_to!r} over {extra}, which the given entry's "
-                    f'dims {list(stated)} do not name. Add {extra} to those dims, or leave them out of the term.'
-                )
-    for cname, constraint in program.constraints.items():
-        _check_constraint(cname, constraint, spec)
+    for name, parameter in program.parameters.items():
+        _check_condition_dims(parameter.where, frozenset(parameter.dims), f"Parameter '{name}'", spec)
+    for name, variable in spec.variables.items():
+        _check_variable(name, variable, program, bounds[name], spec)
+    for name, entry in program.expressions.items():
+        if (dims := spec.expressions[name].dims) is not None:
+            _check_named_expression(name, entry.expression, frozenset(dims), spec)
+    _check_term_dims(program)
+    for name, constraint in program.constraints.items():
+        _check_constraint(name, constraint, spec)
     if program.objective is not None and (got := program.objective.expression.dims):
         raise DimensionError(
             f'The objective: the expression carries dims {sorted(got)}, and an objective is one '
             f'number. Wrap each additive term in its own sum(): '
             f'`sum(p * cost) + sum(p_nom * capex)`.'
         )
+
+
+def _check_term_dims(program: Program) -> None:
+    """A term carries no dim the given entry it adds to does not name."""
+    for name, entry in program.expressions.items():
+        if entry.adds_to is not None:
+            stated = program.given.expressions[entry.adds_to].dims
+            if extra := [d for d in entry.dims if d not in stated]:
+                raise DimensionError(
+                    f"Named expression '{name}': it adds to {entry.adds_to!r} over {extra}, which the given entry's "
+                    f'dims {list(stated)} do not name. Add {extra} to those dims, or leave them out of the term.'
+                )
 
 
 def _check_variable(
@@ -588,25 +598,29 @@ def _check_condition_dims(mask: Mask | None, frame: frozenset[str], context: str
             _member_rewrite(outside, frame, spec, read=read)
             or 'Add them to dims:, or test a name over the declared dims'
         )
-        match atom:
-            case ParameterDefined() | ParameterComparison():
-                tested = f"where-parameter '{atom.name}'"
-            case VariableDefined():
-                tested = f"where-variable '{atom.name}'"
-            case DimensionComparison() | DimensionPosition():
-                tested = f"where-dimension '{atom.name}'"
-            case DimensionTableComparison() | DimensionTablePairComparison() | DimensionTableDefined():
-                tested = f"the dimension table of '{atom.name}'"
-            case ExpressionComparison():
-                tested = 'a comparison of expressions'
-            case CountComparison():
-                tested = f'a count over {listed(atom.over)}'
-            case TranslatedCondition():
-                tested = f"a condition translated along '{atom.along}'"
-            case JoinedCondition():
-                tested = f"a condition read through '{atom.columns.name}'"
-            case _:
-                assert_never(atom)
         raise DimensionError(
-            f'{context}: {tested} reads dims {outside} outside the declared dims {sorted(frame)}. {rewrite}.'
+            f'{context}: {_atom_text(atom)} reads dims {outside} outside the declared dims {sorted(frame)}. {rewrite}.'
         )
+
+
+def _atom_text(atom: TypedCondition) -> str:
+    """What a refusal calls the name or the construct one atom of a condition tests."""
+    match atom:
+        case ParameterDefined() | ParameterComparison():
+            return f"where-parameter '{atom.name}'"
+        case VariableDefined():
+            return f"where-variable '{atom.name}'"
+        case DimensionComparison() | DimensionPosition():
+            return f"where-dimension '{atom.name}'"
+        case DimensionTableComparison() | DimensionTablePairComparison() | DimensionTableDefined():
+            return f"the dimension table of '{atom.name}'"
+        case ExpressionComparison():
+            return 'a comparison of expressions'
+        case CountComparison():
+            return f'a count over {listed(atom.over)}'
+        case TranslatedCondition():
+            return f"a condition translated along '{atom.along}'"
+        case JoinedCondition():
+            return f"a condition read through '{atom.columns.name}'"
+        case _:
+            assert_never(atom)
