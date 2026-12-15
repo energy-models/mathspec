@@ -13,6 +13,7 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 ## Upcoming version
 
 - feat(language)!: at renames an alias onto its dimension ([#1124](https://github.com/energy-models/mathspec/pull/1124))
+- fix(language)!: only the digits 0 to 9 make a number ([#1122](https://github.com/energy-models/mathspec/pull/1122))
 - refactor(api)!: errors and spec export only `__all__` ([#1110](https://github.com/energy-models/mathspec/pull/1110))
 - fix: mathspec requires pydantic 2.12 and pyyaml 6.0.1 ([#1109](https://github.com/energy-models/mathspec/pull/1109))
 - docs: the pages match the 0.5.0 language ([#1108](https://github.com/energy-models/mathspec/pull/1108))

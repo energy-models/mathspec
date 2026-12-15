@@ -791,3 +791,18 @@ def test_parentheses_cost_no_depth():
 def test_a_parsed_condition_prints_to_text_that_parses_to_the_same_tree(text):
     tree = parse(text)
     assert parse(str(tree)) == tree, f'`{text}` printed as `{tree}`, which is a different tree'
+
+
+@pytest.mark.parametrize(
+    'digit',
+    [
+        pytest.param('\u0663', id='arabic-indic'),
+        pytest.param('\uff13', id='fullwidth'),
+        pytest.param('\u0969', id='devanagari'),
+    ],
+)
+@pytest.mark.parametrize('text', ['p <= {} * cap', 'p >= {}', 'cap > {}.5', 'cap > {}e2'])
+def test_a_digit_of_another_script_is_not_a_number(text, digit):
+    """`\\d` matched every Unicode decimal digit, so an Arabic-Indic three in `p <= 3 * cap` loaded as the number 3."""
+    with pytest.raises(SchemaError):
+        parse(text.format(digit))
