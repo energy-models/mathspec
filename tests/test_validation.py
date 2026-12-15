@@ -2474,7 +2474,7 @@ class TestTheFrontDoor:
 
     def test_an_empty_section_is_not_written(self):
         written = to_spec(DISPATCH_MODEL).to_yaml()
-        assert 'relations' not in written and 'macros' not in written, 'a section declaring nothing says nothing'
+        assert 'sos' not in written and 'macros' not in written, 'a section declaring nothing says nothing'
 
     def test_an_empty_kind_under_given_is_not_written(self):
         """`given: {parameters: {}}` was written back, though an empty section says nothing."""
@@ -2909,16 +2909,14 @@ class TestAnEntryIsNamed:
 
 
 @pytest.mark.parametrize(
-    ('patch', 'nests'),
+    'patch',
     [
-        pytest.param(
-            {'constraints.balance.expression': ' + '.join(['p'] * 400) + ' >= load'}, 'chain', id='a-constraint'
-        ),
-        pytest.param({'objective.expression': ' + '.join(['sum(p)'] * 400)}, 'chain', id='the-objective'),
-        pytest.param({'variables.p.where': ' AND '.join(['p_max > 0'] * 400)}, 'condition', id='a-where-string'),
+        pytest.param({'constraints.balance.expression': ' + '.join(['p'] * 400) + ' >= load'}, id='a-constraint'),
+        pytest.param({'objective.expression': ' + '.join(['sum(p)'] * 400)}, id='the-objective'),
+        pytest.param({'variables.p.where': ' AND '.join(['p_max > 0'] * 400)}, id='a-where-string'),
     ],
 )
-def test_an_expression_too_deep_to_walk_fails_as_a_language_error(patch, nests):
+def test_an_expression_too_deep_to_walk_fails_as_a_language_error(patch):
     """`to_spec` documents `Raises: LanguageError`, and these raised `RecursionError` — the interpreter's stack, not the language's refusal.
 
     A 400-term sum is a model a generator writes, not a pathological input, so
