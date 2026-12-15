@@ -49,13 +49,13 @@ requires-python = ">=3.12"
 readme = "README.md"
 dependencies = [
   # The schema: `Model` is a pydantic model and `schema/mathspec.schema.json`
-  # is its `model_json_schema()`. 2.1 is where a validator's own exception
-  # reaches `ctx['error']` as the object rather than its str, which
-  # `errors.schema_error` unwraps to keep the documented class; 2.0 flattens
-  # every model error to SchemaError.
-  "pydantic>=2.1",
+  # is its `model_json_schema()`. 2.12 is where `model_validate` takes
+  # `extra`, which `Model.model_validate` passes on. On 2.11 every load fails.
+  "pydantic>=2.12",
   "lark>=1.1.3",
-  "pyyaml>=6.0",
+  # 6.0.1 is the first pyyaml with a wheel for Python 3.12; the 6.0 sdist
+  # fails to build against Cython 3.
+  "pyyaml>=6.0.1",
 ]
 
 [project.urls]
@@ -63,8 +63,6 @@ Documentation = "https://mathspec.readthedocs.io"
 Repository = "https://github.com/energy-models/mathspec"
 Issues = "https://github.com/energy-models/mathspec/issues"
 Changelog = "https://github.com/energy-models/mathspec/blob/main/CHANGELOG.md"
-
-[project.scripts]
 
 # No `[dependency-groups]`: the environments are pixi's, and every tool this
 # project builds, tests, lints and documents itself with is a feature in
