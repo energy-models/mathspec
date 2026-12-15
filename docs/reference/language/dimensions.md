@@ -670,9 +670,43 @@ Each operand sets what happens at a coordinate where its dimension lists no
 tuple. An `at` spreads its operand onto the members and is
 [absent](absence.md#how-absence-travels) there, so the row is absent. An `at`
 with `missing=0`, and a `sum` by the same columns, are 0 there, so the row
-stays. The row of
-`exclusive` exists only where both spreads exist, which is the inner join on
-`unit`:
+stays.
+
+In `send_limit`, over `[unit, port]`, one `at` with `missing=0` spreads
+`sent` onto the members of `connection`:
+
+```yaml
+dimensions:
+  unit: { dtype: str }
+  port: { dtype: str }
+  connection: { over: [unit, port] }
+variables:
+  sent: { dims: [connection], bounds: { lower: 0 } }
+constraints:
+  send_limit:
+    dims: [unit, port]
+    expression: at(sent, by=connection[port, unit], missing=0) <= 1
+```
+
+```math
+\begin{cases} \mathit{sent}_{\left( p,\ u \right)} & \text{if } \mathit{sent}_{\left( p,\ u \right)} \text{ exists} \\ 0 & \text{otherwise} \end{cases} \le 1 \qquad \forall\, p \in \mathcal{P},\ u \in \mathcal{U}
+```
+
+With the data of the figure below, `connection` lists `u1, p1` and `u2, p1`,
+and no pair of `u3`. The rows of `send_limit` are:
+
+| `unit` | `port` | Without `missing=`                 | With `missing=0`    |
+| ------ | ------ | ---------------------------------- | ------------------- |
+| `u1`   | `p1`   | `sent[u1, p1] <= 1`                | `sent[u1, p1] <= 1` |
+| `u2`   | `p1`   | `sent[u2, p1] <= 1`                | `sent[u2, p1] <= 1` |
+| `u3`   | `p1`   | no row, because the `at` is absent | `0 <= 1`            |
+
+Without `missing=`, the rows are the pairs that `connection` lists. With
+`missing=0`, `send_limit` has a row at every unit and port, and the row at
+`u3` has no variable.
+
+With two spreads, the row of `exclusive` exists only where both exist, which
+is the inner join on `unit`:
 
 ```yaml
 dimensions:
