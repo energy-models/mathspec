@@ -116,8 +116,10 @@ parameters:
   Transformer_x_pu_eff:
     description: >-
       the transformer's effective series reactance. It is PyPSA's `x_pu_eff`,
-      `x` over its `s_nom` times its tap ratio, data prep
+      `x` over its `s_nom` times its tap ratio, data prep. Infinite, and so no
+      row, for a transformer with an `s_nom` of 0
     dims: [scenario, transformer]
+    missing: absent
   Transformer_cycle_weight:
     description: >-
       the transformer's effective series reactance, `x` times its tap ratio,
@@ -175,8 +177,10 @@ parameters:
     description: >-
       the loss at a transformer's rating (PyPSA's `r_pu_eff * (s_max_pu *
       s_nom_max)**2`), data prep. Its `r_pu_eff` is the resistance over the
-      given `s_nom` times the tap ratio
+      given `s_nom` times the tap ratio. Infinite, and so no row, for an
+      extendable transformer with no `s_nom_max`
     dims: [scenario, snapshot, transformer]
+    missing: absent
   Transformer_loss_slope:
     description: >-
       the slope of a cut to a transformer's loss curve, data prep. It is a
@@ -363,3 +367,16 @@ constraints:
     dims: [scenario, snapshot, transformer, segment]
     where: Transformer_lossy
     expression: Transformer_loss - Transformer_loss_slope * Transformer_s >= Transformer_loss_offset
+
+assumptions:
+  Transformer_x_pu_eff_where_an_angle_limit_reads_it:
+    holds: "Transformer_x_pu_eff"
+    where: "Transformer_v_ang_max"
+    description: >-
+      a transformer with an angle limit has a finite reactance, as a line's
+  Transformer_loss_max_where_losses_are_modelled:
+    holds: "Transformer_loss_max"
+    where: "Transformer_lossy"
+    description: >-
+      a lossy transformer has a finite loss at its rating, as a line's
+      (`constraints.py:2691`)

@@ -133,8 +133,10 @@ parameters:
   Line_x_pu_eff:
     description: >-
       the line's effective series reactance. It is PyPSA's `x_pu_eff`, `x`
-      over the square of its bus's nominal voltage, data prep
+      over the square of its bus's nominal voltage, data prep. Infinite, and
+      so no row, for an open line
     dims: [scenario, line]
+    missing: absent
   Line_cycle_weight:
     description: >-
       the line's series impedance, signed by its orientation in the cycle: the
@@ -145,8 +147,12 @@ parameters:
     dims: [period, line, cycle]
     missing: absent
   Line_loss_max:
-    description: the loss at a line's rating. It is PyPSA's `r_pu_eff * (s_max_pu * s_nom_max)**2`, data prep
+    description: >-
+      the loss at a line's rating. It is PyPSA's `r_pu_eff * (s_max_pu *
+      s_nom_max)**2`, data prep. Infinite, and so no row, for an extendable
+      line with no `s_nom_max`
     dims: [scenario, snapshot, line]
+    missing: absent
   Line_loss_slope:
     description: >-
       the slope of a cut to the loss curve, data prep. It is a tangent's `2 *
@@ -341,3 +347,18 @@ constraints:
     dims: [scenario, snapshot, line, segment]
     where: Line_lossy
     expression: Line_loss - Line_loss_slope * Line_s >= Line_loss_offset
+
+assumptions:
+  Line_x_pu_eff_where_an_angle_limit_reads_it:
+    holds: "Line_x_pu_eff"
+    where: "Line_v_ang_max AND line[carrier] == 'AC'"
+    description: >-
+      an AC line with an angle limit has a finite reactance. PyPSA divides the
+      limit by it, so on an open line the limit pins the flow to 0, which the
+      file does not state
+  Line_loss_max_where_losses_are_modelled:
+    holds: "Line_loss_max"
+    where: "Line_lossy"
+    description: >-
+      a lossy line has a finite loss at its rating. PyPSA refuses an
+      extendable one with no `s_nom_max` (`constraints.py:2513`)

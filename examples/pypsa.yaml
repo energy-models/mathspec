@@ -1275,8 +1275,10 @@ parameters:
   Line_x_pu_eff:
     description: >-
       the line's effective series reactance. It is PyPSA's `x_pu_eff`, `x`
-      over the square of its bus's nominal voltage, data prep
+      over the square of its bus's nominal voltage, data prep. Infinite, and
+      so no row, for an open line
     dims: [scenario, line]
+    missing: absent
   Cycle_in_basis:
     description: >-
       whether a period's cycle basis reaches the cycle label, data prep. A
@@ -1317,8 +1319,12 @@ parameters:
     dims: []
     dtype: bool
   Line_loss_max:
-    description: the loss at a line's rating. It is PyPSA's `r_pu_eff * (s_max_pu * s_nom_max)**2`, data prep
+    description: >-
+      the loss at a line's rating. It is PyPSA's `r_pu_eff * (s_max_pu *
+      s_nom_max)**2`, data prep. Infinite, and so no row, for an extendable
+      line with no `s_nom_max`
     dims: [scenario, snapshot, line]
+    missing: absent
   Line_loss_slope:
     description: >-
       the slope of a cut to the loss curve, data prep. It is a tangent's `2 *
@@ -1378,8 +1384,10 @@ parameters:
   Transformer_x_pu_eff:
     description: >-
       the transformer's effective series reactance. It is PyPSA's `x_pu_eff`,
-      `x` over its `s_nom` times its tap ratio, data prep
+      `x` over its `s_nom` times its tap ratio, data prep. Infinite, and so no
+      row, for a transformer with an `s_nom` of 0
     dims: [scenario, transformer]
+    missing: absent
   Transformer_cycle_weight:
     description: >-
       the transformer's effective series reactance, `x` times its tap ratio,
@@ -1445,8 +1453,10 @@ parameters:
     description: >-
       the loss at a transformer's rating (PyPSA's `r_pu_eff * (s_max_pu *
       s_nom_max)**2`), data prep. Its `r_pu_eff` is the resistance over the
-      given `s_nom` times the tap ratio
+      given `s_nom` times the tap ratio. Infinite, and so no row, for an
+      extendable transformer with no `s_nom_max`
     dims: [scenario, snapshot, transformer]
+    missing: absent
   Transformer_loss_slope:
     description: >-
       the slope of a cut to a transformer's loss curve, data prep. It is a
@@ -5206,6 +5216,30 @@ assumptions:
       with scenarios and refuses it (`global_constraints.py:68-70`). The spec
       cannot tell a network with one scenario from one with none. A tool thus
       refuses the row only where there is more than one scenario
+  Line_x_pu_eff_where_an_angle_limit_reads_it:
+    holds: "Line_x_pu_eff"
+    where: "Line_v_ang_max AND line[carrier] == 'AC'"
+    description: >-
+      an AC line with an angle limit has a finite reactance. PyPSA divides the
+      limit by it, so on an open line the limit pins the flow to 0, which the
+      file does not state
+  Transformer_x_pu_eff_where_an_angle_limit_reads_it:
+    holds: "Transformer_x_pu_eff"
+    where: "Transformer_v_ang_max"
+    description: >-
+      a transformer with an angle limit has a finite reactance, as a line's
+  Line_loss_max_where_losses_are_modelled:
+    holds: "Line_loss_max"
+    where: "Line_lossy"
+    description: >-
+      a lossy line has a finite loss at its rating. PyPSA refuses an
+      extendable one with no `s_nom_max` (`constraints.py:2513`)
+  Transformer_loss_max_where_losses_are_modelled:
+    holds: "Transformer_loss_max"
+    where: "Transformer_lossy"
+    description: >-
+      a lossy transformer has a finite loss at its rating, as a line's
+      (`constraints.py:2691`)
   GlobalConstraint_flow_based_sense_is_le:
     holds: "GlobalConstraint_sense == '<='"
     where: "GlobalConstraint_type == 'flow_based'"
