@@ -161,12 +161,6 @@ Least-cost dispatch where each generator's cost curve is piecewise-linear in its
 
 #### Assumptions
 
-**`cost_curve_complete`**
-
-```math
-\mathrm{x}_{b,g} \text{ is defined} \wedge \mathrm{y}_{b,g} \text{ is defined} \qquad \forall\, b \in \mathcal{B},\ g \in \mathcal{G}
-```
-
 **`cost_curve_increasing`**
 
 ```math

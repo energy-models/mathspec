@@ -147,7 +147,7 @@ an assumption that the data does not meet:
 ```python
 from mathspec.program import Assumption, assumption_message
 
-sorted(program.assumptions)  # ['cost_is_never_negative', 'curve_complete', 'curve_curvature', 'curve_increasing']
+sorted(program.assumptions)  # ['cost_is_never_negative', 'curve_curvature', 'curve_increasing']
 isinstance(program.assumptions['curve_increasing'], Assumption)  # True
 message = assumption_message('curve_increasing', program.assumptions['curve_increasing'])
 message  # "assumption 'curve_increasing' does not hold for the data attached to 'bp_x': piecewise 'curve': method: convex requires strictly increasing breakpoints in 'bp_x' along 'bp'"
@@ -155,7 +155,7 @@ written = assumption_message('cost_is_never_negative', program.assumptions['cost
 written  # "assumption 'cost_is_never_negative' does not hold for the data attached to 'bp_y': a negative cost is a gain the objective would chase"
 ```
 
-The program contains the one assumption that the file declares, and three that
+The program contains the one assumption that the file declares, and two that
 the `convex` method derives for the curve. In the second message, the text after
 the colon is the description that the file sets.
 

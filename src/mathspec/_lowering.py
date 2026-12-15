@@ -232,7 +232,7 @@ def lower(spec: Spec) -> Program:
     piecewise = {}
     for pname, (links, walks, where, gate) in curves.items():
         piecewise[pname] = declaration_of(pname, spec.piecewise[pname], links, walks, where, gate, spec)
-        for aname, assumed in assumptions_of(pname, piecewise[pname], spec.piecewise[pname].where).items():
+        for aname, assumed in assumptions_of(pname, piecewise[pname], spec.piecewise[pname].where, spec).items():
             assumption = _assumption(aname, assumed, ns, errors)
             assert assumption is not None and not errors, f'what a method assumes is stated in the language: {errors}'
             assumptions[aname] = assumption

@@ -5200,7 +5200,7 @@ assumptions:
       where a risk preference is set
   GlobalConstraint_tech_capacity_expansion_limit_without_scenarios:
     holds: "GlobalConstraint_type != 'tech_capacity_expansion_limit'"
-    where: "count(scenario_weight, over=scenario) > 1"
+    where: "count(scenario_weight > 0, over=scenario) > 1"
     description: >-
       PyPSA does not build a `tech_capacity_expansion_limit` row on a network
       with scenarios and refuses it (`global_constraints.py:68-70`). The spec

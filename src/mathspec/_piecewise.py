@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 import mathspec._sos as sos
+from mathspec._condition_resolver import has_every_row
 from mathspec._expression_resolver import ExpressionResolver
 from mathspec._grammar import NAME, columns_of, parse
 from mathspec._resolution import mask_of, resolve_condition_text, resolve_expression_text
@@ -151,18 +152,22 @@ def _curvature_required(curve: Piecewise) -> Curvature | None:
     return 'convex' if sign == '>=' else 'concave'
 
 
-def assumptions_of(name: str, curve: Piecewise, where: str | None) -> dict[str, AssumptionSpec]:
+def assumptions_of(name: str, curve: Piecewise, where: str | None, spec: Spec) -> dict[str, AssumptionSpec]:
     """What entry *name* assumes of its numbers, by the name the document prints and a refusal quotes.
 
     Every curve assumes its breakpoints are there, because a missing row does
-    not shorten a curve. Under a ragged ``where:`` its tables are not
+    not shorten a curve. A table that *spec* declares with a row at every
+    coordinate has them by its own ``missing:``, and its bare name tests
+    nothing, so it is not asked. Under a ragged ``where:`` its tables are not
     ``refused``, so a breakpoint missing inside the mask would read as their
-    ``missing:`` and, under ``missing: 0``, sit the curve on the origin. A walked link's breakpoints are over
-    its own rows, so each is asked of the rows that link reads the curve at,
-    under a name of its own. A curve has an x-axis only where two links tie
-    it, so the increasing condition — and the shape it is checked with —
-    exist only there; ``lp`` alone needs a segment to state a line for; a
-    ragged ``where:`` must mark one run.
+    ``missing:`` and, under ``missing: 0``, sit the curve on the origin. A
+    walked link's breakpoints are over its own rows, so each is asked of the
+    rows that link reads the curve at, under a name of its own. A curve has
+    an x-axis only where two links tie it, so the increasing condition — and
+    the shape it is checked with — exist only there; ``lp`` alone needs a
+    segment to state a line for, and without a ragged ``where:`` every curve
+    runs over every label of its dimension, so it counts positions; a ragged
+    ``where:`` must mark one run.
 
     Each condition is a where string over the parameters the file declared,
     so *where* is the entry's ``where:`` as the file wrote it — a typed mask
@@ -180,15 +185,17 @@ def assumptions_of(name: str, curve: Piecewise, where: str | None) -> dict[str, 
         rewrite = f"Attach the rows, or test '{d}' in where: {where!r} too, so that it sets how far each curve runs."
     else:
         rewrite = 'Attach the rows, or declare a where: that sets how far the curve runs.'
+    whole = {p for p, declared in spec.parameters.items() if has_every_row(declared)}
+    asked = [link for link in curve.links if link.values not in whole]
     assumed: dict[str, AssumptionSpec] = {}
-    if values := [link.values for link in curve.links if not link.walks]:
+    if values := [link.values for link in asked if not link.walks]:
         assumed[f'{name}_complete'] = AssumptionSpec(
             holds=' AND '.join(dict.fromkeys(values)),
             where=where,
             description=f"piecewise '{name}': every breakpoint the curve runs through needs a row in "
             f'{_quoted(values)}. A missing row does not shorten the curve. {rewrite}',
         )
-    for link in curve.links:
+    for link in asked:
         if link.walks:
             assumed[f'{name}_{link.name}_complete'] = AssumptionSpec(
                 holds=link.values,
@@ -211,7 +218,7 @@ def assumptions_of(name: str, curve: Piecewise, where: str | None) -> dict[str, 
         assumed[f'{name}_curvature'] = _bends(name, curve, x, y, curvature, mask=mask, frame=frame, exists=exists)
     if curve.method == 'lp':
         assumed[f'{name}_breakpoints'] = AssumptionSpec(
-            holds=f'count({mask or curve.curve[0].values}, over={d}) >= 2',
+            holds=f'count({mask}, over={d}) >= 2' if mask else f'count(position({d}) > 0, over={d}) >= 1',
             where=exists,
             description=f"piecewise '{name}': method: lp needs at least two breakpoints per curve. Use method: "
             f'adjacency, sos2 or convex, which hold the link to the points the curve does have.',
@@ -883,7 +890,7 @@ class _Expansion:
         as something a consumer has to know to ask for.
         """
         assumptions = sos.section(self.raw, 'assumptions')
-        for name, assumed in assumptions_of(self.name, self.curve, self.pw.where).items():
+        for name, assumed in assumptions_of(self.name, self.curve, self.pw.where, self.spec).items():
             assumptions[name] = assumed.model_dump()
 
     # -- emitters ----------------------------------------------------------

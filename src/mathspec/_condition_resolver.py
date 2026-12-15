@@ -78,6 +78,7 @@ from mathspec.program import (
 if TYPE_CHECKING:
     from mathspec._resolution import Namespace
     from mathspec.program import DeclaredDtype, DimensionTable
+    from mathspec.spec import ParameterSpec
 
 GIVEN_IN_A_CONDITION = (
     'A given expression may hold a variable, and a condition is read before variables exist — it may test '
@@ -104,6 +105,11 @@ class _Plain(NamedTuple):
     left: _Entry
     op: ComparisonOperator
     value: float | str | _Entry
+
+
+def has_every_row(declared: ParameterSpec) -> bool:
+    """Whether *declared* has a row at every coordinate, so its bare name drops none: ``missing:`` refuses every missing row, and no ``where:`` limits it."""
+    return set(declared.readings) == {'refused'} and declared.where is None
 
 
 def _any_tuple(name: str, members: tuple[str, ...], outside: list[str]) -> str:
@@ -199,12 +205,7 @@ class ConditionResolver:
                 self.errors.append(ns.unknown(node.name, context, allow_dims=True))
             case 'parameter':
                 declared = ns.spec.parameters.get(node.name)
-                if (
-                    declared is not None
-                    and set(declared.readings) == {'refused'}
-                    and declared.where is None
-                    and declared.dtype in ('int', 'str')
-                ):
+                if declared is not None and declared.dtype != 'bool' and has_every_row(declared):
                     rewrite = (
                         f'Declare `missing: absent`, or compare the label: where: "{node.name} == \'...\'".'
                         if declared.dtype == 'str'
@@ -212,8 +213,7 @@ class ConditionResolver:
                     )
                     self.errors.append(
                         f"{context}: '{node.name}' is declared dtype: {declared.dtype}, and missing: refuses every "
-                        f'missing row, so it has a row at every coordinate and the bare name is true at every '
-                        f'coordinate — the mask has no effect. {rewrite}'
+                        f'missing row, so the bare name is true at every coordinate. {rewrite}'
                     )
                     return None
                 return ParameterDefined(node.name, ns.leaf_dims[node.name])
