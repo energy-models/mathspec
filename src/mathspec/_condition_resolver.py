@@ -4,8 +4,8 @@
 
 """The condition walk of name resolution: a parsed condition into the program's typed conditions.
 
-A bare name, a column of a table, a comparison, a count and a condition read
-through a table or along a dimension are each typed here against the namespace, and a
+A bare name, a column of a dimension table, a comparison, a count and a condition read
+through a dimension table or along a dimension are each typed here against the namespace, and a
 comparison of expressions hands its sides to the expression walk.
 [`mathspec._resolution`][] holds the namespace and the doors that call this.
 """
@@ -50,6 +50,9 @@ from mathspec.program import (
     CountComparison,
     DimensionComparison,
     DimensionPosition,
+    DimensionTableComparison,
+    DimensionTableDefined,
+    DimensionTablePairComparison,
     Divide,
     Expression,
     ExpressionComparison,
@@ -63,9 +66,6 @@ from mathspec.program import (
     ParameterComparison,
     ParameterDefined,
     Power,
-    TableComparison,
-    TableDefined,
-    TablePairComparison,
     TranslatedCondition,
     VariableDefined,
     carries_variable,
@@ -75,7 +75,7 @@ from mathspec.program import (
 
 if TYPE_CHECKING:
     from mathspec._resolution import Namespace
-    from mathspec.program import DeclaredDtype, Table
+    from mathspec.program import DeclaredDtype, DimensionTable
 
 GIVEN_IN_A_CONDITION = (
     'A given expression may hold a variable, and a condition is read before variables exist — it may test '
@@ -84,7 +84,7 @@ GIVEN_IN_A_CONDITION = (
 
 
 class _Entry(NamedTuple):
-    """A side of a comparison that names one entry: bare, or as one column of a table."""
+    """A side of a comparison that names one entry: bare, or as one column of a dimension table."""
 
     name: str
     column: str | None = None
@@ -123,8 +123,8 @@ class ConditionResolver:
     faults reports both. ``self_variable`` is the variable whose own
     ``where`` is being read, which may not ask whether it exists. ``frame`` is
     the dims of the entry the condition is read in, or ``None`` where it has
-    none, as a named condition has. It decides the view each table is read in
-    ([`view`][mathspec.program.Table.view]): keyed by its dimension where the
+    none, as a named condition has. It decides the view each dimension table is read in
+    ([`view`][mathspec.program.DimensionTable.view]): keyed by its dimension where the
     frame is over the dimension, and by its members otherwise. A side
     that is an expression is built by an [`ExpressionResolver`][] over
     the same namespace.
@@ -138,14 +138,14 @@ class ConditionResolver:
 
     @property
     def _expressions(self) -> ExpressionResolver:
-        return ExpressionResolver(self.ns, self.context, self.errors)
+        return ExpressionResolver(self.ns, self.context, self.errors, frame=self.frame)
 
-    def _table(self, name: str) -> Table:
-        """The view of table *name* that the frame reads.
+    def _table(self, name: str) -> DimensionTable:
+        """The view of dimension table *name* that the frame reads.
 
         It is the flat view where the frame is over a member of the dimension
         and not over the dimension, or where there is no frame. A frame over
-        neither reads the table keyed by its dimension, and the dim rules
+        neither reads the dimension table keyed by its dimension, and the dim rules
         refuse the read.
         """
         table = self.ns.tables[name]
@@ -332,9 +332,9 @@ class ConditionResolver:
                 f'Remove it, or {rewrite}.'
             )
             return None
-        return TableDefined(name, tuple(sorted(shape.dim(k) for k in shape.key)), column)
+        return DimensionTableDefined(name, tuple(sorted(shape.dim(k) for k in shape.key)), column)
 
-    def _tuples_listed(self, node: ColumnsNode, members: tuple[str, ...]) -> TableDefined | None:
+    def _tuples_listed(self, node: ColumnsNode, members: tuple[str, ...]) -> DimensionTableDefined | None:
         """``dimension[members]`` alone: true at the tuples the dimension lists, read at its members.
 
         It names every member and nothing else, because a tuple is one label
@@ -363,7 +363,7 @@ class ConditionResolver:
                 f'dims:, or test whether a tuple of {name!r} matches: {spelling}.'
             )
             return None
-        return TableDefined(name, members)
+        return DimensionTableDefined(name, members)
 
     def _condition_call(self, node: FunctionCallNode) -> Condition | None:
         """``shift(<condition>, along=, offset=)`` or ``at(<condition>, by=dimension[column])`` — the two operators that read a condition and answer one.
@@ -415,7 +415,7 @@ class ConditionResolver:
         return TranslatedCondition(mask, along.name, int(offset.value), mask.dims)
 
     def _joined(self, node: FunctionCallNode, mask: Mask) -> Condition | None:
-        """``at(<condition>, by=dimension[column])`` — the condition read through a table, as ``at`` reads an array.
+        """``at(<condition>, by=dimension[column])`` — the condition read through a dimension table, as ``at`` reads an array.
 
         The columns are read by the rules an expression's ``at`` is, so the one
         refusal a file meets for a bad read is the same in a ``where:`` and in
@@ -605,7 +605,7 @@ class ConditionResolver:
         return ExpressionComparison(left, node.op, right, sorted_dims(dims))
 
     def _position(self, call: FunctionCallNode, node: ComparisonNode) -> DimensionPosition | None:
-        """``position(dim[, within=dimension[column]]) <op> i``: the name a dimension, the table keyed over it."""
+        """``position(dim[, within=dimension[column]]) <op> i``: the name a dimension, the dimension table keyed over it."""
         ns, context = self.ns, self.context
         shape = _position_shape(call)
         if shape is None:
@@ -723,7 +723,9 @@ class ConditionResolver:
             case 'table':
                 assert column is not None
                 shape = self._table(left.name)
-                return TableComparison(left.name, column, op, typed, tuple(sorted(shape.dim(k) for k in shape.key)))
+                return DimensionTableComparison(
+                    left.name, column, op, typed, tuple(sorted(shape.dim(k) for k in shape.key))
+                )
             case 'variable' if left.name in ns.spec.given.expressions:
                 self.errors.append(
                     f"{context}: where references the given expression '{left.name}'. {GIVEN_IN_A_CONDITION}"
@@ -735,7 +737,7 @@ class ConditionResolver:
                 )
         return None
 
-    def _table_pair(self, left: _Entry, op: ComparisonOperator, right: _Entry) -> TablePairComparison | None:
+    def _table_pair(self, left: _Entry, op: ComparisonOperator, right: _Entry) -> DimensionTablePairComparison | None:
         """``dimension[a] <op> dimension[b]``: a non-key column of each, read at keys over the same dimensions."""
         ns = self.ns
         left_column, right_column = self._table_column(left, op), self._table_column(right, op)
@@ -747,10 +749,10 @@ class ConditionResolver:
             self.errors.append(refusal)
             return None
         dims = tuple(sorted(shape.dim(k) for k in shape.key))
-        return TablePairComparison(left.name, left_column, right.name, right_column, op, dims)
+        return DimensionTablePairComparison(left.name, left_column, right.name, right_column, op, dims)
 
     def _table_column(self, side: _Entry, op: ComparisonOperator) -> str | None:
-        """The non-key column a where-comparison on the table *side* names reads, or the refusal.
+        """The non-key column a where-comparison on the dimension table *side* names reads, or the refusal.
 
         A comparison reads one label per coordinate, so the column is one the
         key of the view determines: a mapping, or a member where the frame is
@@ -849,12 +851,12 @@ def _declared_as(ns: Namespace, name: str) -> str:
 
 
 def _side_kind(ns: Namespace, side: _Entry) -> str | None:
-    """What a side names: a table where it reads a column of one, so ``connection[unit]`` or an alias's ``from_region[region]`` reads the implied table."""
+    """What a side names: a dimension table where it reads a column of one, so ``connection[unit]`` or an alias's ``from_region[region]`` reads the implied dimension table."""
     return 'table' if side.column is not None and side.name in ns.tables else ns.kind(side.name)
 
 
 def _entry(side: ParsedNode) -> _Entry | None:
-    """The entry a side of a comparison names — bare, or as one column of a table — or ``None`` where it is anything else."""
+    """The entry a side of a comparison names — bare, or as one column of a dimension table — or ``None`` where it is anything else."""
     if isinstance(side, NameNode):
         return _Entry(side.name)
     if isinstance(side, ColumnsNode) and len(side.columns) == 1:
@@ -908,10 +910,10 @@ def _is_number(side: Expression) -> bool:
 
 
 def _not_arithmetic(context: str, side: ColumnsNode | KeywordNode) -> str:
-    """Why a table column or a quoted label may not stand on a side of a comparison of expressions."""
+    """Why a dimension table column or a quoted label may not stand on a side of a comparison of expressions."""
     if isinstance(side, ColumnsNode):
         return (
-            f"{context}: '{side}' is a table column in arithmetic. Compare it alone against a literal "
+            f"{context}: '{side}' is a dimension table column in arithmetic. Compare it alone against a literal "
             f'or a column, or carry the value in a parameter.'
         )
     return (
@@ -923,7 +925,7 @@ def _not_arithmetic(context: str, side: ColumnsNode | KeywordNode) -> str:
 def _declared_rhs_error(
     context: str, left: _Entry, op: ComparisonOperator, right: _Entry, kind: str, *, given: bool = False
 ) -> str:
-    """Why the right-hand side of a where-comparison may not name a variable, a table or a dimension.
+    """Why the right-hand side of a where-comparison may not name a variable, a dimension table or a dimension.
 
     A given expression is filed with the variables, and *given* says the name is one.
     """
@@ -956,15 +958,15 @@ def _declared_rhs_error(
 
 def _table_pair_error(
     context: str,
-    left: tuple[_Entry, Table, str],
+    left: tuple[_Entry, DimensionTable, str],
     op: ComparisonOperator,
-    right: tuple[_Entry, Table, str],
+    right: tuple[_Entry, DimensionTable, str],
     ns: Namespace,
 ) -> str | None:
-    """Why two table columns may not be compared, or ``None`` where they may.
+    """Why two dimension table columns may not be compared, or ``None`` where they may.
 
-    Each side is the entry the file wrote, the view of its table and the
-    column. Both tables are read at their keys, so the keys must be over the same
+    Each side is the entry the file wrote, the view of its dimension table and the
+    column. Both dimension tables are read at their keys, so the keys must be over the same
     dimensions or no row carries both; and the two columns must be over one
     dimension, or no value of one is ever a value of the other. Both wrong
     answers are silent, and a build's data library decides which one. Two
@@ -976,7 +978,7 @@ def _table_pair_error(
     left_keys, right_keys = {ls.dim(k) for k in ls.key}, {rs.dim(k) for k in rs.key}
     if left_keys != right_keys:
         return (
-            f'{context}: {comparison} compares columns of tables keyed over different dimensions '
+            f'{context}: {comparison} compares columns of dimension tables keyed over different dimensions '
             f"('{left_entry.name}' by {sorted(left_keys)}, '{right_entry.name}' by {sorted(right_keys)}). Compare "
             f'columns of one dimension, or of two with the same members.'
         )
@@ -996,7 +998,7 @@ def _table_pair_error(
 
 
 def _no_columns(ns: Namespace, context: str, node: ColumnsNode) -> str:
-    """The refusal for ``name[column]`` where *name* is declared and has no table."""
+    """The refusal for ``name[column]`` where *name* is declared and has no dimension table."""
     name = node.table
     if ns.kind(name) == 'dimension':
         return (
@@ -1009,6 +1011,6 @@ def _no_columns(ns: Namespace, context: str, node: ColumnsNode) -> str:
     )
 
 
-def _not_a_column(context: str, spelling: str, column: str, name: str, shape: Table) -> str:
-    """The refusal for a column that the view *shape* of table *name* does not have."""
+def _not_a_column(context: str, spelling: str, column: str, name: str, shape: DimensionTable) -> str:
+    """The refusal for a column that the view *shape* of dimension table *name* does not have."""
     return f"{context}: '{spelling}': '{column}' is not a column of '{name}', whose columns are {list(shape.roles)}."

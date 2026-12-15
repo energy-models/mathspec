@@ -23,6 +23,8 @@ from mathspec.program import (
     Cases,
     Column,
     Constant,
+    DimensionTable,
+    DimensionTablePairComparison,
     Dual,
     Expression,
     ExpressionReference,
@@ -30,8 +32,6 @@ from mathspec.program import (
     Mask,
     ParameterReference,
     Sum,
-    Table,
-    TablePairComparison,
     Translate,
     VariableReference,
     WindowSum,
@@ -686,7 +686,7 @@ def test_names_read_takes_both_sides_of_a_column_pair():
     BASE has one mapping per dimension, so the pair is built directly rather than
     resolved from a condition string.
     """
-    where = TablePairComparison('from_bus', 'bus', 'to_bus', 'bus', '!=', ('line',))
+    where = DimensionTablePairComparison('from_bus', 'bus', 'to_bus', 'bus', '!=', ('line',))
 
     assert Mask(where).names_read == {'from_bus', 'to_bus'}, 'a column pair names both maps it compares'
 
@@ -903,7 +903,7 @@ def test_the_order_a_file_lists_its_entries_in_reaches_no_value_of_the_spec(path
     assert backwards.to_yaml() == spec.to_yaml(), 'the entries of each section are sorted as the spec loads'
     for section in (
         'dimensions',
-        'tables',
+        'dimension_tables',
         'parameters',
         'conditions',
         'variables',
@@ -921,7 +921,7 @@ def test_the_order_a_file_lists_its_entries_in_reaches_no_value_of_the_spec(path
 def _dims_tuples(root: object) -> Iterator[tuple[str, tuple[str, ...]]]:
     """Every ``dims`` and ``frame`` a program holds, at any depth, under the name of the class that holds it.
 
-    `Mask.dims` and `Table.dims` are properties rather than fields, so the walk asks for them.
+    `Mask.dims` and `DimensionTable.dims` are properties rather than fields, so the walk asks for them.
     """
     seen: set[int] = set()
     stack = [root]
@@ -930,7 +930,7 @@ def _dims_tuples(root: object) -> Iterator[tuple[str, tuple[str, ...]]]:
         if id(item) in seen or isinstance(item, str | int | float | bool | None):
             continue
         seen.add(id(item))
-        if isinstance(item, Mask | Table):
+        if isinstance(item, Mask | DimensionTable):
             yield type(item).__name__, item.dims
         if isinstance(item, Mapping):
             stack.extend(item.values())

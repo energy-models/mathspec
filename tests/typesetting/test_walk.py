@@ -658,7 +658,7 @@ def test_every_operator_probe_renders(path, name: FormatName, fmt: Format):
 # ---------------------------------------------------------------------------
 
 
-#: Two tables a call can leave a column unread. A sum between the two
+#: Two dimension tables a call can leave a column unread. A sum between the two
 #: members of `zoning` reads no mapping at all, and a sum that consumes one
 #: of the two mappings of `generator` leaves the other one.
 UNREAD = {
@@ -693,10 +693,10 @@ def _grouped(dims: list[str], expression: str) -> str:
 def test_a_sum_that_reads_no_value_column_asks_only_that_the_key_has_a_row():
     """`sum(u, over=generator, by=zoning[snapshot])` died with `KeyError: 'zone'`.
 
-    The domain was written as a whole row of the table, which needs an index
+    The domain was written as a whole row of the dimension table, which needs an index
     for every column, and this sum goes between the two key columns: it reads
     no value column, so there is no index to write in `zone`'s place. What the
-    sum asks of the table is that the key it reads between has a row at all.
+    sum asks of the dimension table is that the key it reads between has a row at all.
     """
     row = _grouped(['snapshot'], 'sum(u, over=generator, by=zoning[snapshot]) <= cap')
     assert r'\sum_{g \in \mathcal{G} \,:\, \left( g,\ t \right) \in \mathcal{O}}' in row, (
@@ -707,7 +707,7 @@ def test_a_sum_that_reads_no_value_column_asks_only_that_the_key_has_a_row():
 def test_a_value_column_the_call_consumes_is_a_condition_like_a_produced_one():
     """`sum(f, over=[generator, bus], by=generator[technology])` bound `b` and then
     said nothing about it, so the sum ran over every bus rather than over the
-    one the table puts each generator on.
+    one the dimension table puts each generator on.
 
     The conditions were written per *produced* column. A call fixes a value
     column by consuming it too, and either way the column is one lookup at the
