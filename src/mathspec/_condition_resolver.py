@@ -161,7 +161,21 @@ class ConditionResolver:
             if left is None or right is None:
                 return None
             return And(left, right) if isinstance(node, AndNode) else Or(left, right)
-        self.errors.append(_not_a_condition(self.context, node))
+        if isinstance(node, KeywordNode):
+            self.errors.append(
+                f'{self.context}: {node} is a quoted label, which is compared against one name. Write the name and '
+                f'the comparison before it, as in tech == {node}.'
+            )
+        elif isinstance(node, NameListNode):
+            self.errors.append(
+                f'{self.context}: [{", ".join(node.names)}] is a list of names, which is allowed only as an operator '
+                f'argument. Name one entry, or compare one.'
+            )
+        else:
+            self.errors.append(
+                f"{self.context}: '{node}' is a number, and a condition is true or false. Compare it: where: "
+                f'"{node} > 0".'
+            )
         return None
 
     @property
@@ -182,11 +196,36 @@ class ConditionResolver:
             case None:
                 self.errors.append(ns.unknown(name, context, allow_dims=True))
             case 'parameter':
-                if (refusal := self._always_defined(name)) is None:
+                declared = ns.spec.parameters.get(name)
+                if (
+                    declared is None
+                    or set(declared.readings) != {'refused'}
+                    or declared.where is not None
+                    or declared.dtype not in ('int', 'str')
+                ):
                     return ParameterDefined(name, ns.leaf_dims[name])
-                self.errors.append(refusal)
+                rewrite = (
+                    f'Declare `missing: absent`, or compare the label: where: "{name} == \'...\'".'
+                    if declared.dtype == 'str'
+                    else f'Declare `missing: absent` or a value, or compare the value: where: "{name} > 0".'
+                )
+                self.errors.append(
+                    f"{context}: '{name}' is declared dtype: {declared.dtype}, and missing: refuses every "
+                    f'missing row, so it has a row at every coordinate and the bare name is true at every '
+                    f'coordinate — the mask has no effect. {rewrite}'
+                )
+            case 'dimension' if (members := ns.spec.dimensions[name].members) and name not in (self.frame or ()):
+                self.errors.append(
+                    f"{context}: '{name}' is a dimension with members, and its bare name is one label of "
+                    f'it. Test the tuples it lists by naming every member: where: "{tuples_of(name, members)}".'
+                )
             case 'dimension':
-                self.errors.append(self._bare_dimension(name))
+                members = ns.spec.dimensions[name].members
+                compared = f"{name}[{members[0]}] == '...'" if members else f'{name} > 0'
+                self.errors.append(
+                    f"{context}: '{name}' is a dimension, and a bare dimension name is true at every coordinate. "
+                    f'Remove it, or compare it: where: "{compared}".'
+                )
             case 'variable' if name != self.self_variable:
                 return VariableDefined(name, ns.leaf_dims[name])
             case 'variable':
@@ -194,39 +233,6 @@ class ConditionResolver:
                     f"{context}: variable '{name}' tests itself in its own where. Test a parameter, or another variable."
                 )
         return None
-
-    def _always_defined(self, name: str) -> str | None:
-        """The refusal for a bare parameter whose ``missing: refused`` gives it a row everywhere, so it masks nothing."""
-        declared = self.ns.spec.parameters.get(name)
-        if declared is None or set(declared.readings) != {'refused'} or declared.where is not None:
-            return None
-        if declared.dtype not in ('int', 'str'):
-            return None
-        rewrite = (
-            f'Declare `missing: absent`, or compare the label: where: "{name} == \'...\'".'
-            if declared.dtype == 'str'
-            else f'Declare `missing: absent` or a value, or compare the value: where: "{name} > 0".'
-        )
-        return (
-            f"{self.context}: '{name}' is declared dtype: {declared.dtype}, and missing: refuses every "
-            f'missing row, so it has a row at every coordinate and the bare name is true at every '
-            f'coordinate — the mask has no effect. {rewrite}'
-        )
-
-    def _bare_dimension(self, name: str) -> str:
-        """The refusal for a bare dimension name, which is true everywhere, or one label of a dimension with members."""
-        members = self.ns.spec.dimensions[name].members
-        if members and name not in (self.frame or ()):
-            return (
-                f"{self.context}: '{name}' is a dimension with members, and its bare name is one label of "
-                f'it. Test the tuples it lists by naming every member: where: "{tuples_of(name, members)}".'
-            )
-        compared = f"{name}[{members[0]}] == '...'" if members else f'{name} > 0'
-        return (
-            f"{self.context}: '{name}' is a dimension, and a bare dimension "
-            f'name is true at every coordinate. '
-            f'Remove it, or compare it: where: "{compared}".'
-        )
 
     def _operand(self, call: FunctionCallNode) -> Mask | None:
         """The one condition *call* reads, held to the keywords [`CONDITION_CALLS`][] gives the operator over a condition.
@@ -317,7 +323,9 @@ class ConditionResolver:
         outside: list[str] = (
             [] if self.frame is None or name in self.frame else [m for m in members if m not in self.frame]
         )
-        spelling = _any_tuple(name, members, outside)
+        spelling = tuples_of(name, members)
+        if outside:
+            spelling = f'count({spelling}, over={shown(tuple(sorted(outside)))}) >= 1'
         if sorted(node.columns) != list(members):
             self.errors.append(
                 f"{self.context}: '{node}' names {listed(list(node.columns))}, and a test of the tuples of "
@@ -401,23 +409,8 @@ class ConditionResolver:
 
     def _count(self, call: FunctionCallNode, node: ComparisonNode) -> Condition | None:
         """``count(<condition>, over=<dims>) <op> <integer>``: how many coordinates the condition admits, per remaining coordinate."""
-        if (mask := self._operand(call)) is None or (over := self._counted_over(call)) is None:
+        if (mask := self._operand(call)) is None:
             return None
-        if (value := self._count_bound(over, node)) is None:
-            return None
-        if unread := [n for n in over if n not in mask.dims]:
-            read = tuple(n for n in over if n in mask.dims)
-            rewrite = f'Write over={shown(read)}.' if read else f'Count along one of {listed(mask.dims)}.'
-            self.errors.append(
-                f'{self.context}: count(<condition>, over={shown(over)}) counts along {listed(unread)}, which the '
-                f'condition does not read. {rewrite}'
-            )
-            return None
-        dims = tuple(d for d in mask.dims if d not in over)
-        return CountComparison(mask, over, node.op, value, dims)
-
-    def _counted_over(self, call: FunctionCallNode) -> tuple[str, ...] | None:
-        """A count's ``over=``, sorted: declared dimensions, each once, or ``None`` with the refusal recorded."""
         names = names_in(call.kwargs['over'])
         if not names or any(self.ns.kind(n) != 'dimension' for n in names):
             self.errors.append(
@@ -431,10 +424,7 @@ class ConditionResolver:
                 f'over={shown(tuple(sorted(set(names))))}.'
             )
             return None
-        return tuple(sorted(names))
-
-    def _count_bound(self, over: tuple[str, ...], node: ComparisonNode) -> float | None:
-        """The whole number a count is compared against, or ``None`` where it is not one, or a count never negative decides it."""
+        over = tuple(sorted(names))
         value = literal_number(node.right)
         if value is None or not value.value.is_integer():
             self.errors.append(
@@ -442,13 +432,28 @@ class ConditionResolver:
                 f'Write count(…, over={shown(over)}) {node.op} <integer>.'
             )
             return None
-        if (decided := _decided_count(node.op, value.value)) is not None:
+        if value.value < 0:
+            decided = 'every' if node.op in ('>', '>=', '!=') else 'no'
+        elif value.value == 0 and node.op in ('>=', '<'):
+            decided = 'every' if node.op == '>=' else 'no'
+        else:
+            decided = None
+        if decided is not None:
             self.errors.append(
                 f'{self.context}: count(…, over={shown(over)}) {node.op} {value} holds at {decided} coordinate, '
                 f'because a count is never negative. Delete the comparison, or write the bound it means.'
             )
             return None
-        return value.value
+        if unread := [n for n in over if n not in mask.dims]:
+            read = tuple(n for n in over if n in mask.dims)
+            rewrite = f'Write over={shown(read)}.' if read else f'Count along one of {listed(mask.dims)}.'
+            self.errors.append(
+                f'{self.context}: count(<condition>, over={shown(over)}) counts along {listed(unread)}, which the '
+                f'condition does not read. {rewrite}'
+            )
+            return None
+        dims = tuple(d for d in mask.dims if d not in over)
+        return CountComparison(mask, over, node.op, value.value, dims)
 
     def _comparison(self, node: ComparisonNode) -> Condition | None:
         """``side <op> side``, read for what each side is.
@@ -508,8 +513,25 @@ class ConditionResolver:
         assert left is not None and right is not None, 'a side of a condition builds or refuses, holding no formal'
         dims: set[str] = set()
         for side in (left, right):
-            if (refusal := self._not_data(side)) is not None:
-                self.errors.append(refusal)
+            filled = next((n.fill for n in walk(side) if isinstance(n, Join) and n.fill is not None), None)
+            if given := sorted(variables_of(side) & set(ns.spec.given.expressions)):
+                self.errors.append(
+                    f'{context}: a condition compares expressions, and one side reads the given expression '
+                    f'{given[0]!r}. {GIVEN_IN_A_CONDITION}'
+                )
+                continue
+            if carries_variable(side) or calls_dual(side):
+                read = 'names a variable' if carries_variable(side) else 'reads a dual'
+                self.errors.append(
+                    f'{context}: a condition compares expressions, and one side {read}. Test only parameters '
+                    f'and dimension coordinates.'
+                )
+                continue
+            if filled is not None:
+                self.errors.append(
+                    f'{context}: at(missing={filled:g}) is in a condition, and a lookup in a condition does not '
+                    f"take 'missing='. The comparison is false where the lookup reads nothing. Leave missing= out."
+                )
                 continue
             try:
                 check_expression(side, context)
@@ -529,8 +551,17 @@ class ConditionResolver:
 
     def _comparison_side(self, side: ParsedNode) -> Expression | None:
         """One side of a comparison of expressions, built, or ``None`` with its refusal recorded."""
-        if isinstance(side, ColumnsNode | KeywordNode):
-            self.errors.append(_not_arithmetic(self.context, side))
+        if isinstance(side, ColumnsNode):
+            self.errors.append(
+                f"{self.context}: '{side}' is a dimension table column in arithmetic. Compare it alone against a "
+                f'literal or a column, or carry the value in a parameter.'
+            )
+            return None
+        if isinstance(side, KeywordNode):
+            self.errors.append(
+                f"{self.context}: '{side.value}' is a quoted label, which is compared against one name. Put the name "
+                f'alone on the other side, or drop the quotes if it is a number.'
+            )
             return None
         if any(isinstance(n, FunctionCallNode) and n.name == 'count' for n in nodes(side)):
             self.errors.append(
@@ -540,44 +571,16 @@ class ConditionResolver:
             return None
         return self._expressions.build(side)
 
-    def _not_data(self, side: Expression) -> str | None:
-        """The refusal for a side that reads what a mask, built before any solve, cannot: a variable, a dual or a fill."""
-        context = self.context
-        if given := sorted(variables_of(side) & set(self.ns.spec.given.expressions)):
-            return (
-                f'{context}: a condition compares expressions, and one side reads the given expression '
-                f'{given[0]!r}. {GIVEN_IN_A_CONDITION}'
-            )
-        if carries_variable(side):
-            return (
-                f'{context}: a condition compares expressions, and one side names a variable. Test only '
-                f'parameters and dimension coordinates.'
-            )
-        if calls_dual(side):
-            return (
-                f'{context}: a condition compares expressions, and one side reads a dual. Test only parameters '
-                f'and dimension coordinates.'
-            )
-        if (
-            filled := next((node.fill for node in walk(side) if isinstance(node, Join) and node.fill is not None), None)
-        ) is not None:
-            return (
-                f'{context}: at(missing={filled:g}) is in a condition, and a lookup in a condition does not '
-                f"take 'missing='. The comparison is false where the lookup reads nothing. Leave missing= out."
-            )
-        return None
-
     def _position(self, call: FunctionCallNode, node: ComparisonNode) -> DimensionPosition | None:
         """``position(dim[, within=dimension[column]]) <op> i``: the name a dimension, the dimension table keyed over it."""
         ns, context = self.ns, self.context
-        shape = _position_shape(call)
-        if shape is None:
+        if len(call.args) != 1 or not isinstance(call.args[0], NameNode) or set(call.kwargs) - {'within'}:
             self.errors.append(
                 f'{context}: this position() call is not of the form '
                 f'position(<dim>[, within=<dimension>[<column>]]). Write it in that form.'
             )
             return None
-        dimension, within = shape
+        dimension, within = call.args[0].name, call.kwargs.get('within')
         index = literal_number(node.right)
         if index is None or not index.value.is_integer():
             self.errors.append(
@@ -589,7 +592,7 @@ class ConditionResolver:
         if dimension not in ns.dimensions:
             self.errors.append(
                 f"{context}: position() counts along a dimension's coordinates, and "
-                f"'{dimension}' is {_declared_as(ns, dimension)}. "
+                f"'{dimension}' is {f'a {kind}' if (kind := ns.kind(dimension)) else 'not declared'}. "
                 f'{did_you_mean(dimension, ns.dimensions, label="Dimensions")}'
             )
             return None
@@ -611,9 +614,14 @@ class ConditionResolver:
     def _plain_comparison(self, plain: _Plain) -> Condition | None:
         """``name <op> literal``, or ``table <op> table``; a bare undeclared word on the right is the label it spells."""
         ns, context, left, op = self.ns, self.context, plain.left, plain.op
-        if (refusal := self._column_of_no_table(plain)) is not None:
-            self.errors.append(refusal)
-            return None
+        for side in (plain.left, plain.value):
+            if isinstance(side, _Entry) and side.column is not None and (kind := _side_kind(ns, side)) != 'table':
+                self.errors.append(
+                    ns.unknown(side.name, context, allow_dims=True)
+                    if kind is None
+                    else _no_columns(ns, context, ColumnsNode(side.name, (side.column,)))
+                )
+                return None
         if isinstance(plain.value, _Entry) and (rhs_kind := _side_kind(ns, plain.value)) is not None:
             if rhs_kind == 'table' and _side_kind(ns, left) == 'table':
                 return self._table_pair(left, op, plain.value)
@@ -649,15 +657,6 @@ class ConditionResolver:
                     f"{context}: where references variable '{left.name}'. Test only parameters "
                     f'and dimension coordinates.'
                 )
-        return None
-
-    def _column_of_no_table(self, plain: _Plain) -> str | None:
-        """The refusal for a side written ``name[column]`` where *name* has no dimension table, or ``None``."""
-        for side in (plain.left, plain.value):
-            if isinstance(side, _Entry) and side.column is not None and (kind := _side_kind(self.ns, side)) != 'table':
-                if kind is None:
-                    return self.ns.unknown(side.name, self.context, allow_dims=True)
-                return _no_columns(self.ns, self.context, ColumnsNode(side.name, (side.column,)))
         return None
 
     def _checked_value(
@@ -719,15 +718,6 @@ class ConditionResolver:
             return None
         return column
 
-    def _inequality_rewrite(self, left: _Entry, op: ComparisonOperator, dtype: DeclaredDtype) -> str:
-        """What to write in place of an inequality on a value whose dtype defines none: ``position()`` on an ordered dimension."""
-        if dtype == 'bool':
-            return f"Test the bare name, '{left}' or 'not {left}'"
-        name = left.name
-        if left.column is None and self.ns.kind(name) == 'dimension' and not unordered('', '', name, self.ns.spec):
-            return f'Select members by their place with position({name}) {op} n, or compare it with == or !='
-        return 'Compare it with == or !=, or precompute the comparison as a boolean parameter'
-
     def _typed_literal(
         self, left: _Entry, op: ComparisonOperator, value: float | str, dtype: DeclaredDtype
     ) -> float | str | datetime.date | None:
@@ -739,12 +729,41 @@ class ConditionResolver:
         context = self.context
 
         if op not in ('==', '!=') and dtype not in _INEQUALITY_DTYPES:
-            rewrite = self._inequality_rewrite(left, op, dtype)
+            if dtype == 'bool':
+                rewrite = f"Test the bare name, '{left}' or 'not {left}'"
+            elif (
+                left.column is None
+                and self.ns.kind(left.name) == 'dimension'
+                and not unordered('', '', left.name, self.ns.spec)
+            ):
+                rewrite = (
+                    f'Select members by their place with position({left.name}) {op} n, or compare it with == or !='
+                )
+            else:
+                rewrite = 'Compare it with == or !=, or precompute the comparison as a boolean parameter'
             self.errors.append(f"{context}: '{left}' has dtype '{dtype}', on which {op} is not defined. {rewrite}.")
             return None
 
         if dtype == 'datetime':
-            return self._date(left, op, value)
+            if not isinstance(value, str):
+                self.errors.append(
+                    f"{self.context}: '{left}' is a datetime dimension, so comparing it to "
+                    f'{value!r} compares against 1970-01-01. Quote an ISO date instead: '
+                    f"{left} {op} '2030-01-01'."
+                )
+                return None
+            try:
+                return (
+                    datetime.datetime.fromisoformat(value)
+                    if _HAS_TIME.search(value)
+                    else datetime.date.fromisoformat(value)
+                )
+            except ValueError:
+                self.errors.append(
+                    f"{self.context}: '{left}' is a datetime dimension and {value!r} is not an "
+                    f"ISO date. Write '2030-01-01' or '2030-01-01T06:00'."
+                )
+                return None
         if dtype == 'str' and not isinstance(value, str):
             self.errors.append(
                 f"{context}: '{left}' has dtype 'str', so comparing it to the number "
@@ -761,43 +780,10 @@ class ConditionResolver:
             return None
         return value
 
-    def _date(self, left: _Entry, op: ComparisonOperator, value: float | str) -> datetime.date | None:
-        """The ISO date or datetime a datetime comparison quotes, or ``None`` with the refusal recorded."""
-        if not isinstance(value, str):
-            self.errors.append(
-                f"{self.context}: '{left}' is a datetime dimension, so comparing it to "
-                f'{value!r} compares against 1970-01-01. Quote an ISO date instead: '
-                f"{left} {op} '2030-01-01'."
-            )
-            return None
-        try:
-            return (
-                datetime.datetime.fromisoformat(value)
-                if _HAS_TIME.search(value)
-                else datetime.date.fromisoformat(value)
-            )
-        except ValueError:
-            self.errors.append(
-                f"{self.context}: '{left}' is a datetime dimension and {value!r} is not an "
-                f"ISO date. Write '2030-01-01' or '2030-01-01T06:00'."
-            )
-            return None
-
 
 _HAS_TIME = re.compile(r'[T ]\d')
 
 _INEQUALITY_DTYPES: tuple[DeclaredDtype, ...] = ('float', 'int', 'datetime')
-
-
-def _any_tuple(name: str, members: tuple[str, ...], outside: list[str]) -> str:
-    """The test of the tuples of *name*, counted over the members in *outside*, which the entry is short of."""
-    spelling = tuples_of(name, members)
-    return f'count({spelling}, over={shown(tuple(sorted(outside)))}) >= 1' if outside else spelling
-
-
-def _declared_as(ns: Namespace, name: str) -> str:
-    kind = ns.kind(name)
-    return f'a {kind}' if kind else 'not declared'
 
 
 def _side_kind(ns: Namespace, side: _Entry) -> str | None:
@@ -814,53 +800,9 @@ def _entry(side: ParsedNode) -> _Entry | None:
     return None
 
 
-def _position_shape(call: FunctionCallNode) -> tuple[str, ParsedNode | None] | None:
-    """``(dim, within)`` off a ``position(...)`` call, or ``None`` where the call is not of that shape."""
-    if len(call.args) != 1 or not isinstance(call.args[0], NameNode) or set(call.kwargs) - {'within'}:
-        return None
-    return call.args[0].name, call.kwargs.get('within')
-
-
-def _not_a_condition(context: str, node: ParsedNode) -> str:
-    """Why *node* may not stand where a condition goes: a label, a list and a column test nothing, and arithmetic is a number."""
-    if isinstance(node, KeywordNode):
-        return (
-            f'{context}: {node} is a quoted label, which is compared against one name. Write the name and the '
-            f'comparison before it, as in tech == {node}.'
-        )
-    if isinstance(node, NameListNode):
-        return (
-            f'{context}: [{", ".join(node.names)}] is a list of names, which is allowed only as an operator '
-            f'argument. Name one entry, or compare one.'
-        )
-    return f'{context}: \'{node}\' is a number, and a condition is true or false. Compare it: where: "{node} > 0".'
-
-
-def _decided_count(op: str, value: float) -> str | None:
-    """``'every'`` or ``'no'`` where a count is never negative settles the comparison, ``None`` where the data decides."""
-    if value < 0:
-        return 'every' if op in ('>', '>=', '!=') else 'no'
-    if value == 0 and op in ('>=', '<'):
-        return 'every' if op == '>=' else 'no'
-    return None
-
-
 def _is_number(side: Expression) -> bool:
     """Whether *side* is arithmetic over literals alone — a value the language can fold, and a condition may not test."""
     return all(isinstance(n, Constant | Negate | Add | Multiply | Divide | Power) for n in walk(side))
-
-
-def _not_arithmetic(context: str, side: ColumnsNode | KeywordNode) -> str:
-    """Why a dimension table column or a quoted label may not stand on a side of a comparison of expressions."""
-    if isinstance(side, ColumnsNode):
-        return (
-            f"{context}: '{side}' is a dimension table column in arithmetic. Compare it alone against a literal "
-            f'or a column, or carry the value in a parameter.'
-        )
-    return (
-        f"{context}: '{side.value}' is a quoted label, which is compared against one name. Put the name alone on "
-        f'the other side, or drop the quotes if it is a number.'
-    )
 
 
 def _declared_rhs_error(
