@@ -130,11 +130,6 @@ HUBS = (
 #: terms have no reader without it, and `settings` where the reader may go.
 SUM_HOME = {'Bus_injection': 'network', 'Cycle_angle_sum': 'power_flow'}
 
-#: The component each topic that adds a term is named after.
-TOPIC_PREFIX = {topic: prefix for prefix, topic in PREFIX_TOPIC.items() if prefix[0].isupper()} | {
-    'power_flow': 'Cycle'
-}
-
 Key = tuple[str, str]
 
 
