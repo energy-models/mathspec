@@ -1294,10 +1294,6 @@ class Program:
         yield 'objective', (self.objective.expression,) if self.objective is not None else ()
         yield 'constraint', tuple(side for c in self.constraints.values() for side in (c.lhs, c.rhs))
 
-    def dimension_tables_over(self, dimension: str) -> Mapping[str, DimensionTable]:
-        """The dimension tables with a column over *dimension*, by name."""
-        return Frozen({n: lk for n, lk in self.dimension_tables.items() if dimension in lk.dims})
-
     def mappings_of(self, dimension: str) -> tuple[str, ...]:
         """The mappings that *dimension* is the subject of, sorted by name, and none where it has none."""
         if (table := self.dimension_tables.get(dimension)) is None:
