@@ -579,6 +579,19 @@ capacity of its generator.
 | `domain`                        | `continuous`, `integer` or `binary`. `binary` has fixed bounds of 0 and 1                                                                           | `continuous` |
 | `missing`                       | `absent` or a finite number: what a coordinate outside the `where:` means ([absence](absence.md#missing-on-a-variable))                             | `absent`     |
 
+A `where:` may name another variable, and is true where that variable
+exists. mathspec refuses variables whose `where:` name each other in a cycle,
+because no `where:` on it can be evaluated first. With `where: q` on `p` and
+`where: p` on `q`, mathspec prints:
+
+```text
+Variable 'p': circular `where:` reference: p -> q -> p. Remove one reference.
+```
+
+The chain starts at its first name in sorted order and follows each `where:` to
+the variable it names. A variable named through a
+[named condition](named.md#conditions) is part of the chain too.
+
 A bound is never infinite, so an open side is `null`. mathspec refuses `.inf`
 and `-.inf` at load, and gives `null` as the rewrite:
 
