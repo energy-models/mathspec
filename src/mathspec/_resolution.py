@@ -410,7 +410,7 @@ def resolve_condition(
         one ``BooleanLiteral`` — or ``None`` once anything failed, with the
         problems appended to *errors*.
     """
-    resolved = ConditionResolver(ns, context, errors, frame).build(node)
+    resolved = ConditionResolver(ns, context, errors, frame).read(node)
     return None if resolved is None else Mask(resolved).root
 
 

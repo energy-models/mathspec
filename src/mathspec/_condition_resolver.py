@@ -48,6 +48,7 @@ from mathspec.program import (
     BooleanLiteral,
     ComparisonOperator,
     Condition,
+    ConditionReference,
     Constant,
     CountComparison,
     DimensionComparison,
@@ -71,11 +72,14 @@ from mathspec.program import (
     TranslatedCondition,
     VariableDefined,
     carries_variable,
+    condition_children,
     variables_of,
     walk,
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from mathspec._resolution import Namespace
     from mathspec.program import DeclaredDtype, DimensionTable
     from mathspec.spec import ParameterSpec
@@ -122,6 +126,29 @@ def _any_tuple(name: str, members: tuple[str, ...], outside: list[str]) -> str:
     return f'count({spelling}, over={shown(tuple(sorted(outside)))}) >= 1' if outside else spelling
 
 
+def _tested_everywhere(condition: Condition) -> Iterator[str]:
+    """The parameters *condition* tests by bare name at every coordinate it reads.
+
+    ``at(ch, by=g[h])`` tests ``ch`` only where ``g[h]`` has a label, so a
+    mapping that may have none hides the name under it. A named condition's
+    body is checked where the condition is declared.
+    """
+    match condition:
+        case ParameterDefined(name=name):
+            yield name
+        case JoinedCondition(operand=Mask(root=ParameterDefined()), columns=by) if (
+            by.table.missing_at(by.dropped) != 'refused'
+        ):
+            return
+        case JoinedCondition(operand=mask) | TranslatedCondition(operand=mask) | CountComparison(condition=mask):
+            yield from _tested_everywhere(mask.root)
+        case ConditionReference():
+            return
+        case _:
+            for child in condition_children(condition):
+                yield from _tested_everywhere(child)
+
+
 @dataclass(frozen=True)
 class ConditionResolver:
     """One resolution walk over a condition, and the things every step of it reads.
@@ -162,6 +189,34 @@ class ConditionResolver:
     def _within(self, frame: frozenset[str] | None) -> ConditionResolver:
         """This walk at the operand of a call, whose frame is *frame*."""
         return replace(self, frame=frame)
+
+    def read(self, node: ParsedNode) -> Condition | None:
+        """The condition *node* stands for, or ``None`` with its refusals appended.
+
+        On top of what ``build`` refuses, a bare parameter that is true at
+        every coordinate is refused.
+        """
+        condition = self.build(node)
+        if condition is None:
+            return None
+        refusals = [refusal for name in _tested_everywhere(condition) if (refusal := self._always_true(name))]
+        self.errors.extend(refusals)
+        return None if refusals else condition
+
+    def _always_true(self, name: str) -> str | None:
+        """The refusal of the bare name of a parameter that is not ``bool`` and has every row, or ``None``."""
+        declared = self.ns.spec.parameters.get(name)
+        if declared is None or declared.dtype == 'bool' or not has_every_row(declared):
+            return None
+        rewrite = (
+            f'Declare `missing: absent`, or compare the label: where: "{name} == \'...\'".'
+            if declared.dtype == 'str'
+            else f'Declare `missing: absent` or a value, or compare the value: where: "{name} > 0".'
+        )
+        return (
+            f"{self.context}: '{name}' is declared dtype: {declared.dtype}, and missing: refuses every "
+            f'missing row, so the bare name is true at every coordinate. {rewrite}'
+        )
 
     def build(self, node: ParsedNode) -> Condition | None:
         """The condition *node* stands for, or ``None`` with its refusal appended."""
@@ -204,9 +259,6 @@ class ConditionResolver:
             case None:
                 self.errors.append(ns.unknown(node.name, context, allow_dims=True))
             case 'parameter':
-                if (refusal := self._always_true(node.name)) is not None:
-                    self.errors.append(refusal)
-                    return None
                 return ParameterDefined(node.name, ns.leaf_dims[node.name])
             case 'dimension':
                 members = ns.spec.dimensions[node.name].members
@@ -226,21 +278,6 @@ class ConditionResolver:
                 return VariableDefined(node.name, ns.leaf_dims[node.name])
         return None
 
-    def _always_true(self, name: str) -> str | None:
-        """The refusal of the bare name of a parameter that is not ``bool`` and has every row, or ``None``."""
-        declared = self.ns.spec.parameters.get(name)
-        if declared is None or declared.dtype == 'bool' or not has_every_row(declared):
-            return None
-        rewrite = (
-            f'Declare `missing: absent`, or compare the label: where: "{name} == \'...\'".'
-            if declared.dtype == 'str'
-            else f'Declare `missing: absent` or a value, or compare the value: where: "{name} > 0".'
-        )
-        return (
-            f"{self.context}: '{name}' is declared dtype: {declared.dtype}, and missing: refuses every "
-            f'missing row, so the bare name is true at every coordinate. {rewrite}'
-        )
-
     def _operand(self, call: FunctionCallNode) -> Mask | None:
         """The one condition *call* reads, held to the keywords [`CONDITION_CALLS`][] gives the operator over a condition.
 
@@ -257,12 +294,7 @@ class ConditionResolver:
                 f'{len(call.args)}. Write {usage}.'
             )
             return None
-        operand = call.args[0]
-        if call.name == 'at' and isinstance(operand, NameNode) and self._always_true(operand.name):
-            condition: Condition | None = ParameterDefined(operand.name, self.ns.leaf_dims[operand.name])
-        else:
-            condition = self._within(self._operand_frame(call)).build(operand)
-        if condition is None:
+        if (condition := self._within(self._operand_frame(call)).build(call.args[0])) is None:
             return None
         keys = [f'{key}=' for key in required]
         if missing := [f'{key}=' for key in required if key not in call.kwargs]:
@@ -424,9 +456,7 @@ class ConditionResolver:
 
         The columns are read by the rules an expression's ``at`` is, so the one
         refusal a file meets for a bad read is the same in a ``where:`` and in
-        an expression. A bare parameter with every row reaches here unrefused:
-        it is false where the read finds no label, so it is refused only where
-        the read finds one everywhere.
+        an expression.
         """
         columns = self._expressions.columns_ref(node.kwargs['by'], 'at', 'by')
         by = None if columns is None else self._expressions.lookup(columns, frozenset(mask.dims))
@@ -436,13 +466,6 @@ class ConditionResolver:
             dims = join_dims(by, frozenset(mask.dims), self.context, 'the condition', self.ns.spec)
         except DimensionError as refusal:
             self.errors.append(self.ns.refused_dims(refusal))
-            return None
-        if (
-            isinstance(mask.root, ParameterDefined)
-            and by.table.missing_at(by.dropped) == 'refused'
-            and (always := self._always_true(mask.root.name)) is not None
-        ):
-            self.errors.append(always)
             return None
         return JoinedCondition(mask, by, sorted_dims(dims))
 
