@@ -25,6 +25,8 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
   - A node derives its `dims` from its operands, and only a leaf (`ParameterReference`, `VariableReference`, `Dual`,
     `Label`) takes `dims=`. `Constant`, `Negate`, `Add`, `Multiply`, `Divide`, `Power`, `Sum`, `Join`, `Translate`,
     `WindowSum`, `Cases` and `ExpressionReference` no longer take the `dims=` argument.
+  - `Not`, `And` and `Or` refuse an operand that is not of dtype `bool`, and `Comparison` refuses a side that reads a
+    variable's value or sides of dtypes that do not compare, so a node built by hand holds what a file loads to.
 - fix(language)!: COUNT is refused as an unknown operator ([#1121](https://github.com/energy-models/mathspec/pull/1121))
 - fix(language)!: only the digits 0 to 9 make a number ([#1122](https://github.com/energy-models/mathspec/pull/1122))
 - refactor(api)!: errors and spec export only `__all__` ([#1110](https://github.com/energy-models/mathspec/pull/1110))

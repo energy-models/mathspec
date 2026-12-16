@@ -21,7 +21,24 @@ from typing import get_args
 import pytest
 
 from mathspec import to_spec
-from mathspec.program import Expression, Program, walk, walk_regions
+from mathspec.program import (
+    And,
+    Comparison,
+    Constant,
+    Count,
+    Defined,
+    Expression,
+    Label,
+    Multiply,
+    Not,
+    Or,
+    ParameterReference,
+    Program,
+    Sum,
+    VariableReference,
+    walk,
+    walk_regions,
+)
 
 FIXTURE = Path(__file__).resolve().parent / 'fixtures' / 'every_program_node.yaml'
 
@@ -67,3 +84,55 @@ def test_the_fixture_carries_nothing_the_program_has_no_node_for(kinds):
     """The other direction, so the fixture cannot drift into asserting nothing."""
     reached, declared = kinds
     assert reached <= declared, f'{FIXTURE.name} lowers to {sorted(reached - declared)}, which is not a program node'
+
+
+COST = ParameterReference('cost', dims=('g',))
+ON = ParameterReference('on', dims=('g',), dtype='bool')
+BUILT = VariableReference('x', dims=('g',))
+
+
+@pytest.mark.parametrize(
+    ('build', 'error', 'names'),
+    [
+        pytest.param(lambda: Not(COST), TypeError, 'Not', id='not-of-a-number'),
+        pytest.param(lambda: And(COST, ON), TypeError, 'And', id='and-left-a-number'),
+        pytest.param(lambda: And(ON, COST), TypeError, 'And', id='and-right-a-number'),
+        pytest.param(lambda: Or(COST, ON), TypeError, 'Or', id='or-left-a-number'),
+        pytest.param(lambda: Or(ON, COST), TypeError, 'Or', id='or-right-a-number'),
+        pytest.param(lambda: Comparison(BUILT, '>', Constant(0.0)), ValueError, 'Comparison', id='a-variable-side'),
+        pytest.param(
+            lambda: Comparison(COST, '<', Sum(Multiply(COST, BUILT), ())),
+            ValueError,
+            'Comparison',
+            id='a-variable-deep-in-a-side',
+        ),
+        pytest.param(
+            lambda: Comparison(Label('g', dims=('g',)), '==', Constant(1.0)),
+            TypeError,
+            'Comparison',
+            id='a-label-against-a-number',
+        ),
+        pytest.param(
+            lambda: Comparison(COST, '==', Constant('a')), TypeError, 'Comparison', id='a-number-against-a-label'
+        ),
+    ],
+)
+def test_a_hand_built_condition_the_resolver_never_builds_is_refused(build, error, names):
+    """A node built by hand is held to what resolution decides at load, which the node classes no longer type."""
+    with pytest.raises(error, match=names):
+        build()
+
+
+@pytest.mark.parametrize(
+    'build',
+    [
+        pytest.param(
+            lambda: Comparison(Count(Defined(BUILT), ('g',)), '>=', Constant(1.0)), id='a-count-of-rows-built'
+        ),
+        pytest.param(lambda: Comparison(ON, '==', Constant(1.0)), id='a-bool-against-a-number'),
+        pytest.param(lambda: Not(And(ON, Or(ON, Defined(BUILT)))), id='connectives-of-conditions'),
+    ],
+)
+def test_a_condition_the_resolver_builds_is_admitted(build):
+    """The guards refuse no shape a file loads to: a count reads where a variable is built, not its value."""
+    build()

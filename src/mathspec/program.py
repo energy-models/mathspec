@@ -661,6 +661,16 @@ class Comparison:
     right: Expression
     dtype: ClassVar[DeclaredDtype] = 'bool'
 
+    def __post_init__(self) -> None:
+        for side in (self.left, self.right):
+            if _reads_a_variable(side):
+                raise ValueError(f'Comparison reads data alone, and its side {side!r} reads a variable')
+        if _family(self.left.dtype) != _family(self.right.dtype):
+            raise TypeError(
+                f'Comparison holds sides of one dtype, and {self.left!r} has dtype {self.left.dtype!r} '
+                f'where {self.right!r} has dtype {self.right.dtype!r}'
+            )
+
     @cached_property
     def dims(self) -> tuple[str, ...]:
         """Every dim either side carries, sorted by name."""
@@ -689,6 +699,9 @@ class Not:
     operand: Expression
     dtype: ClassVar[DeclaredDtype] = 'bool'
 
+    def __post_init__(self) -> None:
+        _conditions_only(self, self.operand)
+
     @cached_property
     def dims(self) -> tuple[str, ...]:
         return self.operand.dims
@@ -699,6 +712,9 @@ class And:
     left: Expression
     right: Expression
     dtype: ClassVar[DeclaredDtype] = 'bool'
+
+    def __post_init__(self) -> None:
+        _conditions_only(self, self.left, self.right)
 
     @cached_property
     def dims(self) -> tuple[str, ...]:
@@ -711,6 +727,9 @@ class Or:
     right: Expression
     dtype: ClassVar[DeclaredDtype] = 'bool'
 
+    def __post_init__(self) -> None:
+        _conditions_only(self, self.left, self.right)
+
     @cached_property
     def dims(self) -> tuple[str, ...]:
         return _union(self.left, self.right)
@@ -719,6 +738,25 @@ class Or:
 def _union(*nodes: Expression) -> tuple[str, ...]:
     """Every dim of *nodes*, once, sorted by name."""
     return tuple(sorted({dim for node in nodes for dim in node.dims}))
+
+
+def _conditions_only(node: Not | And | Or, *operands: Expression) -> None:
+    """Refuse an operand of *node* that is no condition, which resolution never builds and the node classes do not type."""
+    for operand in operands:
+        if operand.dtype != 'bool':
+            raise TypeError(f'{type(node).__name__} joins conditions, and {operand!r} has dtype {operand.dtype!r}')
+
+
+def _reads_a_variable(expression: Expression) -> bool:
+    """Whether a variable's value stands under *expression*: under a [`Defined`][] its row is read, as a count may."""
+    if isinstance(expression, VariableReference):
+        return True
+    return not isinstance(expression, Defined) and any(_reads_a_variable(child) for child in children(expression))
+
+
+def _family(dtype: DeclaredDtype) -> str:
+    """What a side of a comparison of *dtype* compares with: a number or a truth with either, a label or a date with its own."""
+    return 'number' if dtype in ('bool', 'int', 'float') else dtype
 
 
 Expression = (
