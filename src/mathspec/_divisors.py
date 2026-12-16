@@ -4,8 +4,9 @@
 
 """The load-time refusal of a divisor that the file itself makes 0.
 
-Two things put that 0 in: a missing row of a ``missing: 0`` parameter, and
-the edge of a shift written ``edge=0``. No data can repair either. A guard
+Three things put that 0 in: a missing row of a ``missing: 0`` parameter, the
+edge of a shift written ``edge=0``, and a lookup written ``missing=0`` where it
+reads nothing. No data can repair any of them. A guard
 spares a divisor of the first kind where it is false at every missing row: a
 conjunct of the ``where`` of the declaration, of the ``when`` of a case, or of
 the mask of a ``missing: absent`` variable that is a factor of the quotient,
@@ -20,6 +21,7 @@ from typing import TYPE_CHECKING
 
 from mathspec.program import (
     Add,
+    And,
     Cases,
     ConditionReference,
     Divide,
@@ -38,6 +40,7 @@ from mathspec.program import (
     WindowSum,
     children,
 )
+from mathspec.spec import MissingBySpec
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
@@ -50,26 +53,36 @@ def zero_divisor_refusals(
     expression: Expression,
     context: str,
     parameters: Mapping[str, ParameterSpec],
-    masks: Mapping[str, Mask | None],
+    guards: Mapping[str, frozenset[str]],
     where: Mask | None = None,
 ) -> list[str]:
     """A refusal for each ``missing: 0`` parameter or ``edge=0`` shift that can make a divisor under *expression* 0.
 
-    *masks* are the ``where`` masks of the variables that are absent outside
-    them, and *where* is the mask of the
+    *guards* holds what [`spared_by`][] reads off the ``where`` mask of each
+    variable that is absent outside it, and *where* is the mask of the
     declaration that holds *expression*. A named expression is not entered:
     it is read over its own frame, so it is checked as its own entry.
     """
-    causes = dict.fromkeys(_zero_divisors(expression, parameters, masks, _spared(where)))
+    causes = dict.fromkeys(_zero_divisors(expression, parameters, guards, spared_by(where)))
     return [f'{context}: the divisor {cause}' for cause in causes]
 
 
-def _missing_zero(name: str) -> str:
-    """Why a missing row of *name* makes the divisor 0, and the three rewrites that remove it."""
+def _missing_zero(name: str, declared: ParameterSpec) -> str:
+    """Why a missing row of *name* makes the divisor 0, and the three rewrites that remove it.
+
+    Under a reading per label, the 0 comes from the keys that read 0, so the rewrite changes those.
+    """
+    guard = f'or guard the quotient with a where such as "{name} > 0".'
+    if not isinstance(declared.missing, MissingBySpec):
+        return (
+            f"contains '{name}', which is declared missing: 0, so a missing row of '{name}' makes the divisor 0. "
+            f'Declare missing: refused, absent, or a value other than 0, {guard}'
+        )
+    keys = declared.missing.keys_reading(0)
+    which = 'the reading' if len(keys) == 1 else 'each reading'
     return (
-        f"contains '{name}', which is declared missing: 0, so a missing row of '{name}' makes the divisor 0. "
-        f'Declare missing: refused, absent, or a value other than 0, or guard the quotient '
-        f'with a where such as "{name} > 0".'
+        f"contains '{name}', whose missing: reads 0 under {' and '.join(keys)}, so a missing row of '{name}' there "
+        f'makes the divisor 0. Change {which} to refused, absent, or a value other than 0, {guard}'
     )
 
 
@@ -78,27 +91,35 @@ def _edge_zero(along: str) -> str:
     return f"is 0 where shift(along={along}, edge=0) vacates. Write edge='wrap', or an edge= value other than 0."
 
 
+def _fill_zero(dimension: str) -> str:
+    """Why an ``at(missing=0)`` makes the divisor 0. No guard spares it, so the rewrite is the fill."""
+    return (
+        f"is 0 where the at(missing=0) through '{dimension}' reads nothing. Leave missing= out, so the row drops "
+        f'there, or write a value other than 0.'
+    )
+
+
 def _zero_divisors(
-    e: Expression, parameters: Mapping[str, ParameterSpec], masks: Mapping[str, Mask | None], spared: frozenset[str]
+    e: Expression, parameters: Mapping[str, ParameterSpec], guards: Mapping[str, frozenset[str]], spared: frozenset[str]
 ) -> Iterator[str]:
     """Why each divisor under *e* can be 0, for each cause *spared* does not leave out."""
     match e:
         case Multiply() | Divide():
             for factor in _factors(e):
                 if isinstance(factor, VariableReference):
-                    spared |= _spared(masks.get(factor.name))
+                    spared |= guards.get(factor.name, frozenset())
             if isinstance(e, Divide) and (cause := _zero_in(e.divisor, parameters, spared)) is not None:
                 yield cause
         case Cases(regions=regions):
             for region in regions:
-                yield from _zero_divisors(region.value, parameters, masks, spared | _spared(region.when))
+                yield from _zero_divisors(region.value, parameters, guards, spared | spared_by(region.when))
             return
         case Sum() | WindowSum() | Translate() | Join():
             spared = frozenset()
         case ExpressionReference():
             return
     for child in children(e):
-        yield from _zero_divisors(child, parameters, masks, spared)
+        yield from _zero_divisors(child, parameters, guards, spared)
 
 
 def _factors(e: Expression) -> tuple[Expression, ...]:
@@ -117,7 +138,8 @@ def _zero_in(e: Expression, parameters: Mapping[str, ParameterSpec], spared: fro
     """Why the file can make *e* 0, or ``None`` where it cannot.
 
     The cause is a ``missing: 0`` parameter not in *spared*, or a shift
-    written ``edge=0``, which no guard spares. A factor, the numerator of a
+    written ``edge=0`` or a lookup written ``missing=0``, which no guard
+    spares. A factor, the numerator of a
     quotient, the base of a power, and the operand of a sum, a shift, a lookup
     or a named expression make *e* 0 where they are 0; a sum of terms only
     where every term is, so ``p + 1`` never is; a case where any region is.
@@ -125,10 +147,13 @@ def _zero_in(e: Expression, parameters: Mapping[str, ParameterSpec], spared: fro
     match e:
         case ParameterReference(name=name):
             declared = parameters.get(name)
-            zero = declared is not None and declared.missing == 0 and name not in spared
-            return _missing_zero(name) if zero else None
+            if declared is None or 0 not in declared.readings or name in spared:
+                return None
+            return _missing_zero(name, declared)
         case Translate(along=along, fill=fill) if fill == 0:
             return _edge_zero(along)
+        case Join(columns=columns, fill=fill) if fill == 0:
+            return _fill_zero(columns.name)
         case Sum(operand=operand) | WindowSum(operand=operand) | Translate(operand=operand) | Join(operand=operand):
             return _zero_in(operand, parameters, frozenset())
         case Negate(operand=operand) | ExpressionReference(body=operand):
@@ -144,28 +169,32 @@ def _zero_in(e: Expression, parameters: Mapping[str, ParameterSpec], spared: fro
             return cause if cause is not None and _zero_in(right, parameters, spared) is not None else None
         case Cases(regions=regions):
             return next(
-                (c for r in regions if (c := _zero_in(r.value, parameters, spared | _spared(r.when)))),
+                (c for r in regions if (c := _zero_in(r.value, parameters, spared | spared_by(r.when)))),
                 None,
             )
     return None
 
 
-def _spared(mask: Mask | None) -> frozenset[str]:
+def spared_by(mask: Mask | None) -> frozenset[str]:
     """The parameters whose every missing row *mask* leaves out, read off its ``AND`` spine."""
-    if mask is None:
-        return frozenset()
-    return frozenset(name for conjunct in mask.conjuncts for name in _left_out(conjunct))
+    return frozenset() if mask is None else _left_out(mask.root)
 
 
-def _left_out(conjunct: Condition) -> frozenset[str]:
-    """The parameter a conjunct is false at wherever its row is missing and it reads as 0."""
-    match conjunct:
+def _left_out(condition: Condition) -> frozenset[str]:
+    """The parameters *condition* is false at wherever their row is missing and reads as 0, down its ``AND`` spine.
+
+    A named condition's body was folded when the entry was read, so its spine
+    is read as it stands.
+    """
+    match condition:
+        case And(left=left, right=right):
+            return _left_out(left) | _left_out(right)
         case ParameterDefined(name=name):
             return frozenset({name})
         case ParameterComparison(name=name, op=op, value=float() | int() as value) if not _holds(0.0, op, value):
             return frozenset({name})
         case ConditionReference(body=body):
-            return _spared(Mask(body))
+            return _left_out(body)
     return frozenset()
 
 

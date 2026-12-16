@@ -13,6 +13,10 @@ data it is to that file, and `merge` folds the reading into the definition.
 from __future__ import annotations
 
 import copy
+import json
+import os
+import subprocess
+import sys
 from typing import Any
 
 import pytest
@@ -126,12 +130,101 @@ def test_a_named_condition_declares_no_frame():
         to_spec(varied(CORE, **young))
 
 
-def test_a_variable_that_asks_through_a_named_condition_whether_it_exists_is_refused():
-    """The condition resolver refused the bare name only: a named condition is read under its own name."""
-    with pytest.raises(
-        LanguageError, match=r"variable 'p' asks whether it exists in its own `where:`, through a named condition"
-    ):
-        to_spec(varied(CORE, **{'conditions.live': 'p', 'variables.p.where': 'live'}))
+@pytest.mark.parametrize(
+    ('patch', 'chain'),
+    [
+        pytest.param({'conditions.live': 'p', 'variables.p.where': 'live'}, 'p -> p', id='itself-through-a-condition'),
+        pytest.param({'variables.p.where': 'count(p, over=period) >= 1'}, 'p -> p', id='itself-under-an-operator'),
+        pytest.param({'variables.p.where': 'q', 'variables.q': {'dims': FRAME, 'where': 'p'}}, 'p -> q -> p', id='two'),
+        pytest.param(
+            {
+                'conditions.q_exists': 'q',
+                'variables.p.where': 'q_exists',
+                'variables.q': {'dims': FRAME, 'where': 'p'},
+            },
+            'p -> q -> p',
+            id='two-through-a-condition',
+        ),
+        pytest.param(
+            {
+                'variables.p.where': 'r',
+                'variables.q': {'dims': FRAME, 'where': 'p'},
+                'variables.r': {'dims': FRAME, 'where': 'q'},
+            },
+            'p -> r -> q -> p',
+            id='three',
+        ),
+        pytest.param(
+            {
+                'variables.p.where': 'r',
+                'variables.q': {'dims': FRAME, 'where': 'r'},
+                'variables.r': {'dims': FRAME, 'where': 'q'},
+            },
+            'q -> r -> q',
+            id='two-behind-a-third',
+        ),
+    ],
+)
+def test_variables_whose_where_name_each_other_in_a_cycle_are_refused(patch, chain):
+    """A variable's `where:` decides where it exists, so a cycle of them decides nothing.
+
+    Only a bare variable naming itself was refused: two or three variables
+    whose `where:` named each other loaded. The refusal names the cycle
+    from its first name in sorted order.
+    """
+    first = chain.split()[0]
+    with pytest.raises(LanguageError, match=rf"Variable '{first}': circular `where:` reference: {chain}\. Remove one"):
+        to_spec(varied(CORE, **patch))
+
+
+TWO_CYCLES = {
+    'variables.a': {'dims': FRAME, 'where': 'x AND u'},
+    'variables.x': {'dims': FRAME, 'where': 'y'},
+    'variables.y': {'dims': FRAME, 'where': 'x'},
+    'variables.u': {'dims': FRAME, 'where': 'v'},
+    'variables.v': {'dims': FRAME, 'where': 'u'},
+}
+REFUSE = (
+    'import json, sys\n'
+    'from mathspec import to_spec\n'
+    'from mathspec.errors import LanguageError\n'
+    'try:\n'
+    '    to_spec(json.load(sys.stdin))\n'
+    'except LanguageError as e:\n'
+    '    print(e)\n'
+)
+
+
+def test_two_separate_where_cycles_are_named_the_same_under_every_hash_seed():
+    """With two cycles in one file the refusal named whichever the hash seed reached first."""
+    model = json.dumps(varied(CORE, **TWO_CYCLES))
+    messages = {
+        subprocess.run(
+            [sys.executable, '-c', REFUSE],
+            input=model,
+            env={**os.environ, 'PYTHONHASHSEED': str(seed)},
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        for seed in range(10)
+    }
+    assert len(messages) == 1, f'the cycle named changes with the hash seed: {messages}'
+    assert "Variable 'u': circular `where:` reference: u -> v -> u. Remove one reference." in messages.pop()
+
+
+def test_a_chain_of_variables_whose_where_name_the_next_loads():
+    spec = to_spec(
+        varied(
+            CORE,
+            **{
+                'variables.q': {'dims': FRAME, 'where': 'p'},
+                'variables.r': {'dims': FRAME, 'where': 'q AND p'},
+            },
+        )
+    )
+    where = spec.program.variables['r'].where
+    assert where is not None and {a.name for a in where.atoms} == {'p', 'q'}, 'r exists where p and q both do'
 
 
 def test_a_named_condition_may_ask_whether_another_variable_exists():

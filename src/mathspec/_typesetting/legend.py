@@ -21,6 +21,7 @@ from mathspec.program import (
     DimensionPosition,
     ExpressionComparison,
     JoinedCondition,
+    MissingBy,
     Translate,
     TranslatedCondition,
     WindowSum,
@@ -32,7 +33,7 @@ if TYPE_CHECKING:
 
     from mathspec._typesetting.format import Format, OperatorName
     from mathspec._typesetting.symbols import Symbols
-    from mathspec.program import Expression, Mask, ParameterMissing, Program, Relation
+    from mathspec.program import Expression, Mask, ParameterMissing, ParameterReading, Program
 
 TranslationPolicy = Literal['plain', 'wrap', 'edge']
 
@@ -54,7 +55,7 @@ class Noticed:
 
     Attributes:
         policies: Each translation policy some ``shift`` or ``sum_back`` prints.
-        grouped: Whether some translation is counted inside a relation's group.
+        grouped: Whether some translation is counted inside the group of a mapping.
         positions: Each form a ``position()`` prints in.
         numeric_coordinates: Each dimension whose index is compared against a
             number, where "position 3" and "the coordinate 3" are both
@@ -122,6 +123,8 @@ def notice(program: Program) -> Noticed:
 
 _NO_ROW = 'where the data has no row'
 
+_NO_LABEL = 'where the data gives no label'
+
 _MASKED_OUT = 'where the mask leaves it out'
 
 
@@ -133,6 +136,7 @@ class Legend:
     symbols: Symbols
     format: Format
     parameter_masks: Mapping[str, str] = field(default_factory=dict)
+    variable_ranges: Mapping[str, list[str]] = field(default_factory=dict)
 
     def _op(self, name: OperatorName) -> str:
         return self.format.operators[name]
@@ -147,7 +151,8 @@ class Legend:
         sets = [
             self._item(
                 self.symbols.set[d],
-                f'index {fmt.math(self.symbols.index[d])} {fmt.dash} {fmt.mono(d)}{self._coords(d, noticed)}',
+                f'index {fmt.math(self.symbols.index[d])} {fmt.dash} {fmt.mono(d)}{self._alias_of(d)}'
+                f'{self._coords(d, noticed)}',
                 entry.description,
             )
             for d, entry in program.dimensions.items()
@@ -163,7 +168,7 @@ class Legend:
         variables = [
             self._item(
                 self.symbols.name[v],
-                f'{fmt.mono(v)}{self._over(list(entry.dims))}{self._missing(entry.missing, "absent", _MASKED_OUT)}',
+                f'{fmt.mono(v)}{self._over(self.variable_ranges.get(v, list(entry.dims)))}{self._missing(entry.missing, "absent", _MASKED_OUT)}',
                 entry.description,
             )
             for v, entry in program.variables.items()
@@ -248,44 +253,73 @@ class Legend:
 
     def _missing(self, value: ParameterMissing, default: str = 'refused', where: str = _NO_ROW) -> str:
         """What *where* means: the reading or the value ``missing:`` names, and nothing for the *default* reading."""
+        if isinstance(value, MissingBy):
+            return f', {where}: {self._by(value)}'
         if value == default:
             return ''
+        return f', {self._reading(value)} {where}'
+
+    def _reading(self, value: ParameterReading) -> str:
+        """A reading as the file spells it: a word or a flag in code, a number in math."""
         if isinstance(value, str | bool):
-            shown = self.format.mono(str(value).lower())
-        else:
-            shown = self.format.math(number(value, self.format))
-        return f', {shown} {where}'
+            return self.format.mono(str(value).lower())
+        return self.format.math(number(value, self.format))
 
-    def _signature(self, name: str, lk: Relation) -> str:
-        """A relation in the legend: a function from its key sets to its value sets, or a relation inside the product."""
+    def _by(self, value: MissingBy) -> str:
+        """Each reading with the labels of ``by[column]`` that take it, by label, and ``otherwise`` last."""
+        labels: dict[ParameterReading, list[str]] = {}
+        for label, reading in value.fill.items():
+            labels.setdefault(reading, []).append(self.format.mono(label))
+        column = self.format.mono(f'{value.by}[{value.column}]')
+        cases = [
+            f'{self._reading(reading)} where {column} is {" or ".join(named)}' for reading, named in labels.items()
+        ]
+        return ', '.join([*cases, f'{self._reading(value.otherwise)} otherwise'])
 
-        def product(roles: Iterable[str]) -> str:
-            return self.format.joined([self.symbols.set[lk.dim(r)] for r in roles], self._op('times'))
+    def _mappings(self, dim: str) -> list[tuple[str, str]]:
+        """Each mapping from *dim* or onto it, as its subject and its name, in the order of the dimension tables."""
+        return [
+            (subject, column)
+            for subject, table in self.program.dimension_tables.items()
+            for column in self.program.mappings_of(subject)
+            if dim in (subject, table.dim(column))
+        ]
 
-        if lk.values:
-            return f'{self.format.upright(name)}: {product(lk.key)} {self._op("maps_to")} {product(lk.values)}'
-        return f'{self.format.upright(name)} {self._op("subset_of")} {product(lk.roles)}'
+    def _signature(self, subject: str, mapping: str) -> str:
+        """A mapping in the legend: a function from its subject into its dimension, ``bus: G → B``."""
+        into = self.symbols.set[self.program.dimension_tables[subject].dim(mapping)]
+        return f'{self.format.upright(mapping)}: {self.symbols.set[subject]} {self._op("maps_to")} {into}'
+
+    def _alias_of(self, dim: str) -> str:
+        """``, an alias of region`` for an alias, which shares the set symbol of the dimension it aliases."""
+        alias = self.program.dimensions[dim].alias
+        return '' if alias is None else f', an alias of {self.format.mono(alias)}'
 
     def _coords(self, dim: str, noticed: Noticed) -> str:
-        """The dimension's carried structure: the labels its ``one_of`` allows, each relation with a column over it, as the map or relation it is, and each map that may leave a key out.
+        """The dimension's carried structure: the labels its ``one_of`` allows, the product of its members, each mapping from it or onto it, and each mapping that may give no label.
 
         The dtype is named only where an equation compared the index against a
         number, the one place "position 3" and "the coordinate 3" are both
         readings of a line.
         """
-        carried = self.program.relations_of(dim)
+        dimensions = self.program.dimensions
+        carried = self._mappings(dim)
         clauses = []
         if dim in noticed.numeric_coordinates:
             clauses.append(f' ({self.format.mono(self.program.dimensions[dim].dtype)} coordinates)')
         if (labels := self.program.dimensions[dim].one_of) is not None:
             clauses.append(f' (labels {", ".join(self.format.mono(m) for m in labels)})')
+        if members := dimensions[dim].over:
+            product = self.format.joined([self.symbols.set[d] for d in members], self._op('times'))
+            holds = self._op('subset_of' if dimensions[dim].missing == 'absent' else 'equal')
+            clauses.append(f', {self.format.math(f"{self.symbols.set[dim]} {holds} {product}")}')
         if carried:
-            maps = self.format.joined([self._signature(c, lk) for c, lk in carried.items()], '')
+            maps = self.format.joined([self._signature(subject, mapping) for subject, mapping in carried], '')
             clauses.append(f' with {self.format.math(maps)}')
             clauses.extend(
-                f', {self.format.mono(c)} is {self.format.mono("absent")} {_NO_ROW}'
-                for c, lk in carried.items()
-                if lk.missing == 'absent'
+                f', {self.format.mono(f"{subject}[{mapping}]")} is {self.format.mono("absent")} {_NO_LABEL}'
+                for subject, mapping in carried
+                if mapping in self.program.dimension_tables[subject].partial
             )
         return ''.join(clauses)
 
@@ -296,7 +330,7 @@ class Legend:
         holds no claim the language reference does not already make.
         """
         fmt, dash = self.format, self.format.dash
-        relation = fmt.apply(fmt.upright('relation'), 't')
+        mapping = fmt.apply(fmt.upright('mapping'), 't')
         shifted, t = fmt.math('t-k'), fmt.math('t')
         items = []
         if 'wrap' in noticed.policies:
@@ -312,8 +346,8 @@ class Legend:
         if noticed.grouped:
             items.append(
                 LegendItem(
-                    f't {fmt.superscript(self._op("cyclic_minus"), relation)} k',
-                    f'{fmt.mono("within=relation[...]")} {dash} {shifted} inside the group of {t}',
+                    f't {fmt.superscript(self._op("cyclic_minus"), mapping)} k',
+                    f'{fmt.mono("within=dimension[...]")} {dash} {shifted} inside the group of {t}',
                 )
             )
         if noticed.positions:
@@ -326,8 +360,8 @@ class Legend:
         if 'grouped' in noticed.positions:
             items.append(
                 LegendItem(
-                    fmt.apply(fmt.subscript(self._op('position'), [relation]), 't'),
-                    f'{fmt.mono("position(within=relation[...])")} {dash} the position of {t} inside its group',
+                    fmt.apply(fmt.subscript(self._op('position'), [mapping]), 't'),
+                    f'{fmt.mono("position(within=dimension[...])")} {dash} the position of {t} inside its group',
                 )
             )
         if 'from_end' in noticed.positions:

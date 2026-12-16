@@ -14,7 +14,7 @@ from __future__ import annotations
 import pytest
 
 from mathspec.errors import SchemaError
-from mathspec.program import Translate, VariableReference, WindowSum, walk
+from mathspec.program import Join, Translate, VariableReference, WindowSum, walk
 from tests.fixtures import SMALL_MODEL, expanded, spec_of, varied
 
 #: A set over a bounded member, which is the smallest model `expand('sos')` acts on.
@@ -22,6 +22,7 @@ PICKED = varied(
     SMALL_MODEL,
     **{
         'parameters.floor': {'dims': ['g']},
+        'parameters.ch': {'dims': ['h']},
         'variables.p.bounds': {'lower': 0, 'upper': 10},
         'constraints': {'used': {'dims': ['g'], 'expression': 'p <= c'}},
         'sos': {'pick': {'variable': 'p', 'along': 'g', 'type': 1}},
@@ -66,6 +67,11 @@ CURVE = {
             {'lower': 'floor', 'upper': 'c'},
             {'pick_nonzero': 'p <= c * (pick_seg)', 'pick_nonzero_below': 'p >= floor * (pick_seg)'},
             id='a-bound-the-data-carries-is-a-coefficient-like-any-other',
+        ),
+        pytest.param(
+            {'lower': 0, 'upper': 'at(ch, by=g[h])'},
+            {'pick_nonzero': 'p <= at(ch, by=g[h]) * (pick_seg)'},
+            id='a-bound-looked-up-through-a-mapping-is-a-coefficient-too',
         ),
     ],
 )
@@ -136,6 +142,19 @@ def test_a_set_refuses_an_assumption_its_expansion_writes():
         "Sos 'pick': its expansion writes assumption 'pick_bounded', which this file already declares under "
         "'assumptions:'. Rename one of them." in str(refused.value)
     )
+
+
+def test_a_bound_looked_up_through_an_absent_mapping_is_absent_where_the_mapping_has_no_row():
+    """`missing: absent` on `g[h]` leaves `at(ch, by=g[h])` with no value at a member `g[h]` has no row for.
+
+    The bound then leaves that side open there, and the linking row that
+    multiplies by it is absent, as for a `missing: absent` parameter.
+    """
+    spec = spec_of(varied(PICKED, **{'mappings.g.h.missing': 'absent', 'variables.p.bounds.upper': 'at(ch, by=g[h])'}))
+    upper = spec.program.variables['p'].upper
+
+    assert isinstance(upper, Join) and upper.columns.table.partial == ('h',), 'the bound reads the mapping as declared'
+    assert spec.expand('sos').constraints['pick_nonzero'].expression == 'p <= at(ch, by=g[h]) * (pick_seg)'
 
 
 def test_a_set_carries_no_coefficient_of_its_own():

@@ -59,8 +59,8 @@ def test_no_definition_refers_only_to_itself():
         pytest.param('ObjectiveSpec', 'sense', spec.ObjectiveSense, id='sense'),
         pytest.param('VariableSpec', 'domain', spec.VariableDomain, id='domain'),
         pytest.param('VariableSpec', 'missing', Literal['absent'], id='variable-missing'),
-        pytest.param('RelationSpec', 'missing', spec.RelationMissing, id='relation-missing'),
-        pytest.param('ParameterSpec', 'missing', spec.RelationMissing, id='parameter-missing'),
+        pytest.param('MappingSpec', 'missing', spec.LabelMissing, id='mapping-missing'),
+        pytest.param('ParameterSpec', 'missing', spec.LabelMissing, id='parameter-missing'),
         pytest.param('ParameterSpec', 'dtype', spec.ParameterDtype, id='parameter-dtype'),
         pytest.param('DimensionSpec', 'dtype', spec.DimensionDtype, id='dimension-dtype'),
         pytest.param('PiecewiseSpec', 'method', spec.PiecewiseMethod, id='method'),
@@ -80,18 +80,18 @@ def test_a_closed_vocabulary_is_published_as_an_enum(entry, field, alias):
     ('entry', 'default'),
     [
         pytest.param('ParameterSpec', 'refused', id='parameter'),
-        pytest.param('RelationSpec', 'refused', id='relation'),
+        pytest.param('MappingSpec', 'refused', id='mapping'),
         pytest.param('VariableSpec', 'absent', id='variable'),
     ],
 )
 def test_the_schema_publishes_the_reading_a_file_gets_by_leaving_missing_out(entry, default):
-    """The parameter and the relation hold `None` until read, and the schema published that `null`, not `refused`."""
+    """The parameter and the mapping hold `None` until read, and the schema published that `null`, not `refused`."""
     published = json.loads(schema.PATH.read_text())['$defs'][entry]['properties']['missing']
     assert published['default'] == default
 
 
 def test_the_piecewise_method_vocabulary_has_one_home():
-    """`PiecewiseMethod` types the field and `PIECEWISE_METHODS` says what each emits."""
-    assert set(get_args(spec.PiecewiseMethod)) == set(spec.PIECEWISE_METHODS), (
+    """`PiecewiseMethod` types the field and `_PIECEWISE_METHODS` says what each emits."""
+    assert set(get_args(spec.PiecewiseMethod)) == set(spec._PIECEWISE_METHODS), (
         'the typed methods and the emitting ones disagree, so a method is accepted that emits nothing or the reverse'
     )

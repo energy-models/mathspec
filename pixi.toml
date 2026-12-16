@@ -42,15 +42,16 @@ uv = "*"
 # has none of them. Keep the two lists in step; the floors are argued for in
 # pyproject.toml.
 [package.run-dependencies]
-pydantic = ">=2.1"
-pyparsing = ">=3.1"
-pyyaml = ">=6.0"
+lark = ">=1.1.3"
+pydantic = ">=2.12"
+pyyaml = ">=6.0.1"
 
 [dependencies]
 math-spec = { path = "." }
 
 [feature.test.dependencies]
 pytest = ">=8"
+pyparsing = ">=3.1"
 pytest-cov = ">=6"
 # `-n auto` for the suite — what the `test` task passes. Deliberately not in
 # `addopts`: `-x`, `--pdb` and readable single-test output all want one

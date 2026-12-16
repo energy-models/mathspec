@@ -33,16 +33,17 @@ SURFACE = frozenset(
         'to_spec', 'spec', 'program', 'errors',
         # the verdicts a consumer asks for rather than re-deriving
         'advice',
-        # typesetting, and the two inputs it takes
+        # typesetting, the two inputs it takes, and the symbols it prints with
         'typeset', 'typeset_line', 'to_latex', 'to_typst', 'to_markdown', 'FormatName', 'SymbolTable',
+        'typeset_symbols', 'Symbols',
         # the three file-level verbs: peers composed, patches laid over a base, and names changed
         'merge', 'override', 'rename',
     }
 )  # fmt: skip
 
-#: What the top level holds besides functions: the three modules, and the two
-#: things a consumer builds or names to pass to `typeset`.
-NOT_CALLED = frozenset({'spec', 'program', 'errors', 'FormatName', 'SymbolTable'})
+#: What the top level holds besides functions: the three modules, the two
+#: things a consumer builds or names to pass to `typeset`, and what `typeset_symbols` returns.
+NOT_CALLED = frozenset({'spec', 'program', 'errors', 'FormatName', 'SymbolTable', 'Symbols'})
 
 #: The names `mathspec.spec` exports without defining them.
 SPEC_REEXPORTS = frozenset({'BUILTIN_NAMES'})
@@ -120,11 +121,18 @@ def _defined_by(module: object) -> set[str]:
     return {n for n in names if not n.startswith('_')}
 
 
-def test_the_program_module_exports_everything_it_defines():
-    """`mathspec.__all__` exports the module, so this is the consumers' surface — both
-    directions, so a public name added without a decision fails here."""
-    declared = set(program.__all__)
-    defined = _defined_by(program)
+@pytest.mark.parametrize(
+    ('module', 'reexports'),
+    [
+        pytest.param(spec, SPEC_REEXPORTS, id='spec'),
+        pytest.param(program, frozenset(), id='program'),
+        pytest.param(errors, frozenset(), id='errors'),
+    ],
+)
+def test_a_public_module_exports_exactly_what_it_defines(module, reexports):
+    """The API pages render every public name a module defines, so a name defined without a decision fails here."""
+    declared = set(module.__all__)
+    defined = _defined_by(module) | reexports
     assert declared == defined, (
         f'only in __all__: {sorted(declared - defined)}; defined but unexported: {sorted(defined - declared)}'
     )
@@ -136,16 +144,6 @@ def test_the_top_level_is_what_a_consumer_calls():
     assert not held, f'not a function, so not top level: {sorted(held)}'
     modules = {n for n in mathspec.__all__ if isinstance(getattr(mathspec, n), types.ModuleType)}
     assert modules == {'spec', 'program', 'errors'}, f'the top level re-exports {sorted(modules)}'
-
-
-def test_the_spec_module_exports_every_class_it_defines():
-    """`Spec` hands out its parts, so each one is public: a `*Spec` class added without a decision fails here."""
-    declared = set(spec.__all__)
-    classes = {n for n, obj in vars(spec).items() if inspect.isclass(obj) and obj.__module__ == spec.__name__}
-    public = {n for n in classes if not n.startswith('_')}
-    assert public <= declared, f'defined but unexported: {sorted(public - declared)}'
-    stray = declared - _defined_by(spec) - SPEC_REEXPORTS
-    assert not stray, f'exported but neither defined nor a pinned re-export: {sorted(stray)}'
 
 
 def test_the_errors_module_exports_the_error_tree():

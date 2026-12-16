@@ -30,8 +30,8 @@ TARGET_ONLY = varied(
     objective={'sense': 'minimize', 'expression': 'sum(p * c)'},
 )
 
-#: The same with the relation gone, so nothing reaches ``h`` at all.
-UNREACHED = varied(TARGET_ONLY, relations={})
+#: The same with the mapping gone, so nothing reaches ``h`` at all.
+UNREACHED = varied(TARGET_ONLY, mappings={})
 
 #: A curve on ``p``, so the program of the file as written carries a piecewise entry and
 #: the program of its expansion carries the rows. The objective drives ``p``
@@ -49,15 +49,18 @@ CURVED = varied(
 def test_a_dimension_nothing_reaches_is_named():
     (note,) = advice(UNREACHED)
     assert (note.kind, note.subject) == ('never-an-axis', 'h')
-    assert "dimension 'h' is never used" in str(note)
+    assert str(note) == (
+        "dimension 'h' is never used: nothing is indexed by it, nothing sums into it, and no mapping is declared "
+        'under it or names it as its dim:. Remove it, or keep it if the entries that use it are still to be written.'
+    )
 
 
 @pytest.mark.parametrize(
     'patch',
     [
-        pytest.param({}, id='targeted-by-a-relation'),
+        pytest.param({}, id='targeted-by-a-mapping'),
         pytest.param(
-            {'constraints': {'cap': {'dims': ['h'], 'expression': 'sum(p, over=g, by=lk[h]) <= k'}}},
+            {'constraints': {'cap': {'dims': ['h'], 'expression': 'sum(p, over=g, by=g[h]) <= k'}}},
             id='grouping-into-it',
         ),
         pytest.param({'variables.r': {'dims': ['h']}}, id='indexing-by-it'),
@@ -65,7 +68,7 @@ def test_a_dimension_nothing_reaches_is_named():
 )
 def test_a_dimension_something_reaches_is_in_use(patch):
     assert not advice(varied(TARGET_ONLY, **patch)), (
-        'a dimension a relation targets, an entry indexes or a grouping groups by is in use'
+        'a dimension a mapping targets, an entry indexes or a grouping groups by is in use'
     )
 
 

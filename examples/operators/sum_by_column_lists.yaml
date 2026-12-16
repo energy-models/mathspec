@@ -3,17 +3,20 @@
 # SPDX-License-Identifier: MIT
 
 description: >-
-  Several key and value columns: `sum(array, over=[dim, …], by=relation[c, …])`
-  joins on both key columns and groups by both value columns.
+  Several members and mappings: `sum(array, over=[dim, …], by=dimension[c, …])`
+  joins on both members and groups by both mappings.
 
 dimensions:
   generator: { dtype: str }
   period: { dtype: int }
   bus: { dtype: str }
   technology: { dtype: str }
+  slot_of: { over: [generator, period], missing: refused }
 
-relations:
-  slot_of: { key: [generator, period], values: [bus, technology] }
+mappings:
+  slot_of:
+    bus: { dim: bus }
+    technology: { dim: technology }
 
 parameters:
   cap: { dims: [bus, technology] }

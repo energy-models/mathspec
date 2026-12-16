@@ -160,12 +160,6 @@ The same least-cost dispatch as `piecewise.yaml`, with each generator's cost cur
 
 #### Assumptions
 
-**`cost_curve_complete`**
-
-```math
-\mathrm{x}_{b,g} \text{ is defined} \wedge \mathrm{y}_{b,g} \text{ is defined} \qquad \forall\, b \in \mathcal{B},\ g \in \mathcal{G}
-```
-
 **`cost_curve_increasing`**
 
 ```math
@@ -181,6 +175,6 @@ The same least-cost dispatch as `piecewise.yaml`, with each generator's cost cur
 **`cost_curve_breakpoints`**
 
 ```math
-\lvert \{ b \in \mathcal{B} \,:\, \mathrm{x}_{b,g} \text{ is defined} \} \rvert \ge 2 \qquad \forall\, g \in \mathcal{G}
+\lvert \{ b \in \mathcal{B} \,:\, \mathrm{pos}(b) > 0 \} \rvert \ge 1
 ```
 <!-- gallery:end -->

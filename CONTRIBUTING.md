@@ -71,7 +71,7 @@ so it also works as the line you add to `CHANGELOG.md` by hand. It must be a
 
 feat(language): a coordinate may declare its own label space
 fix(parser): a where clause with a trailing comma loads
-docs(language): a comparison on a relation is false where the relation has no row
+docs(language): a comparison on a mapping is false where it has no label
 ```
 
 A `feat`, `fix`, `perf`, `refactor`, `docs` or `revert` PR adds its title,

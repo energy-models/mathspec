@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING
 
 from mathspec._typesetting import to_markdown
 from mathspec._validation import to_spec
-from mathspec.spec import PIECEWISE_METHODS
+from mathspec.spec import _PIECEWISE_METHODS
 from tools._page import ROOT, sidecar_for, splice, split_math, without_header
 from tools._page import main as page_main
 
@@ -32,7 +32,7 @@ MODEL = ROOT / 'tests' / 'typesetting' / 'golden' / 'model.yaml'
 
 #: One spec per ``method:``, because each states the curve its own way, and a
 #: section showing one of them would be showing part of the construct. ``tests/test_docs.py`` holds these keys to
-#: :data:`mathspec.spec.PIECEWISE_METHODS`, so a method added to the
+#: :data:`mathspec.program.PiecewiseMethod`, so a method added to the
 #: language arrives here or the page stops claiming to be all of them.
 #:
 #: They come from real specs rather than from the fixture because a caption
@@ -47,7 +47,7 @@ PIECEWISE = {
 }
 BEGIN, END = '<!-- notation:begin -->', '<!-- notation:end -->'
 
-#: The sections of the fixture that declare math. ``dimensions``, ``relations``
+#: The sections of the fixture that declare math. ``dimensions``, ``mappings``
 #: and ``parameters`` are absent on purpose: they declare no equation, and what
 #: they print is the legend, which the page shows once rather than a row at a
 #: time.
@@ -65,6 +65,9 @@ FAMILIES: dict[str, dict[str, str]] = {
         'p': 'Lower and upper bounds',
         'spill': 'Lower bound only',
         'slack': 'Upper bound only',
+        'bus_out': 'Bound looked up through a mapping',
+        'site_out': 'Variable over a dimension with members',
+        'routed': 'Variable narrowed by a dimension with members',
         'theta': 'Unbounded variable',
         'on': 'Binary domain',
         'units': 'Bounded integer domain',
@@ -80,25 +83,31 @@ FAMILIES: dict[str, dict[str, str]] = {
     'Objective': {
         'objective': 'Products and powers in the objective',
     },
-    'Relations': {
-        'balance': 'Sum through a relation',
+    'Mappings': {
+        'balance': 'Sum through a mapping',
         'total': 'Sum over every dimension',
-        'lookup': '`at` through a relation',
-        'grouped_once': 'Sum into two value columns',
-        'looked_up_once': '`at` through two value columns',
-        'within_bus': 'Shift within one value column',
-        'relational': 'Sum through a bare relation',
-        'connected': 'Bare relation as a condition',
-        'representative': 'Map into its own dimension',
-        'zonal': 'Sum through a two-key map',
-        'zonal_history': 'Sum over the other key of a two-key map',
-        'zonal_membership': 'Sum between the two keys of a map',
-        'zonal_lookup': '`at` through a two-key map',
+        'lookup': '`at` through a mapping',
+        'lookup_filled': '`at` with `missing=`',
+        'representative_filled': '`at` of a variable with `missing=`',
+        'grouped_once': 'Sum through two mappings',
+        'looked_up_once': '`at` through two mappings',
+        'within_bus': 'Shift within one mapping',
+        'wired': 'Sum through the members of a dimension',
+        'connected': 'Dimension with members as a condition',
+        'routed_total': 'Sum of a variable narrowed by a dimension with members',
+        'representative': 'Mapping onto its own dimension',
+        'flow_angle': 'Alias of a dimension',
+        'exchanged': 'Sum under an alias of its dimension',
+        'zonal': 'Sum through a mapping of a dimension with members',
+        'zonal_history': 'Sum over the other member',
+        'zonal_membership': 'Sum between the two members',
+        'zonal_lookup': '`at` through a mapping of a dimension with members',
+        'zonal_spread': '`at` spread onto the members of a dimension',
+        'site_share': '`at` onto the members of a dimension',
     },
     'Arithmetic and literals': {
         'arithmetic': 'Signs, division and number literals',
         'efficiency': 'Greek parameter name',
-        'ceiling': 'Infinity literal',
     },
     'Named expressions': {
         'budgeted': 'Plain expression in a constraint',
@@ -143,18 +152,18 @@ FAMILIES: dict[str, dict[str, str]] = {
         'bounds_do_not_cross': 'Two parameters compared',
         'efficiency_is_a_fraction': 'Connective in an assumption',
         'lead_times_are_short': 'Parameter compared to a literal',
-        'zones_agree': 'Two relations compared',
+        'zones_agree': 'Two mappings compared',
         'budget_covers_the_peak': 'Reduction in an assumption',
         'ramps_are_gentle': 'Shift in an assumption',
         'flexible_units_have_headroom': 'Assumption with a boolean condition',
-        'northern_demand_is_real': 'Assumption with a relation condition',
+        'northern_demand_is_real': 'Assumption with a mapping condition',
     },
     'Where conditions': {
         'scalar': 'Parameter as a condition',
         'running': 'Variable and label conditions',
         'first': 'Position in a dimension',
         'last': 'Position counted from the end',
-        'northern': 'Relation compared to a label',
+        'northern': 'Mapping compared to a label',
         'always': 'Constant true condition',
         'redundant': 'Constant true inside a condition',
         'never': 'Constant false condition',
@@ -163,8 +172,9 @@ FAMILIES: dict[str, dict[str, str]] = {
         'covered': 'Reduction in a scalar condition',
         'counted': 'Count over a dimension',
         'counted_here': 'Count along a dimension of the frame',
+        'counted_pairs': 'Count over a list of dimensions',
         'run_start': 'Condition at the previous coordinate',
-        'zoned': 'Condition through a relation',
+        'zoned': 'Condition through a mapping',
     },
 }
 
@@ -295,11 +305,11 @@ def legend() -> str:
 
 #: What the legend is made of. No equation comes from these, so they are shown
 #: once, together, above the tables they turn into.
-DECLARED = ('dimensions', 'relations', 'parameters')
+DECLARED = ('dimensions', 'mappings', 'parameters')
 
 
 def preamble(text: str) -> str:
-    """The fixture's ``dimensions``/``relations``/``parameters`` sections, verbatim."""
+    """The fixture's ``dimensions``/``mappings``/``parameters`` sections, verbatim."""
     sections = []
     for name in DECLARED:
         body = text[text.index(f'\n{name}:') + 1 :]
@@ -313,7 +323,7 @@ def block() -> str:
     rendered = to_markdown(MODEL, numbered=False)
     parts = [
         '### Legend',
-        'A dimension, a relation and a parameter declare no equation; what they '
+        'A dimension, a mapping and a parameter declare no equation; what they '
         'print is the legend every spec opens with.',
         f'```yaml\n{preamble(MODEL.read_text())}\n```',
         legend(),
@@ -378,7 +388,7 @@ def _curves() -> list[str]:
         assert found, f'{source.name} declares no piecewise entry with method: {method}'
         for entry in found:
             row = _row(entry, heading, stated)
-            caption = f'`method: {method}` \N{EM DASH} {PIECEWISE_METHODS[method]}, in `{source.relative_to(ROOT)}`.'
+            caption = f'`method: {method}` \N{EM DASH} {_PIECEWISE_METHODS[method]}, in `{source.relative_to(ROOT)}`.'
             derived = [math for label, math in stated.items() if label.startswith(f'{entry.name} ')]
             assumed = (
                 '\n\n'.join(['What the method assumes of the numbers attached to it:', *derived]) if derived else ''
