@@ -14,7 +14,10 @@ Node and entry classes are matched with ``isinstance``. The rules a
 node's structure does not show is [`children`][]; the questions over the walk
 are [`walk_regions`][], [`walk`][] and the filters beside them. A
 resolved ``where`` arrives as a [`Mask`][], and what
-[`advice`][mathspec.advice] says about a program as [`Advice`][]. Frozen dataclasses only — no
+[`advice`][mathspec.advice] says about a program as [`Advice`][]. ``str()`` of an
+expression node, a condition node or a mask is text in the language that
+resolves to it, such as ``at(on, by=g[b])``; a [`Cases`][] prints as
+``<cases>``, because only an entry writes one. Frozen dataclasses only — no
 execution logic, and nothing imported from a consumer. How a consumer reads
 one: ``docs/reference/reading.md``.
 """
@@ -24,7 +27,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields, replace
 from functools import cached_property
-from typing import TYPE_CHECKING, Literal, assert_never
+from typing import TYPE_CHECKING, Literal, assert_never, cast
 
 from mathspec._frozen import Frozen
 from mathspec.errors import did_you_mean
@@ -209,8 +212,30 @@ The language reference lists what each method adds ([`method`][method]).
 # --------------------------------------------------------------------------
 
 
+class _WrittenExpression:
+    """An expression node whose ``str()`` is the text that resolves to it.
+
+    [`mathspec._spelling`][] imports this module, so the import waits for the
+    first call.
+    """
+
+    def __str__(self) -> str:
+        from mathspec._spelling import spelled
+
+        return spelled(cast('Expression', self))
+
+
+class _WrittenCondition:
+    """A condition node, or a mask, whose ``str()`` is the text a ``where:`` writes for it."""
+
+    def __str__(self) -> str:
+        from mathspec._spelling import spelled_condition
+
+        return spelled_condition(cast('Condition | Mask', self))
+
+
 @dataclass(frozen=True)
-class Constant:
+class Constant(_WrittenExpression):
     """A scalar constant."""
 
     value: float
@@ -218,7 +243,7 @@ class Constant:
 
 
 @dataclass(frozen=True)
-class ParameterReference:
+class ParameterReference(_WrittenExpression):
     """A parameter reference — contributes to the constant part."""
 
     name: str
@@ -226,7 +251,7 @@ class ParameterReference:
 
 
 @dataclass(frozen=True)
-class VariableReference:
+class VariableReference(_WrittenExpression):
     """A variable reference — one term per existing variable row."""
 
     name: str
@@ -234,7 +259,7 @@ class VariableReference:
 
 
 @dataclass(frozen=True)
-class Dual:
+class Dual(_WrittenExpression):
     """A constraint's dual — the rate the optimal objective rises with the constraint's right side, read after the solve.
 
     Of ``lhs <= rhs`` it is the rate in ``d`` of ``lhs <= rhs + d``, for every
@@ -250,20 +275,20 @@ class Dual:
 
 
 @dataclass(frozen=True)
-class Negate:
+class Negate(_WrittenExpression):
     operand: Expression
     dims: tuple[str, ...] = field(kw_only=True)
 
 
 @dataclass(frozen=True)
-class Add:
+class Add(_WrittenExpression):
     left: Expression
     right: Expression
     dims: tuple[str, ...] = field(kw_only=True)
 
 
 @dataclass(frozen=True)
-class Multiply:
+class Multiply(_WrittenExpression):
     """Product of two operands.
 
     Affine where at least one factor is variable-free; degree 2 where neither
@@ -276,7 +301,7 @@ class Multiply:
 
 
 @dataclass(frozen=True)
-class Power:
+class Power(_WrittenExpression):
     """``base ** exponent``, both variable-free wherever the math reads it.
 
     The language refuses a variable anywhere under it (``mathspec._degree``),
@@ -290,7 +315,7 @@ class Power:
 
 
 @dataclass(frozen=True)
-class Divide:
+class Divide(_WrittenExpression):
     """Quotient ``numerator / divisor``, the divisor variable-free wherever the math reads it (``mathspec._degree``)."""
 
     numerator: Expression
@@ -330,7 +355,7 @@ class Axis:
 
 
 @dataclass(frozen=True)
-class Sum:
+class Sum(_WrittenExpression):
     """Sum ``operand`` over the axes in ``over``, removing them from the result.
 
     An axis in ``over`` is a dimension's own, or one a [`Join`][] under it
@@ -345,7 +370,7 @@ class Sum:
 
 
 @dataclass(frozen=True)
-class Join:
+class Join(_WrittenExpression):
     """Join ``operand`` to a dimension table on the columns ``columns`` joins on, one row per matching row of the dimension table.
 
     The operand carries every dim joined on. The result has the operand's
@@ -383,7 +408,7 @@ class Join:
 
 
 @dataclass(frozen=True)
-class Translate:
+class Translate(_WrittenExpression):
     """Re-index along one dimension: the result at *t* is ``operand`` at *t - offset*.
 
     ``wrap`` is ``edge='wrap'`` in the file: periodic, and stated on every
@@ -411,7 +436,7 @@ class Translate:
 
 
 @dataclass(frozen=True)
-class WindowSum:
+class WindowSum(_WrittenExpression):
     """Sum ``operand`` over a trailing window along one dimension.
 
     The result at *t* is the sum of the operand at every position from
@@ -452,7 +477,7 @@ class Region:
 
 
 @dataclass(frozen=True)
-class Cases:
+class Cases(_WrittenExpression):
     """A value defined by region — exactly one region applies at each coordinate.
 
     The regions are disjoint and total, so a consumer adds them rather than
@@ -465,7 +490,7 @@ class Cases:
 
 
 @dataclass(frozen=True)
-class ExpressionReference:
+class ExpressionReference(_WrittenExpression):
     """A use of an ``expressions:`` entry, standing where its name was written, with the entry's body under it.
 
     Its value is its body's: a consumer building rows steps through it, as
@@ -1482,12 +1507,12 @@ ComparisonOperator = Literal['<=', '>=', '==', '!=', '<', '>']
 
 
 @dataclass(frozen=True)
-class BooleanLiteral:
+class BooleanLiteral(_WrittenCondition):
     value: bool
 
 
 @dataclass(frozen=True)
-class ParameterDefined:
+class ParameterDefined(_WrittenCondition):
     """True wherever the data of the named parameter has a row.
 
     ``dims`` is the parameter's own, copied off the entry during
@@ -1500,7 +1525,7 @@ class ParameterDefined:
 
 
 @dataclass(frozen=True)
-class VariableDefined:
+class VariableDefined(_WrittenCondition):
     """True at the coordinates where the named variable exists."""
 
     name: str
@@ -1508,7 +1533,7 @@ class VariableDefined:
 
 
 @dataclass(frozen=True)
-class ParameterComparison:
+class ParameterComparison(_WrittenCondition):
     """Compare a parameter against a literal, element-wise."""
 
     name: str
@@ -1518,7 +1543,7 @@ class ParameterComparison:
 
 
 @dataclass(frozen=True)
-class ExpressionComparison:
+class ExpressionComparison(_WrittenCondition):
     """Compare two variable-free expressions, coordinate by coordinate — ``p_min <= 0.5 * p_max``.
 
     ``dims`` is every dim either side carries. A side whose value is absent at
@@ -1534,7 +1559,7 @@ class ExpressionComparison:
 
 
 @dataclass(frozen=True)
-class DimensionComparison:
+class DimensionComparison(_WrittenCondition):
     """Compare a dimension's own coordinates against a literal."""
 
     name: str
@@ -1543,7 +1568,7 @@ class DimensionComparison:
 
 
 @dataclass(frozen=True)
-class DimensionPosition:
+class DimensionPosition(_WrittenCondition):
     """Compare where a row sits along a dimension against a position — ``position(snapshot) == 0``.
 
     Both sides are integers, negative counting from the end. With a
@@ -1558,7 +1583,7 @@ class DimensionPosition:
 
 
 @dataclass(frozen=True)
-class DimensionTableComparison:
+class DimensionTableComparison(_WrittenCondition):
     """Compare one non-key column of a dimension table against a literal — ``snapshot[period] == 2030``.
 
     ``column`` is the column read, a member or a mapping, and ``dims`` the
@@ -1575,7 +1600,7 @@ class DimensionTableComparison:
 
 
 @dataclass(frozen=True)
-class DimensionTablePairComparison:
+class DimensionTablePairComparison(_WrittenCondition):
     """Compare a non-key column of one dimension table with one of another, or of the same — ``line[bus0] != line[bus1]`` — row by row on the key.
 
     Both keys are over the same ``dims``, and the two columns are over one
@@ -1593,7 +1618,7 @@ class DimensionTablePairComparison:
 
 
 @dataclass(frozen=True)
-class DimensionTableDefined:
+class DimensionTableDefined(_WrittenCondition):
     """True where the dimension table has a row at the frame's coordinates, and with ``column`` set, a label in that mapping.
 
     ``dims`` is what the frame supplies: the dimensions of the key of the view
@@ -1609,7 +1634,7 @@ class DimensionTableDefined:
 
 
 @dataclass(frozen=True)
-class CountComparison:
+class CountComparison(_WrittenCondition):
     """How many coordinates *condition* admits along *over*, against a literal — ``count(points, over=bp) >= 2``.
 
     *over* is one dimension or several, sorted by name; over several, the
@@ -1628,7 +1653,7 @@ class CountComparison:
 
 
 @dataclass(frozen=True)
-class TranslatedCondition:
+class TranslatedCondition(_WrittenCondition):
     """*operand* read ``offset`` coordinates back along one dimension — ``shift(points, along=bp, offset=1)``.
 
     A negative ``offset`` reads forward. Where the shift reads past the edge,
@@ -1643,7 +1668,7 @@ class TranslatedCondition:
 
 
 @dataclass(frozen=True)
-class JoinedCondition:
+class JoinedCondition(_WrittenCondition):
     """*operand* read through a dimension table, written ``at(has_curve, by=converter_of[converter])``: a lookup [`Join`][] of a condition.
 
     True at a coordinate where the dimension table has a row and *operand* holds at
@@ -1660,24 +1685,24 @@ class JoinedCondition:
 
 
 @dataclass(frozen=True)
-class Not:
+class Not(_WrittenCondition):
     operand: Condition
 
 
 @dataclass(frozen=True)
-class And:
+class And(_WrittenCondition):
     left: Condition
     right: Condition
 
 
 @dataclass(frozen=True)
-class Or:
+class Or(_WrittenCondition):
     left: Condition
     right: Condition
 
 
 @dataclass(frozen=True)
-class ConditionReference:
+class ConditionReference(_WrittenCondition):
     """A use of a ``conditions:`` entry, standing where its name was written, with the entry's condition under it.
 
     Its truth is its body's: a consumer steps through it, as
@@ -1893,7 +1918,7 @@ def _fold(node: Condition) -> Condition:
 
 
 @dataclass(frozen=True)
-class Mask:
+class Mask(_WrittenCondition):
     """A resolved ``where`` and the questions the language answers about it.
 
     ``root`` is the condition a consumer dispatches on with ``isinstance``;
