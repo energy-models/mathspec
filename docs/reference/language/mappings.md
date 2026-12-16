@@ -98,7 +98,8 @@ columns:
 - the column of the dimension itself, which is the key
 - one column per member, one column of the dimension that the alias aliases,
   or one column per alias of the dimension, each named after its dimension
-- one column per mapping, named after the mapping
+- one column per mapping, named after the mapping; an alias has one per
+  mapping of its dimension
 
 A call reads any column but the key as `subject[column]`. With
 `connection: { over: [unit, port] }` and a mapping `bus` of `connection`, the
@@ -123,7 +124,9 @@ With data attached, a piece of software that reads a spec
 ([a tool](../glossary.md#tool)) fills the dimension table from the data. How
 the data is laid out, in which tables or files and under which names, is the
 tool's choice. An alias has no data of its own: a tool builds the column
-between an alias and its dimension from the labels. Whatever the layout, a
+between an alias and its dimension from the labels, and the column of an
+alias named after a mapping of its dimension from that mapping:
+`from_region[zone]` holds the labels of `region[zone]`. Whatever the layout, a
 tool requires three things of a mapping:
 
 - Each label of the subject has one label of the mapping at most, so a
@@ -377,6 +380,16 @@ Constraint 'd': shift(within=sp[period]): 'sp' has no mapping, so it makes no gr
 ```
 
 mathspec suggests the rewrite: a mapping that names the group.
+
+The column between a dimension and its [alias](dimensions.md#alias) sends each
+label to itself, so each of its groups has one label. With
+`from_region: { alias: region }`, mathspec refuses `within=region[from_region]`:
+
+```text
+Constraint 'd': shift(within=region[from_region]): region[from_region] sends each label to itself, so each group has one label and every shift lands at the edge. Delete within=, or group by a mapping of 'region'.
+```
+
+mathspec suggests the rewrite: no `within=`, or a mapping that names the group.
 
 ### Tests
 

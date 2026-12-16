@@ -30,20 +30,9 @@ def test_an_alias_has_the_labels_dtype_and_order_of_its_dimension():
     assert (dimension.dtype, dimension.ordered) == ('str', True), 'dtype and order come from g'
 
 
-@pytest.mark.parametrize(
-    'shifted',
-    [
-        pytest.param('shift(x, along=from_g, offset=1, edge=0)', id='along'),
-        pytest.param('shift(x, along=from_g, offset=1, edge=0, within=from_g[g])', id='within-its-mapping'),
-    ],
-)
-def test_an_alias_is_ordered_where_its_dimension_is(shifted: str):
-    """`shift` along an alias steps as it does along the dimension it aliases.
-
-    Was: `within=` through the mapping of an alias was refused as the order of
-    a dimension that lists members.
-    """
-    ramp = {'dims': ['from_g'], 'expression': f'x >= {shifted}'}
+def test_an_alias_is_ordered_where_its_dimension_is():
+    """`shift` along an alias steps as it does along the dimension it aliases."""
+    ramp = {'dims': ['from_g'], 'expression': 'x >= shift(x, along=from_g, offset=1, edge=0)'}
     to_spec(varied(TWICE, **{'variables.x': {'dims': ['from_g']}, 'constraints.ramp': ramp}))
 
 
@@ -260,3 +249,99 @@ def test_a_refusal_names_an_alias_as_an_alias(patch: dict[str, Any], message: st
     with pytest.raises(LanguageError) as caught:
         to_spec(varied(TWICE, **patch))
     assert message in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    ('stepped', 'message'),
+    [
+        pytest.param(
+            {'dims': ['g'], 'expression': 'p >= shift(p, along=g, offset=1, edge=0, within=g[from_g])'},
+            "Constraint 'stepped': shift(within=g[from_g]): g[from_g] sends each label to itself, so each group has "
+            "one label and every shift lands at the edge. Delete within=, or group by a mapping of 'g'.",
+            id='shift-within-the-dimension',
+        ),
+        pytest.param(
+            {'dims': ['from_g'], 'expression': 'x >= shift(x, along=from_g, offset=1, edge=0, within=from_g[g])'},
+            "Constraint 'stepped': shift(within=from_g[g]): from_g[g] sends each label to itself, so each group has "
+            "one label and every shift lands at the edge. Delete within=, or group by a mapping of 'g'.",
+            id='shift-within-the-alias',
+        ),
+        pytest.param(
+            {'dims': ['g'], 'expression': 'p >= sum_back(p, along=g, window=2, within=g[from_g])'},
+            'so each group has one label and every window ends at the edge.',
+            id='sum_back',
+        ),
+        pytest.param(
+            {'dims': ['g'], 'expression': 'p >= 0', 'where': 'position(g, within=g[from_g]) == 0'},
+            'so each group has one label and every label is at position 0.',
+            id='position',
+        ),
+    ],
+)
+def test_a_step_within_a_dimension_and_its_alias_is_refused(stepped: dict[str, Any], message: str):
+    """A shift within `g[from_g]` loaded: each group has one label, so it always landed at the edge."""
+    with pytest.raises(LanguageError) as caught:
+        to_spec(varied(TWICE, **{'variables.x': {'dims': ['from_g']}, 'constraints.stepped': stepped}))
+    assert message in str(caught.value)
+
+
+@pytest.mark.parametrize('dim', ['g', 'from_g'])
+@pytest.mark.parametrize(
+    'stepped',
+    [
+        pytest.param({'expression': 'v >= shift(v, along={d}, offset=1, edge=0, within={d}[h])'}, id='shift'),
+        pytest.param({'expression': 'v >= sum_back(v, along={d}, window=2, within={d}[h])'}, id='sum_back'),
+        pytest.param({'expression': 'v >= 0', 'where': 'position({d}, within={d}[h]) == 0'}, id='position'),
+    ],
+)
+def test_a_step_within_a_mapping_beside_an_alias_loads(stepped: dict[str, str], dim: str):
+    """The alias reads the mapping of its dimension, so it groups by one as its dimension does."""
+    entry = {key: text.format(d=dim) for key, text in stepped.items()}
+    to_spec(varied(TWICE, **{'variables.v': {'dims': [dim]}, 'constraints.stepped': {'dims': [dim], **entry}}))
+
+
+def test_an_alias_reads_the_mappings_of_its_dimension():
+    """`from_g[h]` was refused as no column of `from_g`: an entry over the alias read `g[h]` in two steps."""
+    spec = to_spec(
+        varied(
+            TWICE,
+            **{'constraints.through': {'dims': ['from_g'], 'expression': 'sum(p, over=g) >= at(r, by=from_g[h])'}},
+        )
+    )
+    assert spec.program.constraints['through'].rhs.dims == ('from_g',), 'the read keeps the alias as its key'
+    assert "r_{\\mathrm{h}(g')}" in typeset(spec, 'markdown'), 'the mapping prints applied to the primed index'
+
+
+def test_the_one_step_read_is_the_two_step_read():
+    """`at(r, by=from_g[h])` prints the row `at(at(r, by=g[h]), by=from_g[g])` prints."""
+    reads = [
+        to_spec(
+            varied(TWICE, **{'constraints.through': {'dims': ['from_g'], 'expression': f'sum(p, over=g) == {call}'}})
+        )
+        for call in ('at(r, by=from_g[h])', 'at(at(r, by=g[h]), by=from_g[g])')
+    ]
+    one, two = (typeset(spec, 'latex').split('\\forall')[1] for spec in reads)
+    assert one == two, 'both reads print the same row'
+
+
+def test_a_condition_reads_a_mapping_through_an_alias():
+    out = typeset(to_spec(varied(TWICE, **{'parameters.link.where': "from_g[h] == 'a'"})), 'markdown')
+    assert "\\mathrm{h}(g') = " in out, 'the condition reads the mapping at the primed index'
+
+
+@pytest.mark.parametrize('missing', ['absent', 'refused'])
+def test_an_alias_reads_a_mapping_as_partial_as_its_dimension(missing: str):
+    program = to_spec(varied(TWICE, **{'mappings.g.h.missing': missing})).program
+    tables = program.dimension_tables
+    assert tables['from_g'].partial == tables['g'].partial, 'the alias reads the same mapping, with its gaps'
+    assert tables['from_g'].dim('h') == 'h', 'the column is over the dimension the mapping is onto'
+    assert program.mappings_of('from_g') == (), 'an alias is the subject of no mapping'
+
+
+def test_a_sum_by_a_mapping_through_an_alias_reads_the_operand_at_the_alias_first():
+    """The refusal named `g` a member of `from_g`: `g` is the dimension `from_g` is an alias of."""
+    with pytest.raises(LanguageError) as caught:
+        to_spec(varied(TWICE, **{'constraints.c': {'dims': ['h'], 'expression': 'r >= sum(p, over=g, by=from_g[h])'}}))
+    rewrite = 'sum(at(p, by=from_g[g]), over=from_g, by=from_g[h])'
+    assert f"over=g names the dimension of 'from_g', which is one dimension here. Write {rewrite}." in str(caught.value)
+    to_spec(varied(TWICE, **{'constraints.c': {'dims': ['h'], 'expression': f'r >= {rewrite}'}}))
