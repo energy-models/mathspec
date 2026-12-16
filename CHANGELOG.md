@@ -12,8 +12,9 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 
 ## Upcoming version
 
-- fix(sos): a set needs a finite bound at every member ([#1066](https://github.com/energy-models/mathspec/pull/1066))
-  - A member that the `where:` of its variable leaves out still takes its place along the set, so under `type: 2` the members either side of it are not consecutive.
+- fix(sos): a set needs a bound at every element ([#1066](https://github.com/energy-models/mathspec/pull/1066))
+  - A bound under `missing: absent` must have a row at every element of the set, which the set states as an assumption.
+  - An element that the `where:` of its variable leaves out still takes its place along the set, so under `type: 2` the elements either side of it are not consecutive.
   - A how-to shows how to allow at most one of several options.
 - fix(language): a refusal names the digits 0 to 9 ([#1130](https://github.com/energy-models/mathspec/pull/1130))
 - fix(piecewise): an lp curve guards by what a row reads ([#1129](https://github.com/energy-models/mathspec/pull/1129))

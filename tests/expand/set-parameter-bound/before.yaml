@@ -2,8 +2,8 @@ dimensions:
   g: { dtype: str }
 
 parameters:
-  floor: { dims: [g] }
-  cap: { dims: [g] }
+  floor: { dims: [g], missing: absent }
+  cap: { dims: [g], missing: absent }
   built: { dims: [g], dtype: bool }
 
 variables:

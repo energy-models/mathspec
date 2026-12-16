@@ -210,18 +210,23 @@ that each segment be no steeper than the one after it, which makes the curve con
 
 ## What a set assumes
 
-An [`sos:`](piecewise.md#sos) entry named `set` adds one assumption where a
-bound of its variable is a parameter, because the
+An [`sos:`](piecewise.md#sos) entry named `set` adds one assumption where the
+data may give a bound of its variable no value. The
 [rows it is written out as](piecewise.md#what-a-set-is-written-out-as) multiply
-by that bound. The assumption has the `where:` of the variable, so a tool
-checks it only at the members of the set.
+by that bound, so an element with no bound has no row, and the set does not
+hold it at zero. A parameter under [`missing: absent`](absence.md#missing), or
+a [lookup](parameters-variables-constraints.md#a-bound-looked-up-through-a-mapping)
+through a mapping under `missing: absent`, may give no value. A number, or a
+parameter that refuses a missing row, has a value at every element and adds
+no assumption. The assumption has the `where:` of the variable, so a tool
+checks it only at the elements of the set.
 [`to_spec`](../api.md#mathspec.to_spec) derives it, and
 [`spec.expand('sos')`](../spec.md#mathspec.spec.Spec.expand) writes it out
 under the same name:
 
-| Entry         | Added for                                           | What it requires                                                  |
-| ------------- | --------------------------------------------------- | ----------------------------------------------------------------- |
-| `set_bounded` | a variable with a parameter as `lower:` or `upper:` | each such parameter has a row with a finite value at every member |
+| Entry         | Added for                                                     | What it requires                             |
+| ------------- | ------------------------------------------------------------- | -------------------------------------------- |
+| `set_bounded` | a variable with a `lower:` or `upper:` that may have no value | each such bound has a value at every element |
 
 !!! info "See also"
 

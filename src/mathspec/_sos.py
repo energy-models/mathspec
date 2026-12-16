@@ -18,10 +18,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from mathspec._condition_resolver import has_every_row, labelled
+from mathspec.program import Join, ParameterReference
 from mathspec.spec import AssumptionSpec, Spec
 
 if TYPE_CHECKING:
-    from mathspec.program import SosType
+    from collections.abc import Collection, Iterator
+
+    from mathspec.program import Expression, SosType, Variable
 
 Coefficients = tuple[float | str | None, float | str | None]
 
@@ -96,8 +100,11 @@ def expand_sets(spec: Spec) -> Spec:
     curves are already written out is the one this is usually asked of.
     """
     raw = spec.model_dump()
-    for name in list(spec.sos):
+    program = spec.program
+    for name, entry in spec.sos.items():
         emit(raw, name)
+        for assumed_name, assumed in assumptions_of(name, spec, program.variables[entry.variable]).items():
+            section(raw, 'assumptions')[assumed_name] = assumed.model_dump()
     return Spec.model_validate(raw)
 
 
@@ -134,39 +141,64 @@ def emit(raw: dict[str, object], name: str) -> None:
     constraints[emitted.link] = {'dims': dims, 'expression': f'{variable} <= {_scaled(above, picked)}'}
     if below != 0.0:
         constraints[emitted.below] = {'dims': dims, 'expression': f'{variable} >= {_scaled(below, picked)}'}
-    for assumed_name, assumed in assumptions_of(name, variable, below, above, member.get('where')).items():
-        section(raw, 'assumptions')[assumed_name] = assumed.model_dump()
 
 
-def assumptions_of(
-    name: str, variable: str, below: float | str, above: float | str, where: object
-) -> dict[str, AssumptionSpec]:
-    """What set *name* assumes of the bounds it links its members through, by the name a refusal quotes.
+def assumptions_of(name: str, spec: Spec, variable: Variable) -> dict[str, AssumptionSpec]:
+    """What set *name* of *spec* assumes of the bounds it links its elements through, by the name a refusal quotes.
 
-    A bound that is a parameter can be infinite, or missing, in the data,
-    and the linking row then multiplies a binary by no finite number. Nothing
-    sees a value before data is attached, so the set states the condition and
-    the tool that attaches the data checks it. A bare numeric name in a
-    condition is true where the parameter has a row and its value is finite,
-    which is the condition. The member's own ``where:`` is the assumption's, so
-    a member that does not exist needs no bound. A spec that still declares
-    the set derives the same text at load, so the data is held to what the
-    expansion needs on either side of [`Spec.expand`][mathspec.spec.Spec.expand].
+    *variable* is the set's variable as lowered, which carries each bound as
+    the expression it reads. The linking row multiplies an element's binary
+    by its bound, so where the data gives a bound no value the row is
+    absent, and nothing holds an unpicked element at zero. Only the data
+    says where that happens, so the set states the condition and the tool
+    that attaches the data checks it. A bound that has a value at every
+    coordinate, a number or a parameter that refuses a missing row, needs
+    none: the condition would test nothing, and the loader refuses it. The
+    variable's own ``where:`` is the assumption's, so an element that does
+    not exist needs no bound. A spec that still declares the set derives the
+    same text at load, so the data is held to what the expansion needs on
+    either side of [`Spec.expand`][mathspec.spec.Spec.expand].
     """
-    named = [bound for bound in dict.fromkeys((above, below)) if isinstance(bound, str)]
-    if not named:
+    member = spec.sos[name].variable
+    declared = spec.variables[member]
+    whole = {parameter for parameter, entry in spec.parameters.items() if has_every_row(entry)}
+    sides = ((declared.bounds.upper, variable.upper), (declared.bounds.lower, variable.lower))
+    held = {
+        text: found
+        for text, bound in sides
+        if isinstance(text, str) and bound is not None and (found := list(_valued(text, bound, whole)))
+    }
+    if not held:
         return {}
-    assert where is None or isinstance(where, str), 'a validated spec carries a where: as text'
-    quoted = ' and '.join(f"'{bound}'" for bound in named)
+    quoted = ' and '.join(f"'{text}'" for text in held)
     return {
         Emitted.of(name, 1).bounded: AssumptionSpec(
-            holds=' AND '.join(named),
-            where=where,
-            description=f"sos '{name}': each member of '{variable}' is linked to its binary through {quoted}, "
-            'so every member needs a finite value there. Attach a finite bound, or leave the member out with '
-            f"a where: on '{variable}'.",
+            holds=' AND '.join(dict.fromkeys(c for conditions in held.values() for c in conditions)),
+            where=declared.where,
+            description=f"sos '{name}': each element of '{member}' is linked to its binary through {quoted}, "
+            'and where that has no value the set does not hold the element at zero. Attach a row at every '
+            f"element, or leave the element out with a where: on '{member}'.",
         )
     }
+
+
+def _valued(text: str, bound: Expression, whole: Collection[str]) -> Iterator[str]:
+    """The conditions true where *bound*, written *text*, has a value, each one only where the data may give none.
+
+    A parameter in *whole* has a row everywhere, and a lookup with a fill has
+    a value everywhere, so neither needs a condition. A lookup through a
+    mapping that may give no label needs one condition for the label and one
+    for the parameter it reads there.
+    """
+    read = bound
+    if isinstance(bound, Join):
+        if bound.fill is not None:
+            return
+        if (found := labelled(bound.columns)) is not None:
+            yield found
+        read = bound.operand
+    if isinstance(read, ParameterReference) and read.name not in whole:
+        yield text
 
 
 def _scaled(factor: float | str, picked: str) -> str:

@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 import mathspec._sos as sos
-from mathspec._condition_resolver import has_every_row
+from mathspec._condition_resolver import has_every_row, labelled
 from mathspec._expression_resolver import ExpressionResolver
 from mathspec._grammar import NAME, columns_of, parse
 from mathspec._resolution import mask_of, resolve_condition_text, resolve_expression_text
@@ -286,15 +286,6 @@ def _on_walk(text: str | None, link: Link, curve: Piecewise) -> str | None:
     if link.walk is None or link.reads or (found := labelled(link.walk)) is None:
         return through(text, link, curve)
     return _all_of(found, text)
-
-
-def labelled(walk: JoinColumns) -> str | None:
-    """The condition that *walk* finds a label, ``subject[mapping]`` for each mapping it reads that may give none.
-
-    ``None`` where every mapping it reads is under ``missing: refused``.
-    """
-    partial = [role for role in walk.dropped if role in walk.table.partial]
-    return ' AND '.join(f'{walk.name}[{role}]' for role in partial) or None
 
 
 def _quoted(names: Iterable[str]) -> str:

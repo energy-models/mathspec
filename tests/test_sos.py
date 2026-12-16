@@ -86,43 +86,76 @@ def test_an_unpicked_member_is_held_at_zero_from_the_sides_its_bounds_state(boun
     assert written == rows, 'the rows a set states, and no row that states nothing'
 
 
+ABSENT_C = {'parameters.c.missing': 'absent'}
+ABSENT_MAPPING = {'mappings.g.h.missing': 'absent'}
+ABSENT_CH = {'parameters.ch.missing': 'absent'}
+LOOKUP = {'variables.p.bounds': {'lower': 0, 'upper': 'at(ch, by=g[h])'}}
+
+
 @pytest.mark.parametrize(
-    ('member', 'assumed'),
+    ('patch', 'assumed'),
     [
-        pytest.param({'bounds': {'lower': 0, 'upper': 10}}, {}, id='a-number-is-finite-already'),
-        pytest.param({'domain': 'binary'}, {}, id='a-binary-is-bounded-by-its-domain'),
+        pytest.param({'variables.p.bounds': {'lower': 0, 'upper': 10}}, {}, id='a-number-has-a-value-everywhere'),
+        pytest.param({'variables.p.domain': 'binary'}, {}, id='a-binary-is-bounded-by-its-domain'),
         pytest.param(
-            {'bounds': {'lower': 0, 'upper': 'c'}},
+            {'variables.p.bounds': {'lower': 0, 'upper': 'c'}},
+            {},
+            id='a-parameter-that-refuses-a-missing-row-needs-none',
+        ),
+        pytest.param(
+            {**ABSENT_C, 'variables.p.bounds': {'lower': 0, 'upper': 'c'}},
             {'pick_bounded': ('c', None)},
-            id='a-parameter-above-is-assumed-finite',
+            id='an-absent-parameter-above-is-assumed-to-have-a-row',
         ),
         pytest.param(
-            {'bounds': {'lower': 'floor', 'upper': 'c'}},
+            {**ABSENT_C, 'parameters.floor.missing': 'absent', 'variables.p.bounds': {'lower': 'floor', 'upper': 'c'}},
             {'pick_bounded': ('c AND floor', None)},
-            id='a-parameter-on-each-side-is-assumed-finite-on-each',
+            id='an-absent-parameter-on-each-side-is-assumed-on-each',
         ),
         pytest.param(
-            {'bounds': {'lower': 'c', 'upper': 'c'}},
+            {**ABSENT_C, 'variables.p.bounds': {'lower': 'floor', 'upper': 'c'}},
+            {'pick_bounded': ('c', None)},
+            id='only-the-side-that-may-lack-a-row-is-assumed',
+        ),
+        pytest.param(
+            {**ABSENT_C, 'variables.p.bounds': {'lower': 'c', 'upper': 'c'}},
             {'pick_bounded': ('c', None)},
             id='one-parameter-on-both-sides-is-assumed-once',
         ),
         pytest.param(
-            {'bounds': {'lower': 0, 'upper': 'c'}, 'where': 'flag'},
+            {**ABSENT_C, 'variables.p.bounds': {'lower': 0, 'upper': 'c'}, 'variables.p.where': 'flag'},
             {'pick_bounded': ('c', 'flag')},
-            id='a-member-that-does-not-exist-needs-no-bound',
+            id='an-element-that-does-not-exist-needs-no-bound',
+        ),
+        pytest.param(LOOKUP, {}, id='a-lookup-with-a-value-everywhere-needs-none'),
+        pytest.param(
+            {**ABSENT_MAPPING, **LOOKUP},
+            {'pick_bounded': ('g[h]', None)},
+            id='a-lookup-through-an-absent-mapping-is-assumed-to-find-a-label',
+        ),
+        pytest.param(
+            {**ABSENT_CH, **LOOKUP},
+            {'pick_bounded': ('at(ch, by=g[h])', None)},
+            id='a-lookup-of-an-absent-parameter-is-assumed-to-find-a-row',
+        ),
+        pytest.param(
+            {**ABSENT_MAPPING, **ABSENT_CH, **LOOKUP},
+            {'pick_bounded': ('g[h] AND at(ch, by=g[h])', None)},
+            id='a-lookup-absent-twice-is-assumed-on-both',
+        ),
+        pytest.param(
+            {**ABSENT_MAPPING, **ABSENT_CH, 'variables.p.bounds': {'lower': 0, 'upper': 'at(ch, by=g[h], missing=0)'}},
+            {},
+            id='a-lookup-that-fills-has-a-value-everywhere',
         ),
     ],
 )
-def test_a_set_assumes_the_parameter_it_links_through_is_finite(member, assumed):
-    """The linking row multiplies a binary by the member's bound. A bound that is a
-    parameter can be infinite in the data, and the row then carried an `inf`
-    coefficient that nothing refused (#616). The set now assumes the parameter
-    finite, in the spec as loaded and in its expansion alike, so the same data is
-    refused on either side of `expand`."""
-    spec = spec_of(varied(PICKED, **{'variables.p': {'dims': ['g'], **member}}))
+def test_a_set_assumes_a_bound_that_may_lack_a_value_has_one(patch, assumed):
+    """The linking row multiplies a binary by the bound, so where the data gives it no value the row is absent, and nothing held the element at zero (#616)."""
+    spec = spec_of(varied(PICKED, **patch))
 
     written_out = {name: (a.holds, a.where) for name, a in spec.expand('sos').assumptions.items()}
-    assert written_out == assumed, 'one assumption per set, over the parameters its rows multiply by'
+    assert written_out == assumed, 'one assumption per set, over the bounds the data may give no value'
     assert spec.program.assumptions.keys() == spec.expand('sos').program.assumptions.keys(), (
         'the spec as loaded assumes what its expansion writes'
     )
@@ -134,7 +167,11 @@ def test_a_set_refuses_an_assumption_its_expansion_writes():
         spec_of(
             varied(
                 PICKED,
-                **{'variables.p.bounds': {'lower': 0, 'upper': 'c'}, 'assumptions': {'pick_bounded': 'c > 0'}},
+                **{
+                    **ABSENT_C,
+                    'variables.p.bounds': {'lower': 0, 'upper': 'c'},
+                    'assumptions': {'pick_bounded': 'c > 0'},
+                },
             )
         )
 
