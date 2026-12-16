@@ -13,24 +13,17 @@ from typing import TYPE_CHECKING, Literal
 
 from mathspec._validation import to_spec
 from mathspec.program import (
-    Add,
     Advice,
-    Cases,
     Constant,
     Divide,
-    Dual,
     Expression,
     ExpressionReference,
     Join,
     Multiply,
     Negate,
-    ParameterReference,
     Power,
     Program,
-    Sum,
-    Translate,
     VariableReference,
-    WindowSum,
     children,
     variables_of,
     walk,
@@ -215,11 +208,11 @@ def _sign_of(node: Expression) -> Sign:
 
     Zero is ``None``: a term multiplied away drives its variable nowhere.
     """
-    if isinstance(node, Negate):
-        return _negated_sign(_sign_of(node.operand))
-    if isinstance(node, ExpressionReference):
-        return _sign_of(node.body)
     match node:
+        case Negate(operand=operand):
+            return _negated_sign(_sign_of(operand))
+        case ExpressionReference(body=body):
+            return _sign_of(body)
         case Constant(value=float() | int() as value) if value != 0:
             return '+' if value > 0 else '-'
     return None
@@ -231,33 +224,17 @@ def _read_signs(node: Expression, sign: Sign, signs: dict[str, Sign]) -> None:
     A variable reached with two signs, or an undecidable one, lands on ``None``,
     which claims nothing.
     """
-    if isinstance(node, VariableReference):
-        signs[node.name] = sign if signs.setdefault(node.name, sign) == sign else None
-        return
-    if isinstance(node, Constant | ParameterReference | Dual):
-        return
-    if isinstance(node, Negate):
-        _read_signs(node.operand, _negated_sign(sign), signs)
-        return
-    if isinstance(node, Add):
-        _read_signs(node.left, sign, signs)
-        _read_signs(node.right, sign, signs)
-        return
-    if isinstance(node, Multiply):
-        _read_signs(node.left, _product_sign(sign, _sign_of(node.right)), signs)
-        _read_signs(node.right, _product_sign(sign, _sign_of(node.left)), signs)
-        return
-    if isinstance(node, Divide):
-        _read_signs(node.numerator, _product_sign(sign, _sign_of(node.divisor)), signs)
-        _read_signs(node.divisor, None, signs)
-        return
-    if isinstance(node, Power):
-        _read_signs(node.base, None, signs)
-        _read_signs(node.exponent, None, signs)
-        return
-    if isinstance(node, Sum | Join | Translate | WindowSum | Cases | ExpressionReference):
-        for child in children(node):
-            _read_signs(child, sign, signs)
-        return
-    msg = f'{node!r} is a condition, which no objective term holds'
-    raise AssertionError(msg)
+    match node:
+        case VariableReference(name=name):
+            signs[name] = sign if signs.setdefault(name, sign) == sign else None
+        case Negate(operand=operand):
+            _read_signs(operand, _negated_sign(sign), signs)
+        case Multiply(left=left, right=right):
+            _read_signs(left, _product_sign(sign, _sign_of(right)), signs)
+            _read_signs(right, _product_sign(sign, _sign_of(left)), signs)
+        case Divide(numerator=numerator, divisor=divisor):
+            _read_signs(numerator, _product_sign(sign, _sign_of(divisor)), signs)
+            _read_signs(divisor, None, signs)
+        case _:
+            for child in children(node):
+                _read_signs(child, None if isinstance(node, Power) else sign, signs)
