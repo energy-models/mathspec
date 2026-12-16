@@ -30,20 +30,9 @@ def test_an_alias_has_the_labels_dtype_and_order_of_its_dimension():
     assert (dimension.dtype, dimension.ordered) == ('str', True), 'dtype and order come from g'
 
 
-@pytest.mark.parametrize(
-    'shifted',
-    [
-        pytest.param('shift(x, along=from_g, offset=1, edge=0)', id='along'),
-        pytest.param('shift(x, along=from_g, offset=1, edge=0, within=from_g[g])', id='within-its-mapping'),
-    ],
-)
-def test_an_alias_is_ordered_where_its_dimension_is(shifted: str):
-    """`shift` along an alias steps as it does along the dimension it aliases.
-
-    Was: `within=` through the mapping of an alias was refused as the order of
-    a dimension that lists members.
-    """
-    ramp = {'dims': ['from_g'], 'expression': f'x >= {shifted}'}
+def test_an_alias_is_ordered_where_its_dimension_is():
+    """`shift` along an alias steps as it does along the dimension it aliases."""
+    ramp = {'dims': ['from_g'], 'expression': 'x >= shift(x, along=from_g, offset=1, edge=0)'}
     to_spec(varied(TWICE, **{'variables.x': {'dims': ['from_g']}, 'constraints.ramp': ramp}))
 
 
@@ -260,3 +249,49 @@ def test_a_refusal_names_an_alias_as_an_alias(patch: dict[str, Any], message: st
     with pytest.raises(LanguageError) as caught:
         to_spec(varied(TWICE, **patch))
     assert message in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    ('stepped', 'message'),
+    [
+        pytest.param(
+            {'dims': ['g'], 'expression': 'p >= shift(p, along=g, offset=1, edge=0, within=g[from_g])'},
+            "Constraint 'stepped': shift(within=g[from_g]): g[from_g] sends each label to itself, so each group has "
+            "one label and every shift lands at the edge. Delete within=, or group by a mapping of 'g'.",
+            id='shift-within-the-dimension',
+        ),
+        pytest.param(
+            {'dims': ['from_g'], 'expression': 'x >= shift(x, along=from_g, offset=1, edge=0, within=from_g[g])'},
+            "Constraint 'stepped': shift(within=from_g[g]): from_g[g] sends each label to itself, so each group has "
+            'one label and every shift lands at the edge. Delete within=.',
+            id='shift-within-the-alias',
+        ),
+        pytest.param(
+            {'dims': ['g'], 'expression': 'p >= sum_back(p, along=g, window=2, within=g[from_g])'},
+            'so each group has one label and every window ends at the edge.',
+            id='sum_back',
+        ),
+        pytest.param(
+            {'dims': ['g'], 'expression': 'p >= 0', 'where': 'position(g, within=g[from_g]) == 0'},
+            'so each group has one label and every label is at position 0.',
+            id='position',
+        ),
+    ],
+)
+def test_a_step_within_a_dimension_and_its_alias_is_refused(stepped: dict[str, Any], message: str):
+    """A shift within `g[from_g]` loaded: each group has one label, so it always landed at the edge."""
+    with pytest.raises(LanguageError) as caught:
+        to_spec(varied(TWICE, **{'variables.x': {'dims': ['from_g']}, 'constraints.stepped': stepped}))
+    assert message in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    'stepped',
+    [
+        pytest.param({'expression': 'p >= shift(p, along=g, offset=1, edge=0, within=g[h])'}, id='shift'),
+        pytest.param({'expression': 'p >= sum_back(p, along=g, window=2, within=g[h])'}, id='sum_back'),
+        pytest.param({'expression': 'p >= 0', 'where': 'position(g, within=g[h]) == 0'}, id='position'),
+    ],
+)
+def test_a_step_within_a_mapping_beside_an_alias_loads(stepped: dict[str, Any]):
+    to_spec(varied(TWICE, **{'constraints.stepped': {'dims': ['g'], **stepped}}))
