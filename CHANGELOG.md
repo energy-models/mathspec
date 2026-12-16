@@ -12,6 +12,7 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 
 ## Upcoming version
 
+- refactor(sos)!: a set's segment binary is _segment ([#1152](https://github.com/energy-models/mathspec/pull/1152))
 - fix(sos): a left-out element's neighbours are adjacent ([#1144](https://github.com/energy-models/mathspec/pull/1144))
 - docs(howto): how to allow at most one option ([#1143](https://github.com/energy-models/mathspec/pull/1143))
 - fix(sos): a set needs a bound at every element ([#1066](https://github.com/energy-models/mathspec/pull/1066))
