@@ -263,7 +263,7 @@ def test_a_refusal_names_an_alias_as_an_alias(patch: dict[str, Any], message: st
         pytest.param(
             {'dims': ['from_g'], 'expression': 'x >= shift(x, along=from_g, offset=1, edge=0, within=from_g[g])'},
             "Constraint 'stepped': shift(within=from_g[g]): from_g[g] sends each label to itself, so each group has "
-            'one label and every shift lands at the edge. Delete within=.',
+            "one label and every shift lands at the edge. Delete within=, or group by a mapping of 'g'.",
             id='shift-within-the-alias',
         ),
         pytest.param(
@@ -285,16 +285,19 @@ def test_a_step_within_a_dimension_and_its_alias_is_refused(stepped: dict[str, A
     assert message in str(caught.value)
 
 
+@pytest.mark.parametrize('dim', ['g', 'from_g'])
 @pytest.mark.parametrize(
     'stepped',
     [
-        pytest.param({'expression': 'p >= shift(p, along=g, offset=1, edge=0, within=g[h])'}, id='shift'),
-        pytest.param({'expression': 'p >= sum_back(p, along=g, window=2, within=g[h])'}, id='sum_back'),
-        pytest.param({'expression': 'p >= 0', 'where': 'position(g, within=g[h]) == 0'}, id='position'),
+        pytest.param({'expression': 'v >= shift(v, along={d}, offset=1, edge=0, within={d}[h])'}, id='shift'),
+        pytest.param({'expression': 'v >= sum_back(v, along={d}, window=2, within={d}[h])'}, id='sum_back'),
+        pytest.param({'expression': 'v >= 0', 'where': 'position({d}, within={d}[h]) == 0'}, id='position'),
     ],
 )
-def test_a_step_within_a_mapping_beside_an_alias_loads(stepped: dict[str, Any]):
-    to_spec(varied(TWICE, **{'constraints.stepped': {'dims': ['g'], **stepped}}))
+def test_a_step_within_a_mapping_beside_an_alias_loads(stepped: dict[str, str], dim: str):
+    """The alias reads the mapping of its dimension, so it groups by one as its dimension does."""
+    entry = {key: text.format(d=dim) for key, text in stepped.items()}
+    to_spec(varied(TWICE, **{'variables.v': {'dims': [dim]}, 'constraints.stepped': {'dims': [dim], **entry}}))
 
 
 def test_an_alias_reads_the_mappings_of_its_dimension():

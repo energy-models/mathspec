@@ -877,10 +877,9 @@ class ExpressionResolver:
             return None
         declared = self.ns.spec.dimensions[name]
         if not declared.members and (same := [r for r in within_roles if r in fixed_columns(name, self.ns.spec)]):
-            rewrite = 'Delete within=.' if declared.alias else f"Delete within=, or group by a mapping of '{name}'."
             self.errors.append(
                 f'{context}: {call}: {name}[{same[0]}] sends each label to itself, so each group has one label and '
-                f'{_SINGLE_LABEL_GROUP[operator]}. {rewrite}'
+                f"{_SINGLE_LABEL_GROUP[operator]}. Delete within=, or group by a mapping of '{declared.alias or name}'."
             )
             return None
         (along,) = over_keys
