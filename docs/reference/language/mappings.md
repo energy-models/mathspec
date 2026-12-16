@@ -117,30 +117,26 @@ dimension table `connection` has the key `connection` and the columns `port`, `u
 dimension table keyed by `port` and `unit`
 ([the two views of the dimension table](dimensions.md#the-two-views-of-the-dimension-table)).
 
-### The data contract
+### What the data holds
 
 With data attached, a piece of software that reads a spec
-([a tool](../glossary.md#tool)) assembles the dimension table from
-sources of data. The source named after the dimension contains only its labels
-([or its tuples](dimensions.md#the-data-contract)). An alias has no source, and
-a tool builds the column between an alias and its dimension from the labels.
-Each mapping has its own source, named `subject.mapping`: its subject and its
-name, joined by a dot. Its columns are the key of the subject, which is the column of the
-dimension or one column per member, and one column named after the mapping.
-So `line.bus1` has the columns `line` and `bus1`, and `connection.bus` has
-the columns `port`, `unit` and `bus`. A tool requires four things of the
-source of a mapping:
+([a tool](../glossary.md#tool)) fills the dimension table from the data. How
+the data is laid out, in which tables or files and under which names, is the
+tool's choice. An alias has no data of its own: a tool builds the column
+between an alias and its dimension from the labels. Whatever the layout, a
+tool requires three things of a mapping:
 
-- Each label of the subject has one row at most, so a generator with two
-  rows, on two buses, is refused.
-- Every key is a label of the subject, and every value is a label of the
-  dimension of the mapping. A value that matches no label is refused.
-- A null is refused.
-- The order of the rows has no meaning, because the order comes from the
-  [dimension](dimensions.md#ordered).
+- Each label of the subject has one label of the mapping at most, so a
+  generator on two buses is refused.
+- Each label of the subject is a label of its dimension
+  ([or one of its tuples](dimensions.md#what-the-data-holds)), and each label
+  of the mapping is a label of the dimension of the mapping. A label that
+  matches none is refused.
+- The order in which the data lists the labels has no meaning, because the
+  order comes from the [dimension](dimensions.md#ordered).
 
-A label of the subject with no row has no label, and [`missing:`](#missing)
-sets what that means, so a gap is a row left out, as for a
+A label of the subject that the data gives no label of the mapping has none,
+and [`missing:`](#missing) sets what that means, as it does for a
 [parameter](absence.md#missing-on-a-parameter).
 
 A mapping has no `where:`, so its labels come from the data alone. A tool
