@@ -10,6 +10,6 @@ notation: latex
 
 names:
   cost_curve_lam: "\\lambda"
-  cost_curve_seg: "z"
+  cost_curve_segment: "z"
   bp_x: "\\mathrm{x}"
   bp_y: "\\mathrm{y}"

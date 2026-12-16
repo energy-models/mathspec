@@ -1202,7 +1202,7 @@ notation: latex
 
 names:
   economies_of_scale_lam: "\\lambda"
-  economies_of_scale_seg: "\\delta"
+  economies_of_scale_segment: "\\delta"
   bp_x: "\\mathrm{x}"
   bp_y: "\\mathrm{y}"
 ```
@@ -1236,11 +1236,11 @@ Written out by `spec.expand()`:
 ```
 
 ```math
-\sum_{b \in \mathcal{B}} \lambda_{b,m,p} = 1 \qquad \forall\, m \in \mathcal{M},\ p \in \mathcal{P}
+\sum_{b \in \mathcal{B}} \delta_{b,m,p} \le 1 \qquad \forall\, m \in \mathcal{M},\ p \in \mathcal{P}
 ```
 
 ```math
-\sum_{b \in \mathcal{B}} \delta_{b,m,p} \le 1 \qquad \forall\, m \in \mathcal{M},\ p \in \mathcal{P}
+\sum_{b \in \mathcal{B}} \lambda_{b,m,p} = 1 \qquad \forall\, m \in \mathcal{M},\ p \in \mathcal{P}
 ```
 
 ```math
@@ -1508,15 +1508,15 @@ sos:
 Written out by `spec.expand()`:
 
 ```math
-\mathit{adjacent\_seg}_{g,t} \in \{0, 1\} \qquad \forall\, g \in \mathcal{G},\ t \in \mathcal{T}
+\mathit{adjacent\_segment}_{g,t} \in \{0, 1\} \qquad \forall\, g \in \mathcal{G},\ t \in \mathcal{T}
 ```
 
 ```math
-\mathit{weight}_{g,t} \le \sum_{g' \in \mathcal{G} \,:\, 0 \le g - g' < 2} \mathit{adjacent\_seg}_{g',t} \qquad \forall\, g \in \mathcal{G},\ t \in \mathcal{T}
+\mathit{weight}_{g,t} \le \sum_{g' \in \mathcal{G} \,:\, 0 \le g - g' < 2} \mathit{adjacent\_segment}_{g',t} \qquad \forall\, g \in \mathcal{G},\ t \in \mathcal{T}
 ```
 
 ```math
-\sum_{g \in \mathcal{G}} \mathit{adjacent\_seg}_{g,t} \le 1 \qquad \forall\, t \in \mathcal{T}
+\sum_{g \in \mathcal{G}} \mathit{adjacent\_segment}_{g,t} \le 1 \qquad \forall\, t \in \mathcal{T}
 ```
 
 ### Assumptions

@@ -12,7 +12,7 @@ variables:
     dims: [bp]
     bounds: { lower: 0, upper: 1 }
     description: convex-combination weight on a breakpoint
-  curve_seg:
+  curve_segment:
     dims: [bp]
     domain: binary
     description: a binary per segment, 1 where the two elements it spans may be nonzero
@@ -27,9 +27,9 @@ constraints:
   curve_y:
     dims: []
     expression: (y) == sum(curve_lam * y_bp, over=bp)
-  curve_pick:
+  curve_at_most_one:
     dims: []
-    expression: sum(curve_seg, over=bp) <= 1
+    expression: sum(curve_segment, over=bp) <= 1
   curve_adjacency:
     dims: [bp]
-    expression: curve_lam <= (sum_back(curve_seg, along=bp, window=2))
+    expression: curve_lam <= (sum_back(curve_segment, along=bp, window=2))
