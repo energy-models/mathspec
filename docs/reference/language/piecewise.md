@@ -85,11 +85,13 @@ dimension must be declared [ordered](dimensions.md#ordered), because
 "consecutive" depends on its order.
 
 An element that the `where:` of the variable leaves out
-([absent](absence.md#where)) still takes its place along `along`. Under
-`type: 2`, the two elements either side of it are not consecutive, so at most
-one of them is non-zero. Take the spec above with `type: 2`, and `size`
-ordered as `small`, `medium`, `large`. Where the `where:` of `build` leaves out
-`medium` at a site, that site builds `small` or `large`, never both.
+([absent](absence.md#where)) is not in the set. Under `type: 2`, the two
+elements either side of it are consecutive. Take the spec above with
+`type: 2`, and `size` ordered as `small`, `medium`, `large`. Where the `where:`
+of `build` leaves out `medium` at a site, that site may build `small` and
+`large` together. To keep the place of `medium`, leave it in `build` and give
+it an upper bound of `0`: it is then an element that is always zero, and
+`small` and `large` are not consecutive.
 
 ### What a set is written out as
 
@@ -98,9 +100,10 @@ ordered as `small`, `medium`, `large`. Where the `where:` of `build` leaves out
 admits that element and the next, so it picks the segment between them. An element
 that the binaries do not admit is held at zero, from above and from below. For
 a set `s` over the variable `x` along `d`, let `admitted` be `s_seg` for
-`type: 1`, and `sum_back(s_seg, along=d, window=2)` for `type: 2`. The window
-leaves out a binary that does not exist. So the first member along `d`, and a
-member after one that the `where:` of `x` leaves out, still have a row:
+`type: 1`. For `type: 2`, it is `sum_back(s_seg, along=d, window=2)`, and
+`s_seg + s_carry` where `x` has a `where:`. `s_carry` is the binary of the
+element before that exists, so a segment spans the elements the `where:` leaves
+out:
 
 | Written out                                        | What it states                                                                                   |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
@@ -109,6 +112,9 @@ member after one that the `where:` of `x` leaves out, still have a row:
 | `s_nonzero` (`type: 1`), `s_adjacency` (`type: 2`) | `x <= upper * admitted`                                                                          |
 | the same name plus `_below`                        | `x >= lower * admitted`, written only where `lower` is not `0`                                   |
 | `s_bounded`                                        | an [assumption](assumptions.md#what-a-set-assumes), written only where a bound may have no value |
+| `s_carry`                                          | a variable over the dimensions of `x`, written only for `type: 2` where `x` has a `where:`       |
+| `s_carry_seg`                                      | `s_carry == shift(s_seg, along=d, offset=1)`, where the element before exists                    |
+| `s_carry_gap`                                      | `s_carry == shift(s_carry, along=d, offset=1, edge=0)`, where the element before is left out     |
 
 Each command below prints the spec above with its set written out:
 

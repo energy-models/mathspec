@@ -1,0 +1,17 @@
+dimensions:
+  g: { dtype: str, ordered: true }
+
+parameters:
+  offered: { dims: [g], dtype: bool }
+
+variables:
+  p:
+    dims: [g]
+    where: offered
+    bounds: { lower: 0, upper: 10 }
+
+sos:
+  pick:
+    variable: p
+    along: g
+    type: 2

@@ -18,6 +18,10 @@ variables:
     where: x_bp
     domain: binary
     description: a binary per segment, 1 where the two elements it spans may be nonzero
+  curve_carry:
+    dims: [bp]
+    bounds: { lower: 0, upper: 1 }
+    description: the binary of the segment that ends at this element, carried through the elements left out
 
 constraints:
   curve_convexity:
@@ -35,9 +39,17 @@ constraints:
   curve_pick:
     dims: []
     expression: sum(curve_seg, over=bp) <= 1
+  curve_carry_seg:
+    dims: [bp]
+    where: shift(curve_lam, along=bp, offset=1)
+    expression: curve_carry == shift(curve_seg, along=bp, offset=1)
+  curve_carry_gap:
+    dims: [bp]
+    where: NOT shift(curve_lam, along=bp, offset=1)
+    expression: curve_carry == shift(curve_carry, along=bp, offset=1, edge=0)
   curve_adjacency:
     dims: [bp]
-    expression: curve_lam <= (sum_back(curve_seg, along=bp, window=2))
+    expression: curve_lam <= (curve_seg + curve_carry)
 
 assumptions:
   curve_complete:

@@ -939,11 +939,10 @@ class Sos:
     copy here would be a second home for a fact
     ([`Program.variables`][]).
 
-    A coordinate the variable's mask leaves out still takes its place along
-    ``along``, so under ``sos_type`` 2 the elements either side of
-    it are not consecutive. A tool that hands the set to a solver passes that
-    coordinate as an element fixed at zero, which states the same set
-    [`Spec.expand`][mathspec.spec.Spec.expand] writes out.
+    A coordinate the variable's mask leaves out is not an element, so under
+    ``sos_type`` 2 the elements either side of it are consecutive. A tool
+    that hands the set to a solver passes the elements that exist, which
+    states the same set [`Spec.expand`][mathspec.spec.Spec.expand] writes out.
     """
 
     variable: str

@@ -55,19 +55,23 @@ class Emitted:
     share: order 2 admits an element in either half of one segment, and order 1
     admits it alone. ``below`` is the same row from underneath, written only
     where the element may be nonzero below zero, and ``bounded`` is the
-    assumption, written only where a bound may have no value.
+    assumption, written only where a bound may have no value. ``carry`` and
+    its two rows are written only for order 2 over a variable with a
+    ``where:``, where an element's neighbour is the element before it that
+    exists.
     """
 
     seg: str
     pick: str
     link: str
     bounded: str
+    carry: str
 
     @classmethod
     def of(cls, name: str, order: SosType) -> Emitted:
         """The names set *name* of *order* writes."""
         admits = 'adjacency' if order == 2 else 'nonzero'
-        return cls(f'{name}_seg', f'{name}_pick', f'{name}_{admits}', f'{name}_bounded')
+        return cls(f'{name}_seg', f'{name}_pick', f'{name}_{admits}', f'{name}_bounded', f'{name}_carry')
 
     @property
     def below(self) -> str:
@@ -75,11 +79,21 @@ class Emitted:
         return f'{self.link}_below'
 
     @property
+    def carry_seg(self) -> str:
+        """The carry row where the element before exists."""
+        return f'{self.carry}_seg'
+
+    @property
+    def carry_gap(self) -> str:
+        """The carry row where the element before is left out."""
+        return f'{self.carry}_gap'
+
+    @property
     def by_kind(self) -> tuple[tuple[str, tuple[str, ...]], ...]:
         """Each name by the kind of entry it would collide with."""
         return (
-            ('variable', (self.seg,)),
-            ('constraint', (self.pick, self.link, self.below)),
+            ('variable', (self.seg, self.carry)),
+            ('constraint', (self.pick, self.link, self.below, self.carry_seg, self.carry_gap)),
             ('assumption', (self.bounded,)),
         )
 
@@ -128,8 +142,14 @@ def emit(raw: dict[str, object], name: str) -> None:
         'domain': 'binary',
         'description': _SEGMENTS[order],
     }
-    picked = emitted.seg if order == 1 else f'sum_back({emitted.seg}, along={over}, window=2)'
     constraints = section(raw, 'constraints')
+    if order == 1:
+        picked = emitted.seg
+    elif member.get('where'):
+        picked = f'{emitted.seg} + {emitted.carry}'
+        _carry(raw, emitted, variable, over, dims)
+    else:
+        picked = f'sum_back({emitted.seg}, along={over}, window=2)'
     constraints[emitted.pick] = {
         'dims': [d for d in dims if d != over],
         'expression': f'sum({emitted.seg}, over={over}) <= 1',
@@ -138,6 +158,33 @@ def emit(raw: dict[str, object], name: str) -> None:
     constraints[emitted.link] = {'dims': dims, 'expression': f'{variable} <= {_scaled(above, picked)}'}
     if below != 0.0:
         constraints[emitted.below] = {'dims': dims, 'expression': f'{variable} >= {_scaled(below, picked)}'}
+
+
+def _carry(raw: dict[str, object], emitted: Emitted, variable: str, over: str, dims: list[str]) -> None:
+    """Write the binary of the element before each element that exists, carried through the elements left out.
+
+    An element the ``where:`` of *variable* leaves out is not a member, so the
+    two either side of it are consecutive. ``shift`` reads the position
+    before, which may be left out, so the carry passes that position's own
+    carry on instead, and is 0 before the first element.
+    """
+    section(raw, 'variables')[emitted.carry] = {
+        'dims': dims,
+        'bounds': {'lower': 0, 'upper': 1},
+        'description': 'the binary of the segment that ends at this element, carried through the elements left out',
+    }
+    before = f'shift({variable}, along={over}, offset=1)'
+    constraints = section(raw, 'constraints')
+    constraints[emitted.carry_seg] = {
+        'dims': dims,
+        'where': before,
+        'expression': f'{emitted.carry} == shift({emitted.seg}, along={over}, offset=1)',
+    }
+    constraints[emitted.carry_gap] = {
+        'dims': dims,
+        'where': f'NOT {before}',
+        'expression': f'{emitted.carry} == shift({emitted.carry}, along={over}, offset=1, edge=0)',
+    }
 
 
 def assumptions_of(name: str, spec: Spec, lowered: Variable) -> dict[str, AssumptionSpec]:

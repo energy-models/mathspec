@@ -1258,8 +1258,8 @@ class SosSpec(_StrictSpec):
     One set per coordinate of the variable's ``dims`` minus ``along``; the
     elements are the variable's coordinates along ``along``, in that
     dimension's declared order. A coordinate the variable's ``where:`` leaves
-    out is absent and still takes its place, so under ``type: 2`` the elements
-    either side of it are not consecutive.
+    out is absent and not an element, so under ``type: 2`` the elements either
+    side of it are consecutive.
 
     ``type: 1`` admits at most one nonzero element, ``type: 2`` at most two,
     and those two consecutive. A consumer with the concept takes the set as
