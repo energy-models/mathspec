@@ -15,6 +15,8 @@ as rows.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from typing import TYPE_CHECKING
 
 from mathspec._branches import unreached_branch_refusals
@@ -54,6 +56,7 @@ from mathspec.program import (
     Given,
     GivenParameter,
     GivenTargets,
+    GivenVariable,
     Mask,
     MissingBy,
     NamedCondition,
@@ -235,7 +238,7 @@ def lower(spec: Spec) -> Program:
         for aname, assumed in assumptions_of(pname, piecewise[pname], spec.piecewise[pname].where, spec).items():
             assumption = _assumption(aname, assumed, ns, errors)
             assert assumption is not None and not errors, f'what a method assumes is stated in the language: {errors}'
-            assumptions[aname] = assumption
+            assumptions[aname] = replace(assumption, piecewise=pname)
 
     program = Program(
         parameters={
@@ -254,6 +257,9 @@ def lower(spec: Spec) -> Program:
                 over=ddef.members,
                 missing=ddef.missing,
                 description=ddef.description,
+                mapping_descriptions=tuple(
+                    (mname, m.description) for mname, m in sorted(spec.mappings.get(name, {}).items()) if m.description
+                ),
             )
             for name, ddef in spec.dimensions.items()
         },
@@ -279,7 +285,9 @@ def lower(spec: Spec) -> Program:
             parameters={
                 name: GivenParameter(g.dims, g.dtype, g.description) for name, g in spec.given.parameters.items()
             },
-            variables={name: Given(g.dims, g.description) for name, g in spec.given.variables.items()},
+            variables={
+                name: GivenVariable(g.dims, g.domain, g.description) for name, g in spec.given.variables.items()
+            },
             constraints={name: Given(g.dims, g.description) for name, g in spec.given.constraints.items()},
             expressions={name: Given(g.dims, g.description) for name, g in spec.given.expressions.items()},
             conditions={name: Given(g.dims, g.description) for name, g in spec.given.conditions.items()},

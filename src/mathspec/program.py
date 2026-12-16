@@ -73,6 +73,7 @@ __all__ = [
     'Given',
     'GivenParameter',
     'GivenTargets',
+    'GivenVariable',
     'Join',
     'JoinColumns',
     'JoinedCondition',
@@ -183,6 +184,11 @@ class MissingBy:
     def readings(self) -> tuple[ParameterReading, ...]:
         """Every reading a missing row may take, by label, [`otherwise`][] last."""
         return (*self.fill.values(), self.otherwise)
+
+    def to_dict(self) -> dict[str, object]:
+        """The ``missing:`` as a parameter writes it."""
+        written = _written(by=f'{self.by}[{self.column}]', fill=dict(self.fill))
+        return written if self.otherwise == 'refused' else {**written, 'otherwise': self.otherwise}
 
 
 ParameterMissing = ParameterReading | MissingBy
@@ -840,6 +846,21 @@ class Dimension:
     """Whether every combination of member labels needs a tuple: ``absent`` or ``refused``. It has no meaning for a
     dimension without members.
     """
+    mapping_descriptions: tuple[tuple[str, str], ...] = ()
+    """The ``description:`` of each mapping of this dimension that sets one, by the name of the mapping, sorted by name."""
+
+    def to_dict(self) -> dict[str, object]:
+        """The entry as ``dimensions:`` writes it, a key at its default left out."""
+        if self.alias is not None:
+            return _written(alias=self.alias, description=self.description)
+        return _written(
+            dtype=None if self.one_of is not None or self.dtype == 'str' else self.dtype,
+            one_of=None if self.one_of is None else [*self.one_of],
+            ordered=self.ordered or None,
+            over=[*self.over] or None,
+            missing=None if self.missing == 'refused' else self.missing,
+            description=self.description,
+        )
 
 
 @dataclass(frozen=True)
@@ -859,6 +880,12 @@ class Assumption:
     """The ``description:`` that the file sets, or the sentence that a ``piecewise:`` method implies. A tool quotes it in a
     refusal, after the names of the columns, to say why the rule exists.
     """
+    piecewise: str | None = None
+    """The ``piecewise:`` entry whose method implies the assumption, or ``None`` for an entry of ``assumptions:``."""
+
+    def to_dict(self) -> dict[str, object]:
+        """The entry as ``assumptions:`` writes it, a key at its default left out."""
+        return _written(holds=str(self.holds), where=_text(self.where), description=self.description)
 
 
 def assumption_message(name: str, assumption: Assumption) -> str:
@@ -904,6 +931,17 @@ class Parameter:
         """Every reading a missing row may take: the one ``missing`` names, or each of a [`MissingBy`][]."""
         return self.missing.readings if isinstance(self.missing, MissingBy) else (self.missing,)
 
+    def to_dict(self) -> dict[str, object]:
+        """The entry as ``parameters:`` writes it, a key at its default left out."""
+        missing = self.missing.to_dict() if isinstance(self.missing, MissingBy) else self.missing
+        return _written(
+            dims=[*self.dims],
+            dtype=None if self.dtype == 'float' else self.dtype,
+            where=_text(self.where),
+            missing=None if isinstance(missing, str) and missing == 'refused' else missing,
+            description=self.description,
+        )
+
 
 @dataclass(frozen=True)
 class Variable:
@@ -919,6 +957,18 @@ class Variable:
     missing: VariableMissing = 'absent'
     description: str | None = None
 
+    def to_dict(self) -> dict[str, object]:
+        """The entry as ``variables:`` writes it, a key at its default left out. A binary writes no bounds, which its domain sets."""
+        bounds = {} if self.domain == 'binary' else _written(lower=_bound(self.lower), upper=_bound(self.upper))
+        return _written(
+            dims=[*self.dims],
+            where=_text(self.where),
+            bounds=bounds or None,
+            domain=None if self.domain == 'continuous' else self.domain,
+            missing=None if self.missing == 'absent' else self.missing,
+            description=self.description,
+        )
+
 
 @dataclass(frozen=True)
 class Given:
@@ -932,6 +982,10 @@ class Given:
     dims: tuple[str, ...]
     description: str | None = None
 
+    def to_dict(self) -> dict[str, object]:
+        """The entry as a section of ``given:`` writes it, a key at its default left out."""
+        return _written(dims=[*self.dims], description=self.description)
+
 
 @dataclass(frozen=True)
 class GivenParameter:
@@ -944,6 +998,27 @@ class GivenParameter:
     dtype: ParameterDtype = 'float'
     description: str | None = None
 
+    def to_dict(self) -> dict[str, object]:
+        """The entry as ``given.parameters:`` writes it, a key at its default left out."""
+        return _written(dims=[*self.dims], dtype=None if self.dtype == 'float' else self.dtype, description=self.description)
+
+
+@dataclass(frozen=True)
+class GivenVariable:
+    """A variable this program reads and the host model provides: its frame, and the domain the file states for it."""
+
+    dims: tuple[str, ...]
+    domain: VariableDomain = 'continuous'
+    description: str | None = None
+
+    def to_dict(self) -> dict[str, object]:
+        """The entry as ``given.variables:`` writes it, a key at its default left out."""
+        return _written(
+            dims=[*self.dims],
+            domain=None if self.domain == 'continuous' else self.domain,
+            description=self.description,
+        )
+
 
 @dataclass(frozen=True)
 class GivenTargets:
@@ -955,7 +1030,7 @@ class GivenTargets:
 
     parameters: Mapping[str, GivenParameter] = Frozen({})
     """The parameters another file declares, by name, with the dtype that a comparison in a condition tests."""
-    variables: Mapping[str, Given] = Frozen({})
+    variables: Mapping[str, GivenVariable] = Frozen({})
     """The variables the host model provides, by name."""
     constraints: Mapping[str, Given] = Frozen({})
     """The constraints the host model builds, by name. A tool reads them back after the solver runs."""
@@ -974,6 +1049,14 @@ class GivenTargets:
         """Whether the program reads anything it does not build."""
         return bool(self.parameters or self.variables or self.constraints or self.expressions or self.conditions)
 
+    def to_dict(self) -> dict[str, object]:
+        """The ``given:`` section, an empty kind left out."""
+        return {
+            f.name: {name: entry.to_dict() for name, entry in group.items()}
+            for f in fields(self)
+            if (group := getattr(self, f.name))
+        }
+
 
 @dataclass(frozen=True)
 class Constraint:
@@ -990,6 +1073,15 @@ class Constraint:
     rhs: Expression
     where: Mask | None = None
     description: str | None = None
+
+    def to_dict(self) -> dict[str, object]:
+        """The entry as ``constraints:`` writes it, a key at its default left out."""
+        return _written(
+            dims=[*self.dims],
+            expression=f'{self.lhs} {self.sense} {self.rhs}',
+            where=_text(self.where),
+            description=self.description,
+        )
 
 
 @dataclass(frozen=True)
@@ -1008,6 +1100,10 @@ class Sos:
     sos_type: SosType
     description: str | None = None
 
+    def to_dict(self) -> dict[str, object]:
+        """The entry as ``sos:`` writes it, a key at its default left out."""
+        return _written(variable=self.variable, along=self.along, type=self.sos_type, description=self.description)
+
 
 @dataclass(frozen=True)
 class Objective:
@@ -1016,6 +1112,10 @@ class Objective:
     sense: ObjectiveSense
     expression: Expression
     description: str | None = None
+
+    def to_dict(self) -> dict[str, object]:
+        """The ``objective:`` as the file writes it."""
+        return _written(sense=self.sense, expression=str(self.expression), description=self.description)
 
 
 @dataclass(frozen=True)
@@ -1041,6 +1141,15 @@ class NamedExpression:
     adds_to: str | None = None
     """The sum this entry adds to as a term, or ``None``."""
 
+    def to_dict(self) -> dict[str, object]:
+        """The entry as ``expressions:`` writes it, a key at its default left out."""
+        body = (
+            {**self.expression.to_dict(), 'dims': [*self.dims]}
+            if isinstance(self.expression, Cases)
+            else {'expression': str(self.expression)}
+        )
+        return {**body, **_written(adds_to=self.adds_to, description=self.description)}
+
 
 @dataclass(frozen=True)
 class NamedCondition:
@@ -1055,6 +1164,10 @@ class NamedCondition:
     dims: tuple[str, ...]
     """The dimensions of the condition, sorted by name."""
     description: str | None = None
+
+    def to_dict(self) -> dict[str, object]:
+        """The entry as ``conditions:`` writes it, a key at its default left out."""
+        return _written(condition=str(self.condition), description=self.description)
 
 
 @dataclass(frozen=True)
@@ -1086,6 +1199,15 @@ class Link:
     def walks(self) -> bool:
         """Whether the link reads the curve's weights through a mapping, rather than on the entry's own frame."""
         return self.walk is not None
+
+    def to_dict(self) -> dict[str, object]:
+        """The link as a ``piecewise:`` entry writes it under ``links:``."""
+        return _written(
+            expression=str(self.expression),
+            values=self.values,
+            sign=None if self.sign == '==' else self.sign,
+            by=self.by,
+        )
 
 
 @dataclass(frozen=True)
@@ -1154,6 +1276,18 @@ class Piecewise:
         """The two links as ``(x, y)``, the bounded one last. Two-link entries only."""
         x, y = self.links
         return (y, x) if x.sign != '==' else (x, y)
+
+    def to_dict(self) -> dict[str, object]:
+        """The entry as ``piecewise:`` writes it, a key at its default left out."""
+        return _written(
+            along=self.along,
+            dims=[*self.frame],
+            links={link.name: link.to_dict() for link in self.links},
+            where=_text(self.where),
+            method=None if self.method == 'adjacency' else self.method,
+            activity=None if self.activity is None else self.activity.variable,
+            description=self.description,
+        )
 
 
 @dataclass(frozen=True)
@@ -1360,6 +1494,44 @@ class Program:
             group = getattr(self, f.name)
             if isinstance(group, Mapping):
                 object.__setattr__(self, f.name, Frozen(group))
+
+    def to_dict(self) -> dict[str, object]:
+        """The spec this program is the program of, as plain data that [`to_spec`][mathspec.to_spec] reads.
+
+        Loading it gives a program equal to this one. A key at its default is
+        left out, as is a section with no entries, ``version``, which the
+        program does not hold, and what a ``piecewise:`` method assumes,
+        which the curve states again. A macro the file called is written out
+        as the text it expanded to.
+        """
+        mappings: dict[str, dict[str, object]] = {}
+        for dimension in self.dimensions:
+            table = self.dimension_tables.get(dimension)
+            for name in self.mappings_of(dimension):
+                assert table is not None, 'a dimension with mappings has a dimension table'
+                missing = 'absent' if name in table.partial else None
+                description = dict(self.dimensions[dimension].mapping_descriptions).get(name)
+                mappings.setdefault(dimension, {})[name] = _written(
+                    dim=table.dim(name), missing=missing, description=description
+                )
+        sections: dict[str, object] = {
+            'description': self.description,
+            'given': self.given.to_dict(),
+            'dimensions': {name: entry.to_dict() for name, entry in self.dimensions.items()},
+            'mappings': mappings,
+            'parameters': {name: entry.to_dict() for name, entry in self.parameters.items()},
+            'conditions': {name: entry.to_dict() for name, entry in self.conditions.items()},
+            'variables': {name: entry.to_dict() for name, entry in self.variables.items()},
+            'expressions': {name: entry.to_dict() for name, entry in self.expressions.items()},
+            'objective': None if self.objective is None else self.objective.to_dict(),
+            'constraints': {name: entry.to_dict() for name, entry in self.constraints.items()},
+            'sos': {name: entry.to_dict() for name, entry in self.sos.items()},
+            'piecewise': {name: entry.to_dict() for name, entry in self.piecewise.items()},
+            'assumptions': {
+                name: entry.to_dict() for name, entry in self.assumptions.items() if entry.piecewise is None
+            },
+        }
+        return {key: value for key, value in sections.items() if value}
 
     def _by_position(self) -> Iterator[tuple[QuadraticPosition, tuple[Expression, ...]]]:
         """The row-building expressions, grouped by the position they stand in."""
@@ -2149,3 +2321,19 @@ def _within(partition: Partition | None) -> tuple[str, ...]:
 def _flow(data: dict[str, object]) -> str:
     """*data* as one line of flow YAML."""
     return yaml.safe_dump(data, default_flow_style=True, width=float('inf'), sort_keys=False).strip()
+
+
+def _written(**keys: object) -> dict[str, object]:
+    """*keys* as an entry writes them, every key whose value is ``None`` left out."""
+    return {key: value for key, value in keys.items() if value is not None}
+
+
+def _text(node: Mask | Expression | None) -> str | None:
+    return None if node is None else str(node)
+
+
+def _bound(node: Expression | None) -> float | str | None:
+    """A variable bound as ``bounds:`` writes it: a number as a number, anything else as its text."""
+    if node is None or isinstance(node, Constant):
+        return None if node is None else node.value
+    return str(node)
