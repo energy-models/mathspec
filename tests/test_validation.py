@@ -2146,6 +2146,16 @@ class TestRulesDecidedWithoutData:
                 id='where-a-bare-parameter-through-a-total-mapping',
             ),
             pytest.param(
+                {'parameters.n': {'dims': ['g'], 'dtype': 'int'}, 'variables.p.where': 'count(n, over=g) >= 1'},
+                ("'n' is declared dtype: int, and missing: refuses every missing row",),
+                id='where-a-bare-parameter-counted',
+            ),
+            pytest.param(
+                {'parameters.n': {'dims': ['g'], 'dtype': 'int'}, 'variables.p.where': 'shift(n, along=g, offset=1)'},
+                ("'n' is declared dtype: int, and missing: refuses every missing row",),
+                id='where-a-bare-parameter-shifted',
+            ),
+            pytest.param(
                 {'parameters.n': {'dims': ['g'], 'dtype': 'int'}, 'conditions.held': 'NOT n'},
                 ("'n' is declared dtype: int, and missing: refuses every missing row",),
                 id='a-mask-reading-a-bare-int-parameter-under-refused',

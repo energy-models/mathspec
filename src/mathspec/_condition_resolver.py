@@ -48,7 +48,6 @@ from mathspec.program import (
     BooleanLiteral,
     ComparisonOperator,
     Condition,
-    ConditionReference,
     Constant,
     CountComparison,
     DimensionComparison,
@@ -130,8 +129,7 @@ def _tested_everywhere(condition: Condition) -> Iterator[str]:
     """The parameters *condition* tests by bare name at every coordinate it reads.
 
     ``at(ch, by=g[h])`` tests ``ch`` only where ``g[h]`` has a label, so a
-    mapping that may have none hides the name under it. A named condition's
-    body is checked where the condition is declared.
+    mapping that may have none hides the name under it.
     """
     match condition:
         case ParameterDefined(name=name):
@@ -142,8 +140,6 @@ def _tested_everywhere(condition: Condition) -> Iterator[str]:
             return
         case JoinedCondition(operand=mask) | TranslatedCondition(operand=mask) | CountComparison(condition=mask):
             yield from _tested_everywhere(mask.root)
-        case ConditionReference():
-            return
         case _:
             for child in condition_children(condition):
                 yield from _tested_everywhere(child)
