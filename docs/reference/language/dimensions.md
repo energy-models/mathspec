@@ -39,15 +39,15 @@ change nothing. mathspec sorts both by name at load, and an entry is indexed
 over its dimensions in that order. So `dispatch` above prints as
 $`\mathit{dispatch}_{g,t}`$, and the legend lists `generator` first.
 
-| Key           | What it sets                                                                | Default  |
-| ------------- | --------------------------------------------------------------------------- | -------- |
-| `dtype`       | the type of a label: `float`, `int`, `str` or `datetime`                    | `str`    |
-| `one_of`      | [the labels a `str` dimension allows](#one_of)                              | `null`   |
-| `ordered`     | whether the order of the labels is part of the spec ([`ordered`](#ordered)) | `false`  |
-| `alias`       | [the dimension whose labels this one has](#alias)                           | `null`   |
-| `over`        | [the dimensions whose labels a label combines](#over)                       | `null`   |
-| `missing`     | [whether every combination of the members needs a label](#missing)          | `absent` |
-| `description` | free text, which the typeset legend lists                                   | `null`   |
+| Key           | What it sets                                                                | Default   |
+| ------------- | --------------------------------------------------------------------------- | --------- |
+| `dtype`       | the type of a label: `float`, `int`, `str` or `datetime`                    | `str`     |
+| `one_of`      | [the labels a `str` dimension allows](#one_of)                              | `null`    |
+| `ordered`     | whether the order of the labels is part of the spec ([`ordered`](#ordered)) | `false`   |
+| `alias`       | [the dimension whose labels this one has](#alias)                           | `null`    |
+| `over`        | [the dimensions whose labels a label combines](#over)                       | `null`    |
+| `missing`     | [whether every combination of the members needs a label](#missing)          | `refused` |
+| `description` | free text, which the typeset legend lists                                   | `null`    |
 
 The file does not list the labels themselves. They arrive with the data, in
 the order that the data lists them. With data attached, a piece of
@@ -174,7 +174,7 @@ each pair of regions that trade:
 dimensions:
   region: { dtype: str }
   from_region: { alias: region }
-  trade: { over: [from_region, region] }
+  trade: { over: [from_region, region], missing: absent }
 parameters:
   ire_flo: { dims: [from_region, region], where: "trade[from_region, region]" }
 variables:
@@ -209,7 +209,7 @@ mathspec refuses an alias of a dimension with members, such as
 members:
 
 ```text
-Dimension 'link': alias: 'connection' is a dimension with members. Declare 'link' with the same members instead: link: {over: [port, unit]}.
+Dimension 'link': alias: 'connection' is a dimension with members. Declare 'link' with the same members instead: link: {over: [port, unit], missing: absent}.
 ```
 
 `link` and `connection` then share their members, so the
@@ -276,7 +276,7 @@ dimensions:
   port: { dtype: str }
   bus: { dtype: str }
   snapshot: { dtype: int, ordered: true }
-  connection: { over: [unit, port] }
+  connection: { over: [unit, port], missing: absent }
 mappings:
   connection:
     bus: { dim: bus }
@@ -313,7 +313,7 @@ it:
 dimensions:
   region: { dtype: str }
   from_region: { alias: region }
-  trade: { over: [from_region, region] }
+  trade: { over: [from_region, region], missing: absent }
 ```
 
 mathspec refuses a mapping under `over:`, and its message names this alias.
@@ -383,7 +383,7 @@ dimensions:
   port: { dtype: str }
   bus: { dtype: str }
   snapshot: { dtype: int, ordered: true }
-  connection: { over: [unit, port] }
+  connection: { over: [unit, port], missing: absent }
 mappings:
   connection:
     bus: { dim: bus }
@@ -484,7 +484,7 @@ dimensions:
   unit: { dtype: str }
   port: { dtype: str }
   snapshot: { dtype: int, ordered: true }
-  connection: { over: [unit, port] }
+  connection: { over: [unit, port], missing: absent }
 parameters:
   capacity: { dims: [unit] }
 variables:
@@ -548,7 +548,7 @@ is the level of the same unit one period earlier, plus the charge:
 dimensions:
   unit: { dtype: str }
   period: { dtype: int, ordered: true }
-  assignment: { over: [unit, period] }
+  assignment: { over: [unit, period], missing: absent }
 variables:
   level: { dims: [assignment], bounds: { lower: 0 } }
   charge: { dims: [assignment], bounds: { lower: 0 } }
@@ -568,7 +568,7 @@ earlier, because the shifted level is
 
 `position`, `piecewise:` and `sos:` take no operand that `at` can spread. An
 entry that uses one of them along a member is over the members, and a
-dimension such as `active: { over: [unit, period] }` lists the tuples. Such an
+dimension such as `active: { over: [unit, period], missing: absent }` lists the tuples. Such an
 entry uses it as `where: active[period, unit]`
 ([an entry over the members](#an-entry-over-the-members)), and an entry over
 `connection` and `period` uses it as
@@ -598,8 +598,8 @@ dimensions:
   unit: { dtype: str }
   port: { dtype: str }
   period: { dtype: int, ordered: true }
-  connection: { over: [unit, port] }
-  assignment: { over: [unit, period] }
+  connection: { over: [unit, port], missing: absent }
+  assignment: { over: [unit, period], missing: absent }
 variables:
   sent: { dims: [connection] }
   busy: { dims: [assignment] }
@@ -608,7 +608,7 @@ constraints:
 ```
 
 ```text
-Constraint 'exclusive' lists 'assignment' and 'connection' in dims:, which share 'unit'. A dimension with members is opaque, so the entry would pair every assignment with every connection, whatever their unit. Write the entry over the members, dims: [period, port, unit], and spread each operand onto them: at(<operand>, by=assignment[period, unit]) and at(<operand>, by=connection[port, unit]). If every pair is meant, let connection list its own alias of the shared member: connection_unit: {alias: unit} and connection: {over: [connection_unit, port]}.
+Constraint 'exclusive' lists 'assignment' and 'connection' in dims:, which share 'unit'. A dimension with members is opaque, so the entry would pair every assignment with every connection, whatever their unit. Write the entry over the members, dims: [period, port, unit], and spread each operand onto them: at(<operand>, by=assignment[period, unit]) and at(<operand>, by=connection[port, unit]). If every pair is meant, let connection list its own alias of the shared member: connection_unit: {alias: unit} and connection: {over: [connection_unit, port], missing: absent}.
 ```
 
 Where every pair is meant, as when each supply ships to each demand of any
@@ -622,8 +622,8 @@ dimensions:
   site: {}
   supply_region: { alias: region }
   demand_region: { alias: region }
-  supply: { over: [supply_region, plant] }
-  demand: { over: [demand_region, site] }
+  supply: { over: [supply_region, plant], missing: absent }
+  demand: { over: [demand_region, site], missing: absent }
 variables:
   x: { dims: [supply, demand] }
 ```
@@ -642,7 +642,7 @@ operands over `connection` and `assignment` meet, as in the objective
 `sum(sent * busy)`, mathspec prints:
 
 ```text
-The objective: sent * busy is over 'assignment' and 'connection', which share 'unit'. A dimension with members is opaque, so the expression would pair every assignment with every connection, whatever their unit. Spread each operand onto its members: at(busy, by=assignment[period, unit]) and at(sent, by=connection[port, unit]). If every pair is meant, let connection list its own alias of the shared member: connection_unit: {alias: unit} and connection: {over: [connection_unit, port]}.
+The objective: sent * busy is over 'assignment' and 'connection', which share 'unit'. A dimension with members is opaque, so the expression would pair every assignment with every connection, whatever their unit. Spread each operand onto its members: at(busy, by=assignment[period, unit]) and at(sent, by=connection[port, unit]). If every pair is meant, let connection list its own alias of the shared member: connection_unit: {alias: unit} and connection: {over: [connection_unit, port], missing: absent}.
 ```
 
 A `sum(by=)` or an `at(by=)` is refused the same way where its dimension table adds
@@ -696,7 +696,7 @@ In `send_limit`, over `[unit, port]`, one `at` with `missing=0` spreads
 dimensions:
   unit: { dtype: str }
   port: { dtype: str }
-  connection: { over: [unit, port] }
+  connection: { over: [unit, port], missing: absent }
 variables:
   sent: { dims: [connection], bounds: { lower: 0 } }
 constraints:
@@ -730,8 +730,8 @@ dimensions:
   unit: { dtype: str }
   port: { dtype: str }
   period: { dtype: int, ordered: true }
-  connection: { over: [unit, port] }
-  assignment: { over: [unit, period] }
+  connection: { over: [unit, port], missing: absent }
+  assignment: { over: [unit, period], missing: absent }
 variables:
   sent: { dims: [connection] }
   busy: { dims: [assignment] }
@@ -769,8 +769,8 @@ dimensions:
   unit: { dtype: str }
   port: { dtype: str }
   period: { dtype: int, ordered: true }
-  connection: { over: [unit, port] }
-  assignment: { over: [unit, period] }
+  connection: { over: [unit, port], missing: absent }
+  assignment: { over: [unit, period], missing: absent }
 variables:
   sent: { dims: [connection, period], bounds: { lower: 0 } }
   busy: { dims: [assignment] }
@@ -808,8 +808,8 @@ dimensions:
   unit: { dtype: str }
   port: { dtype: str }
   period: { dtype: int, ordered: true }
-  connection: { over: [unit, port] }
-  assignment: { over: [unit, period] }
+  connection: { over: [unit, port], missing: absent }
+  assignment: { over: [unit, period], missing: absent }
 variables:
   sent: { dims: [connection], bounds: { lower: 0 } }
   busy: { dims: [assignment], bounds: { lower: 0 } }
@@ -861,10 +861,15 @@ Constraint 'exclusive': where: is an OR, and a branch of it does not test 'conne
 `missing:` on a dimension with members sets whether every combination of
 member labels needs a label.
 
-| `missing:`           | Result                                                                                                 |
-| -------------------- | ------------------------------------------------------------------------------------------------------ |
-| `absent`, by default | the data lists the tuples that exist, and a combination that it leaves out is not in the dimension     |
-| `refused`            | a tool refuses data that leaves a combination out, so the dimension is the full product of its members |
+| `missing:`            | Result                                                                                                 |
+| --------------------- | ------------------------------------------------------------------------------------------------------ |
+| `refused`, by default | a tool refuses data that leaves a combination out, so the dimension is the full product of its members |
+| `absent`              | the data lists the tuples that exist, and a combination that it leaves out is not in the dimension     |
+
+The default is the one of a [mapping](mappings.md#missing) and a
+[parameter](absence.md#missing-on-a-parameter): a combination left out is
+refused unless the file says what it means. A sparse set, such as the ports
+each unit has, says `missing: absent`.
 
 With `missing: refused`, the legend prints the dimension with $`=`$ in place of
 $`\subseteq`$. mathspec refuses `missing:` on a dimension without `over:`.

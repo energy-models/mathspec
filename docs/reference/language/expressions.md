@@ -519,7 +519,7 @@ dimensions:
   region: { dtype: str }
   plant: { dtype: str }
   site: { dtype: str }
-  route: { over: [region, plant, site] }
+  route: { over: [region, plant, site], missing: absent }
 variables:
   build:
     dims: [region]

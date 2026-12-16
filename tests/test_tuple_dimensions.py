@@ -41,9 +41,9 @@ MODEL: dict[str, Any] = {
         'region': {},
         'snapshot': {'dtype': 'int', 'ordered': True},
         'period': {'dtype': 'int', 'ordered': True},
-        'connection': {'over': ['unit', 'port']},
+        'connection': {'over': ['unit', 'port'], 'missing': 'absent'},
         'from_region': {'alias': 'region'},
-        'trade': {'over': ['from_region', 'region']},
+        'trade': {'over': ['from_region', 'region'], 'missing': 'absent'},
         'active': {'over': ['unit', 'period'], 'missing': 'absent'},
     },
     'mappings': {'connection': {'bus': {'dim': 'bus'}}},
@@ -68,7 +68,7 @@ MODEL: dict[str, Any] = {
 
 
 FRAGMENT: dict[str, Any] = {
-    'dimensions': {'unit': {}, 'port': {}, 'connection': {'over': ['unit', 'port']}},
+    'dimensions': {'unit': {}, 'port': {}, 'connection': {'over': ['unit', 'port'], 'missing': 'absent'}},
     'variables': {'flow': {'dims': ['connection']}},
 }
 
@@ -88,7 +88,7 @@ def test_a_dimension_with_members_has_a_table_of_its_name():
     program = to_spec(MODEL).program
     connection = program.dimensions['connection']
     assert connection.over == ('port', 'unit'), 'members are sorted by name'
-    assert connection.missing == 'absent', 'a tuple dimension is a sparse subset unless the file says refused'
+    assert connection.missing == 'absent', 'the file says absent, so the pairs are a sparse subset of the product'
     flat = DimensionTable((('port', 'port'), ('unit', 'unit'), ('bus', 'bus')), ('port', 'unit'), 'absent')
     assert program.dimension_tables['connection'] == DimensionTable(
         (('connection', 'connection'), ('bus', 'bus'), ('port', 'port'), ('unit', 'unit')), ('connection',), flat=flat
@@ -100,7 +100,7 @@ def test_a_dimension_with_members_has_a_table_of_its_name():
 
 
 def test_the_order_of_the_members_changes_nothing():
-    swapped = varied(MODEL, **{'dimensions.connection': {'over': ['port', 'unit']}})
+    swapped = varied(MODEL, **{'dimensions.connection': {'over': ['port', 'unit'], 'missing': 'absent'}})
     assert to_spec(swapped) == to_spec(MODEL)
 
 
@@ -141,7 +141,7 @@ def test_a_condition_compares_a_member_label():
 
 #: A second tuple dimension that shares `unit` with `connection`, and an entry over each.
 SHARED_MEMBER: dict[str, Any] = {
-    'dimensions.assignment': {'over': ['unit', 'period']},
+    'dimensions.assignment': {'over': ['unit', 'period'], 'missing': 'absent'},
     'mappings.connection.spare': {'dim': 'unit'},
     'variables.sent': {'dims': ['connection']},
     'variables.on': {'dims': ['assignment']},
@@ -283,14 +283,14 @@ PAIRED: dict[str, Any] = varied(
         'dimensions.bus': {},
         'dimensions.period': {'dtype': 'int', 'ordered': True},
         'dimensions.snapshot': {'dtype': 'int', 'ordered': True},
-        'dimensions.assignment': {'over': ['unit', 'period']},
+        'dimensions.assignment': {'over': ['unit', 'period'], 'missing': 'absent'},
         'mappings.snapshot.unit': {'dim': 'unit'},
         'variables.on': {'dims': ['assignment']},
         'variables.f': {'dims': ['connection', 'snapshot']},
     },
 )
 
-_DEPOT = {'dimensions.depot': {'over': ['unit', 'bus']}, 'variables.stock': {'dims': ['depot']}}
+_DEPOT = {'dimensions.depot': {'over': ['unit', 'bus'], 'missing': 'absent'}, 'variables.stock': {'dims': ['depot']}}
 
 
 def _curve(along: str) -> dict[str, Any]:
@@ -319,10 +319,10 @@ def _curve(along: str) -> dict[str, Any]:
         ),
         pytest.param(
             {'variables.x': {'dims': ['connection', 'assignment']}},
-            'connection_unit: {alias: unit} and connection: {over: [connection_unit, port]}',
+            'connection_unit: {alias: unit} and connection: {over: [connection_unit, port], missing: absent}',
             {
                 'dimensions.connection_unit': {'alias': 'unit'},
-                'dimensions.connection': {'over': ['connection_unit', 'port']},
+                'dimensions.connection': {'over': ['connection_unit', 'port'], 'missing': 'absent'},
                 'variables.x': {'dims': ['connection', 'assignment']},
             },
             id='an-alias-of-the-shared-member',
@@ -345,7 +345,7 @@ def _curve(along: str) -> dict[str, Any]:
             "If every pair is meant, leave 'unit' out, and let connection list its own alias",
             {
                 'dimensions.connection_unit': {'alias': 'unit'},
-                'dimensions.connection': {'over': ['connection_unit', 'port']},
+                'dimensions.connection': {'over': ['connection_unit', 'port'], 'missing': 'absent'},
                 'variables.x': {'dims': ['connection', 'assignment']},
             },
             id='an-alias-of-the-shared-member-beside-the-member',
@@ -367,13 +367,13 @@ def _curve(along: str) -> dict[str, Any]:
         ),
         pytest.param(
             {**_DEPOT, 'variables.x': {'dims': ['connection', 'assignment', 'depot']}},
-            'connection_unit: {alias: unit}, connection: {over: [connection_unit, port]}, depot_unit: '
-            '{alias: unit} and depot: {over: [bus, depot_unit]}',
+            'connection_unit: {alias: unit}, connection: {over: [connection_unit, port], missing: absent}, depot_unit: '
+            '{alias: unit} and depot: {over: [bus, depot_unit], missing: absent}',
             {
                 'dimensions.connection_unit': {'alias': 'unit'},
-                'dimensions.connection': {'over': ['connection_unit', 'port']},
+                'dimensions.connection': {'over': ['connection_unit', 'port'], 'missing': 'absent'},
                 'dimensions.depot_unit': {'alias': 'unit'},
-                'dimensions.depot': {'over': ['bus', 'depot_unit']},
+                'dimensions.depot': {'over': ['bus', 'depot_unit'], 'missing': 'absent'},
                 'variables.x': {'dims': ['connection', 'assignment', 'depot']},
             },
             id='three-that-share-a-member-each-with-an-alias',
@@ -381,16 +381,16 @@ def _curve(along: str) -> dict[str, Any]:
         pytest.param(
             {
                 'dimensions.from_unit': {'alias': 'unit'},
-                'dimensions.assignment': {'over': ['from_unit', 'period']},
-                'dimensions.connection': {'over': ['from_unit', 'port']},
+                'dimensions.assignment': {'over': ['from_unit', 'period'], 'missing': 'absent'},
+                'dimensions.connection': {'over': ['from_unit', 'port'], 'missing': 'absent'},
                 'variables.x': {'dims': ['connection', 'assignment']},
             },
             'connection_from_unit: {alias: unit}',
             {
                 'dimensions.from_unit': {'alias': 'unit'},
                 'dimensions.connection_from_unit': {'alias': 'unit'},
-                'dimensions.assignment': {'over': ['from_unit', 'period']},
-                'dimensions.connection': {'over': ['connection_from_unit', 'port']},
+                'dimensions.assignment': {'over': ['from_unit', 'period'], 'missing': 'absent'},
+                'dimensions.connection': {'over': ['connection_from_unit', 'port'], 'missing': 'absent'},
                 'variables.x': {'dims': ['connection', 'assignment']},
             },
             id='a-shared-member-that-is-an-alias',
@@ -402,12 +402,15 @@ def _curve(along: str) -> dict[str, Any]:
             id='a-dimension-beside-its-member',
         ),
         pytest.param(
-            {'dimensions.from_unit': {'alias': 'unit'}, 'dimensions.pair': {'over': ['from_unit', 'from_unit']}},
+            {
+                'dimensions.from_unit': {'alias': 'unit'},
+                'dimensions.pair': {'over': ['from_unit', 'from_unit'], 'missing': 'absent'},
+            },
             'from_from_unit: {alias: unit}, and list both: over: [from_from_unit, from_unit]',
             {
                 'dimensions.from_unit': {'alias': 'unit'},
                 'dimensions.from_from_unit': {'alias': 'unit'},
-                'dimensions.pair': {'over': ['from_from_unit', 'from_unit']},
+                'dimensions.pair': {'over': ['from_from_unit', 'from_unit'], 'missing': 'absent'},
             },
             id='an-alias-twice-under-over',
         ),
@@ -420,20 +423,20 @@ def _curve(along: str) -> dict[str, Any]:
             {
                 'dimensions.src': {'alias': 'unit'},
                 'dimensions.dst': {'alias': 'unit'},
-                'dimensions.pair': {'over': ['src', 'dst']},
+                'dimensions.pair': {'over': ['src', 'dst'], 'missing': 'absent'},
             },
             id='a-mapping-through-an-alias',
         ),
         pytest.param(
             {'dimensions.pair': {'over': {'unit': 'unit', 'port': 'port'}}},
             'not a mapping. List the dimensions: over: [unit, port].',
-            {'dimensions.pair': {'over': ['unit', 'port']}},
+            {'dimensions.pair': {'over': ['unit', 'port'], 'missing': 'absent'}},
             id='a-mapping-that-repeats-no-dimension',
         ),
         pytest.param(
             {'dimensions.c2': {'alias': 'connection'}},
-            "Declare 'c2' with the same members instead: c2: {over: [port, unit]}.",
-            {'dimensions.c2': {'over': ['port', 'unit']}},
+            "Declare 'c2' with the same members instead: c2: {over: [port, unit], missing: absent}.",
+            {'dimensions.c2': {'over': ['port', 'unit'], 'missing': 'absent'}},
             id='an-alias-of-a-dimension-with-members',
         ),
         pytest.param(
@@ -524,8 +527,8 @@ def test_an_alias_per_side_opts_into_every_pair():
             'site': {},
             'supply_region': {'alias': 'region'},
             'demand_region': {'alias': 'region'},
-            'supply': {'over': ['supply_region', 'plant']},
-            'demand': {'over': ['demand_region', 'site']},
+            'supply': {'over': ['supply_region', 'plant'], 'missing': 'absent'},
+            'demand': {'over': ['demand_region', 'site'], 'missing': 'absent'},
         },
         'variables': {'x': {'dims': ['supply', 'demand']}},
     }
@@ -537,7 +540,7 @@ def test_an_alias_per_side_opts_into_every_pair():
 
 def test_tuple_dimensions_without_a_shared_member_share_an_entry():
     patch = {
-        'dimensions.scenario_year': {'over': ['region', 'period']},
+        'dimensions.scenario_year': {'over': ['region', 'period'], 'missing': 'absent'},
         'variables.probe': {'dims': ['connection', 'scenario_year']},
     }
     assert to_spec(varied(MODEL, **patch)).program.variables['probe'].dims == ('connection', 'scenario_year')
@@ -556,9 +559,9 @@ def test_a_sparse_set_with_an_ordered_member_is_read_at_a_tuple():
 SPREAD: dict[str, Any] = varied(
     MODEL,
     **{
-        'dimensions.assignment': {'over': ['unit', 'period']},
+        'dimensions.assignment': {'over': ['unit', 'period'], 'missing': 'absent'},
         'dimensions.side': {'alias': 'port'},
-        'dimensions.link': {'over': ['unit', 'side']},
+        'dimensions.link': {'over': ['unit', 'side'], 'missing': 'absent'},
         'parameters.open': {'dims': ['connection'], 'dtype': 'bool'},
         'parameters.limit': {'dims': ['connection']},
         'variables.y': {'dims': ['assignment']},
@@ -1008,7 +1011,7 @@ def test_a_member_read_inside_a_spread_prints_as_the_index_of_the_member(fmt):
     ('patch', 'fragments'),
     [
         pytest.param(
-            {'dimensions.pair': {'over': ['connection', 'bus']}},
+            {'dimensions.pair': {'over': ['connection', 'bus'], 'missing': 'absent'}},
             (
                 "Dimension 'pair' lists 'connection' under 'over:', and 'connection' has members of its own",
                 "over: ['bus', 'port', 'unit']",
@@ -1016,7 +1019,7 @@ def test_a_member_read_inside_a_spread_prints_as_the_index_of_the_member(fmt):
             id='a-tuple-dimension-as-a-member',
         ),
         pytest.param(
-            {'dimensions.pair': {'over': ['unit', 'nope']}},
+            {'dimensions.pair': {'over': ['unit', 'nope'], 'missing': 'absent'}},
             ("Dimension 'pair' references undeclared dimension 'nope'",),
             id='an-undeclared-member',
         ),
@@ -1067,7 +1070,7 @@ def test_a_member_read_inside_a_spread_prints_as_the_index_of_the_member(fmt):
             id='a-mapping-of-members',
         ),
         pytest.param(
-            {'dimensions.pair': {'over': ['region', 'region']}},
+            {'dimensions.pair': {'over': ['region', 'region'], 'missing': 'absent'}},
             (
                 "Dimension 'pair' lists 'region' twice under 'over:'. Declare an alias of it under dimensions:, "
                 'from_region: {alias: region}, and list both: over: [from_region, region].',
@@ -1075,7 +1078,7 @@ def test_a_member_read_inside_a_spread_prints_as_the_index_of_the_member(fmt):
             id='a-dimension-twice',
         ),
         pytest.param(
-            {'dimensions.pair': {'over': ['nope', 'nope']}},
+            {'dimensions.pair': {'over': ['nope', 'nope'], 'missing': 'absent'}},
             (
                 "Dimension 'pair' references undeclared dimension 'nope'.",
                 "Dimension 'pair' lists 'nope' twice under 'over:'. Declare an alias of it under dimensions:, "
@@ -1330,7 +1333,10 @@ def test_a_member_read_inside_a_spread_prints_as_the_index_of_the_member(fmt):
             id='a-curve-along-a-member-of-its-dimension',
         ),
         pytest.param(
-            {'dimensions.ring': {'over': ['loop', 'unit']}, 'dimensions.loop': {'over': ['ring', 'port']}},
+            {
+                'dimensions.ring': {'over': ['loop', 'unit'], 'missing': 'absent'},
+                'dimensions.loop': {'over': ['ring', 'port'], 'missing': 'absent'},
+            },
             ("Dimension 'ring' lists 'loop'", "over: ['port', 'unit']"),
             id='two-dimensions-as-members-of-each-other',
         ),
@@ -1404,9 +1410,9 @@ def test_the_implied_table_does_not_count_as_a_use(variables, unused):
             'unit': {},
             'port': {},
             'snapshot': {},
-            'connection': {'over': ['unit', 'port']},
+            'connection': {'over': ['unit', 'port'], 'missing': 'absent'},
             'from_unit': {'alias': 'unit'},
-            'link': {'over': ['from_unit', 'port']},
+            'link': {'over': ['from_unit', 'port'], 'missing': 'absent'},
         },
         'variables': variables,
     }
@@ -1418,7 +1424,7 @@ def test_the_implied_table_does_not_count_as_a_use(variables, unused):
 
 def test_fragments_that_agree_on_the_members_merge():
     other = {
-        'dimensions': {'port': {}, 'unit': {}, 'connection': {'over': ['port', 'unit']}},
+        'dimensions': {'port': {}, 'unit': {}, 'connection': {'over': ['port', 'unit'], 'missing': 'absent'}},
         'variables': {'loss': {'dims': ['connection']}},
     }
     assert merge([FRAGMENT, other]).program.dimensions['connection'].over == ('port', 'unit')
@@ -1427,7 +1433,7 @@ def test_fragments_that_agree_on_the_members_merge():
 @pytest.mark.parametrize(
     'connection',
     [
-        pytest.param({'over': ['unit']}, id='other-members'),
+        pytest.param({'over': ['unit'], 'missing': 'absent'}, id='other-members'),
         pytest.param({'over': ['unit', 'port'], 'missing': 'refused'}, id='other-missing'),
         pytest.param({}, id='no-members'),
     ],
@@ -1444,7 +1450,7 @@ def test_fragments_that_disagree_on_the_members_are_refused(connection):
 
 def test_a_patch_cannot_change_the_members():
     with pytest.raises(LanguageError, match=r"declares the dimension 'connection'"):
-        override(FRAGMENT, [{'dimensions': {'connection': {'over': ['unit']}}}])
+        override(FRAGMENT, [{'dimensions': {'connection': {'over': ['unit'], 'missing': 'absent'}}}])
 
 
 def test_rename_reaches_the_members_and_the_implied_table():
