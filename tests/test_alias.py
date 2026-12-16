@@ -295,3 +295,50 @@ def test_a_step_within_a_dimension_and_its_alias_is_refused(stepped: dict[str, A
 )
 def test_a_step_within_a_mapping_beside_an_alias_loads(stepped: dict[str, Any]):
     to_spec(varied(TWICE, **{'constraints.stepped': {'dims': ['g'], **stepped}}))
+
+
+def test_an_alias_reads_the_mappings_of_its_dimension():
+    """`from_g[h]` was refused as no column of `from_g`: an entry over the alias read `g[h]` in two steps."""
+    spec = to_spec(
+        varied(
+            TWICE,
+            **{'constraints.through': {'dims': ['from_g'], 'expression': 'sum(p, over=g) >= at(r, by=from_g[h])'}},
+        )
+    )
+    assert spec.program.constraints['through'].rhs.dims == ('from_g',), 'the read keeps the alias as its key'
+    assert "r_{\\mathrm{h}(g')}" in typeset(spec, 'markdown'), 'the mapping prints applied to the primed index'
+
+
+def test_the_one_step_read_is_the_two_step_read():
+    """`at(r, by=from_g[h])` prints the row `at(at(r, by=g[h]), by=from_g[g])` prints."""
+    reads = [
+        to_spec(
+            varied(TWICE, **{'constraints.through': {'dims': ['from_g'], 'expression': f'sum(p, over=g) == {call}'}})
+        )
+        for call in ('at(r, by=from_g[h])', 'at(at(r, by=g[h]), by=from_g[g])')
+    ]
+    one, two = (typeset(spec, 'latex').split('\\forall')[1] for spec in reads)
+    assert one == two, 'both reads print the same row'
+
+
+def test_a_condition_reads_a_mapping_through_an_alias():
+    out = typeset(to_spec(varied(TWICE, **{'parameters.link.where': "from_g[h] == 'a'"})), 'markdown')
+    assert "\\mathrm{h}(g') = " in out, 'the condition reads the mapping at the primed index'
+
+
+@pytest.mark.parametrize('missing', ['absent', 'refused'])
+def test_an_alias_reads_a_mapping_as_partial_as_its_dimension(missing: str):
+    program = to_spec(varied(TWICE, **{'mappings.g.h.missing': missing})).program
+    tables = program.dimension_tables
+    assert tables['from_g'].partial == tables['g'].partial, 'the alias reads the same mapping, with its gaps'
+    assert tables['from_g'].dim('h') == 'h', 'the column is over the dimension the mapping is onto'
+    assert program.mappings_of('from_g') == (), 'an alias is the subject of no mapping'
+
+
+def test_a_sum_by_a_mapping_through_an_alias_reads_the_operand_at_the_alias_first():
+    """The refusal named `g` a member of `from_g`: `g` is the dimension `from_g` is an alias of."""
+    with pytest.raises(LanguageError) as caught:
+        to_spec(varied(TWICE, **{'constraints.c': {'dims': ['h'], 'expression': 'r >= sum(p, over=g, by=from_g[h])'}}))
+    rewrite = 'sum(at(p, by=from_g[g]), over=from_g, by=from_g[h])'
+    assert f"over=g names the dimension of 'from_g', which is one dimension here. Write {rewrite}." in str(caught.value)
+    to_spec(varied(TWICE, **{'constraints.c': {'dims': ['h'], 'expression': f'r >= {rewrite}'}}))
