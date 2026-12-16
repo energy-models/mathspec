@@ -166,3 +166,97 @@ def test_a_condition_compares_the_label_an_alias_reads():
     """`from_g[g] == 'a'` was refused as a column of a dimension: a condition did not read the mapping the alias implies."""
     out = typeset(to_spec(varied(TWICE, **{'parameters.link.where': "from_g[g] == 'a'"})), 'markdown')
     assert "only where $`g' = " in out, 'the condition reads the label at the primed index'
+
+
+@pytest.mark.parametrize(
+    ('over', 'call', 'frame', 'indexed'),
+    [
+        pytest.param('from_g', 'at(w, by=g[from_g])', 'g', 'w_{g}', id='onto-the-dimension'),
+        pytest.param('g', 'at(w, by=from_g[g])', 'from_g', "w_{g'}", id='onto-the-alias'),
+    ],
+)
+def test_a_dimension_and_its_alias_each_read_the_other(over: str, call: str, frame: str, indexed: str):
+    """`at(w, by=g[from_g])` was refused: `g` had no dimension table, so the rename went one way only."""
+    spec = to_spec(
+        varied(
+            TWICE,
+            **{
+                'variables.w': {'dims': [over]},
+                'variables.y': {'dims': [frame]},
+                'constraints.renamed': {'dims': [frame], 'expression': f'y == {call}'},
+            },
+        )
+    )
+    assert spec.program.constraints['renamed'].rhs.dims == (frame,), 'the rename carries w onto the other name'
+    assert f'= {indexed}' in typeset(spec, 'markdown'), 'the identity prints as the index it is read at'
+
+
+def test_the_rename_onto_the_dimension_is_the_sum_it_replaces():
+    """`at(w, by=g[from_g])` is over what `sum(w, over=from_g, by=from_g[g])` is over, and loads back from its YAML."""
+    renamed = {
+        form: to_spec(
+            varied(
+                TWICE,
+                **{
+                    'variables.w': {'dims': ['from_g', 'h']},
+                    'constraints.renamed': {'dims': ['g', 'h'], 'expression': f'q == {form}'},
+                },
+            )
+        )
+        for form in ('at(w, by=g[from_g])', 'sum(w, over=from_g, by=from_g[g])')
+    }
+    at, summed = renamed.values()
+    assert at.program.constraints['renamed'].rhs.dims == summed.program.constraints['renamed'].rhs.dims == ('g', 'h')
+    assert to_spec(at.to_yaml()) == at, 'the rename writes back and loads as itself'
+
+
+@pytest.mark.parametrize('dim', ['from_g', 'h'])
+def test_a_mapping_named_after_an_alias_of_its_subject_is_refused(dim: str):
+    """`g[from_g]` is the identity onto the alias, so a mapping of `g` takes the name of no alias of `g`."""
+    with pytest.raises(LanguageError) as caught:
+        to_spec(varied(TWICE, **{'mappings.g.from_g': {'dim': dim}}))
+    assert (
+        f"Mapping 'g[from_g]' has the name of 'from_g', an alias of 'g', and g[from_g] is already the column of "
+        f'that alias. Give the mapping another name: g: {{<name>: {{dim: {dim}}}}}.'
+    ) in str(caught.value)
+
+
+def test_a_mapping_named_after_an_alias_of_another_dimension_loads():
+    spec = to_spec(varied(TWICE, **{'mappings.h.from_g': {'dim': 'from_g'}}))
+    assert spec.program.mappings_of('h') == ('from_g',), 'the alias of g is a free mapping name under h'
+
+
+@pytest.mark.parametrize(
+    ('patch', 'message'),
+    [
+        pytest.param(
+            {
+                'mappings.g.zone': {'dim': 'h'},
+                'expressions.e': {'dims': ['h'], 'expression': 'sum(r, over=h, by=g[zone])'},
+            },
+            "sum(by=g[zone]): the columns this sum groups by, ['g', 'zone'], hold the whole key ['g']",
+            id='a-mapping-beside-an-alias',
+        ),
+        pytest.param(
+            {
+                'variables.w': {'dims': ['from_g', 'g']},
+                'expressions.e': {'dims': ['g'], 'expression': 'at(w, by=g[from_g])'},
+            },
+            "at(by=g[from_g]) reads through 'g', and the expression carries both 'g' and its alias ['from_g']",
+            id='the-dimension-beside-its-alias',
+        ),
+        pytest.param(
+            {
+                'variables.w': {'dims': ['from_g', 'g']},
+                'expressions.e': {'dims': ['g'], 'expression': 'at(w, by=from_g[g])'},
+            },
+            "and the expression carries both 'from_g' and its dimension ['g']",
+            id='the-alias-beside-its-dimension',
+        ),
+    ],
+)
+def test_a_refusal_names_an_alias_as_an_alias(patch: dict[str, Any], message: str):
+    """An alias was named as a member, and a mapping beside an alias was refused as a member of the dimension."""
+    with pytest.raises(LanguageError) as caught:
+        to_spec(varied(TWICE, **patch))
+    assert message in str(caught.value)

@@ -45,8 +45,7 @@ constraints:
     expression: >-
       supply
       + sum(ire_flo * export, over=[from_region, from_commodity, process])
-      - sum(sum(sum(export, over=[region, commodity, process]), over=from_region, by=from_region[region]),
-        over=from_commodity, by=from_commodity[commodity])
+      - at(at(sum(export, over=[region, commodity, process]), by=region[from_region]), by=commodity[from_commodity])
       >= demand
 
 objective:

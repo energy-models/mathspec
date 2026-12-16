@@ -143,11 +143,12 @@ def join_dims(
     named = columns.dropped if lookup else columns.added
     call = f'{"at" if lookup else "sum"}(by={columns.name}[{", ".join(named)}])'
     declared = spec.dimensions[columns.name]
-    fixed = {*declared.members, *((declared.alias,) if declared.alias is not None else ())}
+    kind = 'its member' if declared.members else 'its dimension' if declared.alias else 'its alias'
+    fixed = set(fixed_columns(columns.name, spec))
     if columns.name in inner and (both := sorted(inner & fixed)):
         raise DimensionError(
             f"{context}: {call} reads through '{columns.name}', and {operand} carries both '{columns.name}' and "
-            f'its member {both} (dims {sorted(inner)}). Sum {both} out of the operand first, or declare the '
+            f'{kind} {both} (dims {sorted(inner)}). Sum {both} out of the operand first, or declare the '
             f"operand over '{columns.name}' without {both}."
         )
     if missing := sorted(set(columns.dropped_dims) - inner):
@@ -696,3 +697,16 @@ def _check_condition_dims(mask: Mask | None, frame: frozenset[str], context: str
         raise DimensionError(
             f'{context}: {leaf} reads dims {outside} outside the declared dims {sorted(frame)}. {rewrite}.'
         )
+
+
+def fixed_columns(name: str, spec: Spec) -> tuple[str, ...]:
+    """The non-key columns of the dimension table of *name* that no mapping declares, each named after its dimension.
+
+    They are the members of *name*, the dimension it aliases, or each alias of
+    it, sorted by name. An alias of an alias and an alias of a dimension with
+    members are refused, so a dimension has at most one of the three.
+    """
+    declared = spec.dimensions[name]
+    if declared.alias is not None:
+        return (declared.alias,) if declared.alias in spec.dimensions else ()
+    return declared.members or tuple(sorted(a for a, d in spec.dimensions.items() if d.alias == name))

@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Literal, cast, get_args
 
 import mathspec._degree as degree
 from mathspec._condition_resolver import ConditionResolver
-from mathspec._dimensions import sorted_dims
+from mathspec._dimensions import fixed_columns, sorted_dims
 from mathspec._exclusivity import overlapping
 from mathspec._expression_resolver import ExpressionResolver
 from mathspec._frozen import Frozen
@@ -63,11 +63,11 @@ def labels_of(spec: Spec, name: str) -> DimensionSpec:
 
 
 def dimension_tables_of(spec: Spec) -> dict[str, DimensionTable]:
-    """The dimension table of each dimension that has an alias, members or mappings, under the name of the dimension.
+    """The dimension table of each dimension with members or mappings, and of each alias and its dimension.
 
-    The key of a dimension table is the dimension itself. Its non-key columns are the
-    dimension it aliases or its members, each named after its dimension, and
-    its mappings, each named as the file names it. A mapping under
+    The key of a dimension table is the dimension itself. Its non-key columns
+    are the [`fixed_columns`][mathspec._dimensions.fixed_columns], each named
+    after its dimension, and its mappings, each named as the file names it. A mapping under
     ``missing: absent`` is [`partial`][mathspec.program.DimensionTable.partial]. A
     dimension with members also has the [`flat`][mathspec.program.DimensionTable.flat]
     view of the same dimension table, whose key is the members. A subject that is no
@@ -76,7 +76,7 @@ def dimension_tables_of(spec: Spec) -> dict[str, DimensionTable]:
     tables: dict[str, DimensionTable] = {}
     for name, d in spec.dimensions.items():
         mappings = spec.mappings.get(name, Frozen({}))
-        fixed = ((d.alias, d.alias),) if d.alias in spec.dimensions else tuple((m, m) for m in d.members)
+        fixed = tuple((c, c) for c in fixed_columns(name, spec))
         if not (fixed or mappings):
             continue
         mapped = tuple(sorted((role, m.dim) for role, m in mappings.items()))

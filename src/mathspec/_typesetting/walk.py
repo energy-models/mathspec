@@ -294,10 +294,12 @@ class Walk:
 
         *table* is the view read, and *at* maps each of its key columns to the
         index it is read at. A mapping prints as a function named after the
-        mapping, applied to the key. An alias sends each label to itself, so
-        its read is the index it is read at.
+        mapping, applied to the key. A column between a dimension and its
+        alias sends each label to itself, so its read is the index it is read
+        at.
         """
-        if (dimension := self.program.dimensions.get(name)) is not None and dimension.alias == read:
+        dimensions = self.program.dimensions
+        if any((d := dimensions.get(a)) is not None and d.alias == b for a, b in ((name, read), (read, name))):
             return at[name]
         return self.format.apply(self.format.upright(read), self.format.joined([at[k] for k in table.key], ''))
 
