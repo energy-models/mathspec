@@ -9,6 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+import yaml
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -133,3 +134,13 @@ def test_a_generated_constraint_written_back_loads_to_itself(left: str, right: s
     )
     program = to_spec(model).program
     assert to_spec(program.to_dict()).program == program, program.to_dict()['constraints']
+
+
+def test_a_cases_value_prints_as_the_entry_that_declares_it():
+    """A `Cases` has no text in the expression grammar, so it prints as the entry body that loads to it."""
+    entry = {'dims': ['g'], 'cases': {'running': {'when': 'flag', 'expression': 'p'}}, 'otherwise': 'c'}
+    program = to_spec(varied(SMALL_MODEL, **{'expressions.e': entry})).program
+    text = str(program.expressions['e'].expression)
+    assert text == '{dims: [g], cases: {running: {when: flag, expression: p}}, otherwise: c}'
+    again = to_spec(varied(SMALL_MODEL, **{'expressions.e': yaml.safe_load(text)})).program
+    assert again.expressions['e'] == program.expressions['e'], text

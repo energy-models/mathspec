@@ -519,9 +519,7 @@ def check_meeting(
         for name in sorted(set(one.dims) - set(other.dims)):
             members = spec.dimensions[name].members
             if stray := sorted((set(members) & set(other.dims)) - set(one.dims)):
-                refusal = _meeting_refusal(
-                    context, name, stray, str(one), str(other), spec, frame or frozenset()
-                )
+                refusal = _meeting_refusal(context, name, stray, str(one), str(other), spec, frame or frozenset())
                 raise DimensionError(refusal)
     named = {*left.dims, *right.dims}
     for group, shared in overlaps(named, spec)[0]:

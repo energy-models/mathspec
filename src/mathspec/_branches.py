@@ -92,9 +92,9 @@ def _refusal(context: str, join: Join, divided: bool) -> str:
     rewrite = (
         f"Test '{test}' in every branch."
         if divided
-        else f"Keep those rows at 0 with {str(replace(join, fill=0.0))}, or test '{test}' in every branch."
+        else f"Keep those rows at 0 with {replace(join, fill=0.0)!s}, or test '{test}' in every branch."
     )
     return (
-        f"{context}: where: is an OR, and a branch of it does not test '{test}', where {str(join)} is absent "
+        f"{context}: where: is an OR, and a branch of it does not test '{test}', where {join!s} is absent "
         f'and the row with it. That branch adds no row there. {rewrite}'
     )

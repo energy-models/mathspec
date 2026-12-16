@@ -14,7 +14,9 @@ Node and entry classes are matched with ``isinstance``. The rules a
 node's structure does not show is [`children`][]; the questions over the walk
 are [`walk_regions`][], [`walk`][] and the filters beside them. A
 resolved ``where`` arrives as a [`Mask`][], and what
-[`advice`][mathspec.advice] says about a program as [`Advice`][]. Frozen dataclasses only — no
+[`advice`][mathspec.advice] says about a program as [`Advice`][]. ``str()`` of an expression node,
+a condition node or a mask is the text that loads to it, and [`Program.to_dict`][] writes the whole
+program back as spec data. Frozen dataclasses only — no
 execution logic, and nothing imported from a consumer. How a consumer reads
 one: ``docs/reference/reading.md``.
 """
@@ -959,7 +961,9 @@ class Variable:
 
     def to_dict(self) -> dict[str, object]:
         """The entry as ``variables:`` writes it, a key at its default left out. A binary writes no bounds, which its domain sets."""
-        bounds = {} if self.domain == 'binary' else _written(lower=_bound(self.lower), upper=_bound(self.upper))
+        bounds: dict[str, object] = (
+            {} if self.domain == 'binary' else _written(lower=_bound(self.lower), upper=_bound(self.upper))
+        )
         return _written(
             dims=[*self.dims],
             where=_text(self.where),
@@ -1000,7 +1004,9 @@ class GivenParameter:
 
     def to_dict(self) -> dict[str, object]:
         """The entry as ``given.parameters:`` writes it, a key at its default left out."""
-        return _written(dims=[*self.dims], dtype=None if self.dtype == 'float' else self.dtype, description=self.description)
+        return _written(
+            dims=[*self.dims], dtype=None if self.dtype == 'float' else self.dtype, description=self.description
+        )
 
 
 @dataclass(frozen=True)

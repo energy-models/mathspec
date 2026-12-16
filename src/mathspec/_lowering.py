@@ -16,7 +16,6 @@ as rows.
 from __future__ import annotations
 
 from dataclasses import replace
-
 from typing import TYPE_CHECKING
 
 from mathspec._branches import unreached_branch_refusals

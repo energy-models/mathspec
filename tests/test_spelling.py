@@ -28,7 +28,7 @@ def test_every_constraint_reads_back_from_its_spelling(path):
     for name, entry in raw.get('constraints', {}).items():
         row = program.constraints[name]
         if 'expression' in entry and not isinstance(row.lhs, Cases) and not isinstance(row.rhs, Cases):
-            respelled['constraints'][name]['expression'] = f'{str(row.lhs)} {row.sense} {str(row.rhs)}'
+            respelled['constraints'][name]['expression'] = f'{row.lhs!s} {row.sense} {row.rhs!s}'
             written.append(name)
     again = to_spec(respelled).program
     for name in written:
