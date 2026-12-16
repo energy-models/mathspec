@@ -23,24 +23,27 @@ import yaml
 import mathspec as ms
 from mathspec.__main__ import main
 from mathspec._canonical import _factors, _signed_terms, canonical_condition, canonical_text, laid_out, normalised
-from mathspec._condition_parser import parse_condition
-from mathspec._expression_parser import (
+from mathspec._grammar import parse
+from mathspec._syntax import (
+    AndNode,
     BinaryOperatorNode,
+    BooleanNode,
     ComparisonNode,
     FunctionCallNode,
     NameNode,
+    NotNode,
     NumberNode,
+    OrNode,
     UnaryOperatorNode,
     operand,
-    parse_expression,
 )
-from mathspec.program import And, BooleanLiteral, Not, Or
-from tests.fixtures import DISPATCH_MODEL, EXAMPLES, SPECS, raw_of, sets_reversed, varied
+from tests.fixtures import DISPATCH_MODEL, EXAMPLES, SMALL_MODEL, SPECS, raw_of, sets_reversed, varied
 
 if TYPE_CHECKING:
-    from mathspec._expression_parser import ArithmeticNode, ParsedNode
+    from mathspec._syntax import ParsedNode
 
 FIXTURE = Path(__file__).resolve().parent / 'fixtures' / 'every_program_node.yaml'
+GOLDEN_MODEL = Path(__file__).resolve().parent / 'typesetting' / 'golden' / 'model.yaml'
 
 
 def _dumped(**patch: object) -> str:
@@ -100,6 +103,9 @@ def test_the_form_loads_and_is_already_in_the_form(path):
         pytest.param('b ** a', 'b ** a', id='nor-is-an-exponent'),
         pytest.param('shift(p, edge=0, along=t)', 'shift(p, along=t, edge=0)', id='a-calls-kwargs-are-sorted'),
         pytest.param('at(q, by=r) - p', 'at(q, by=r)\n- p', id='a-call-sorts-as-the-text-it-prints'),
+        pytest.param("at(q, missing='absent', by=r)", 'at(q, by=r)', id='at-says-absent-by-leaving-missing-out'),
+        pytest.param('at(q, missing=0, by=r)', 'at(q, by=r, missing=0)', id='and-keeps-any-other-missing'),
+        pytest.param("look(q, missing='absent')", "look(q, missing='absent')", id='and-any-other-call-keeps-it'),
     ],
 )
 def test_an_expression_is_written_one_way(written, canonical):
@@ -141,7 +147,7 @@ SECTIONS = [
     'description',
     'given',
     'dimensions',
-    'relations',
+    'mappings',
     'parameters',
     'conditions',
     'variables',
@@ -211,6 +217,23 @@ def test_the_order_of_the_regions_under_cases_is_no_difference():
     assert ms.to_latex(reordered) == ms.to_latex(written), 'the rows print sorted by name, otherwise last'
 
 
+def test_a_macro_passed_missing_absent_keeps_it_in_the_form():
+    """The form dropped `missing='absent'` from every call, so a macro that takes `missing` lost the keyword it
+    requires and the canonical text was refused."""
+    spec = ms.to_spec(
+        varied(
+            SMALL_MODEL,
+            **{
+                'parameters.d': {'dims': ['h']},
+                'macros.look': {'args': ['x'], 'kwargs': ['missing'], 'template': 'at(x, by=g[h], missing=missing)'},
+                'constraints.cap': {'dims': ['g'], 'expression': "p <= look(d, missing='absent')"},
+            },
+        )
+    )
+    text = spec.to_yaml(canonical=True)
+    assert ms.to_spec(text).to_yaml(canonical=True) == text, 'the form loads and is a fixed point of itself'
+
+
 def test_the_order_a_macro_lists_its_keywords_in_is_no_difference():
     """A call passes a keyword formal by name, so the order of `kwargs:` means nothing. A spec held it as
     the file wrote it, so two files that state one spec were unequal and wrote two texts."""
@@ -239,7 +262,7 @@ def test_the_order_a_macro_lists_its_keywords_in_is_no_difference():
             'constraints.slot_cap.expression',
             'sum(p, over=[generator, period], by=slot_of[bus, technology]) <= cap',
             'sum(p, over=[generator, period], by=slot_of[technology, bus]) <= cap',
-            id='the-columns-of-a-relation',
+            id='the-columns-of-a-mapping',
         ),
         pytest.param(
             DISPATCH_MODEL,
@@ -265,15 +288,15 @@ def test_the_order_a_macro_lists_its_keywords_in_is_no_difference():
         pytest.param(
             DISPATCH_MODEL,
             'conditions.cheap',
-            'cost < 1 AND NOT p_max',
-            'not p_max and cost < 1',
+            'cost < 1 AND NOT p_max > 0',
+            'not p_max > 0 and cost < 1',
             id='a-condition-entry-written-as-a-string',
         ),
         pytest.param(
             DISPATCH_MODEL,
             'assumptions.a_fraction',
-            {'holds': 'p_max >= 0 AND p_max <= 1', 'where': 'p_max AND cost'},
-            {'holds': 'p_max <= 1 and p_max >= 0', 'where': 'cost and p_max'},
+            {'holds': 'p_max >= 0 AND p_max <= 1', 'where': 'p_max > 0 AND cost > 0'},
+            {'holds': 'p_max <= 1 and p_max >= 0', 'where': 'cost > 0 and p_max > 0'},
             id='an-assumption-and-its-where',
         ),
         pytest.param(
@@ -292,6 +315,13 @@ def test_the_order_a_macro_lists_its_keywords_in_is_no_difference():
         ),
         pytest.param(DISPATCH_MODEL, 'parameters.cost.missing', 1, 1.0, id='a-missing-value-of-a-float-parameter'),
         pytest.param(
+            raw_of(GOLDEN_MODEL),
+            'parameters.load.missing',
+            {'by': 'bus[zone]', 'fill': {'south': 'absent', 'north': 0}, 'otherwise': 2},
+            {'by': 'bus[zone]', 'fill': {'north': 0.0, 'south': 'absent'}, 'otherwise': 2.0},
+            id='a-reading-per-label-of-a-float-parameter',
+        ),
+        pytest.param(
             DISPATCH_MODEL,
             'variables.p',
             {'dims': ['snapshot', 'generator'], 'where': 'p_max > 0', 'missing': 0},
@@ -308,7 +338,7 @@ def test_the_order_a_macro_lists_its_keywords_in_is_no_difference():
     ],
 )
 def test_two_spellings_of_one_spec_write_one_canonical_text(source, key, written, respelled):
-    """A list of names and the columns of a relation in a call name a set, and the program reads them sorted. A
+    """A list of names and the columns of a mapping in a call name a set, and the program reads them sorted. A
     condition is read by its own grammar. The form printed each as the file wrote it, so two files whose lists
     differ in order, or whose conditions differ in the order of AND or OR, the case of a keyword, a bracket or a
     space, stated one spec and wrote two texts. A ``missing:`` number written as ``1`` stayed an int where ``1.0``
@@ -329,7 +359,7 @@ def test_two_spellings_of_one_spec_write_one_canonical_text(source, key, written
         pytest.param('not (not a)', 'NOT (NOT a)', id='and-another-not'),
         pytest.param('true or a', 'True OR a', id='a-literal'),
         pytest.param("tag == 'it\\'s'", "tag == 'it\\'s'", id='a-quoted-label-keeps-its-escape'),
-        pytest.param('lk[h] == h', 'lk[h] == h', id='a-column-of-a-relation'),
+        pytest.param('lk[h] == h', 'lk[h] == h', id='a-column-of-a-mapping'),
         pytest.param('count(b or a, over=t) >= 2', 'count(a OR b, over=t) >= 2', id='a-count'),
         pytest.param('count(a, over=t, by=g) >= 1', 'count(a, by=g, over=t) >= 1', id='a-calls-kwargs-are-sorted'),
     ],
@@ -438,7 +468,7 @@ def test_diff_exits_2_when_either_file_is_refused(tmp_path, capsys, broken):
 LEAVES = ['a', 'b', 'c', 'd', 'long_name']
 
 
-def _tree(rng: random.Random, depth: int = 0) -> ArithmeticNode:
+def _tree(rng: random.Random, depth: int = 0) -> ParsedNode:
     """One random expression tree, every node kind an expression can carry."""
     if depth >= 4 or rng.random() < 0.28:
         return rng.choice([NameNode(rng.choice(LEAVES)), NumberNode(float(rng.randint(1, 5)))])
@@ -459,7 +489,7 @@ def _top(rng: random.Random) -> ParsedNode:
     return ComparisonNode(rng.choice(['<=', '>=', '==']), node, _tree(rng, 2)) if rng.random() < 0.3 else node
 
 
-def _value(node: ArithmeticNode, env: dict[str, float]) -> float:
+def _value(node: ParsedNode, env: dict[str, float]) -> float:
     """What the tree computes, for the one question a normal form must answer the same.
 
     A call is read as the sum of its arguments and its keywords are ignored,
@@ -494,7 +524,7 @@ def test_a_sum_flattens_into_the_terms_its_text_shows(written, terms):
     """What the flatten owes the layout: the terms it yields are the lines that
     get printed, so a group it leaves whole must be one the text brackets. A
     group under a plus is not, which is why it is spliced."""
-    found = [f'{sign} {operand(node)}' for sign, node in _signed_terms(parse_expression(written))]
+    found = [f'{sign} {operand(node)}' for sign, node in _signed_terms(parse(written))]
     assert found == terms, 'every term of the sum, in the order the spine holds them, and no group left flat'
 
 
@@ -509,7 +539,7 @@ def test_a_sum_flattens_into_the_terms_its_text_shows(written, terms):
 def test_a_product_flattens_from_either_side(written, factors):
     """Both sides, for the sum's reason: `(a * b) * c` and `a * (b * c)` print
     the same flat text, so a group left whole here would not survive it."""
-    assert [str(node) for node in _factors(parse_expression(written))] == factors, (
+    assert [str(node) for node in _factors(parse(written))] == factors, (
         'every factor of the product, and no group left flat'
     )
 
@@ -522,7 +552,7 @@ def test_the_form_is_a_fixed_point_on_any_tree_at_all():
     for seed in range(2000):
         node = _top(random.Random(seed))
         printed = laid_out(normalised(node))
-        assert normalised(parse_expression(printed)) == normalised(node), (
+        assert normalised(parse(printed)) == normalised(node), (
             f'seed {seed}: `{node}` printed as `{printed}`, which reads back as another tree'
         )
 
@@ -533,7 +563,7 @@ def test_the_form_computes_what_the_expression_it_came_from_computes():
     be a wrong answer rather than an untidy file."""
     for seed in range(500):
         node = _tree(random.Random(seed))
-        rewritten = parse_expression(laid_out(normalised(node)))
+        rewritten = parse(laid_out(normalised(node)))
         env = {name: 1.5 + index for index, name in enumerate(LEAVES)}
         try:
             before, after = _value(node, env), _value(rewritten, env)
@@ -582,7 +612,7 @@ def test_the_form_declares_the_same_spec(path):
         'piecewise',
         'sos',
         'dimensions',
-        'relations',
+        'dimension_tables',
         'assumptions',
     )
     for group in groups:
@@ -644,13 +674,13 @@ def _condition_tree(rng: random.Random, depth: int = 0) -> str:
 def _truth(node: object, env: dict[str, bool]) -> bool:
     if isinstance(node, NameNode):
         return env[node.name]
-    if isinstance(node, BooleanLiteral):
+    if isinstance(node, BooleanNode):
         return node.value
-    if isinstance(node, Not):
+    if isinstance(node, NotNode):
         return not _truth(node.operand, env)
-    if isinstance(node, And):
+    if isinstance(node, AndNode):
         return _truth(node.left, env) and _truth(node.right, env)
-    assert isinstance(node, Or), f'{node} is not a kind this evaluator was given'
+    assert isinstance(node, OrNode), f'{node} is not a kind this evaluator was given'
     return _truth(node.left, env) or _truth(node.right, env)
 
 
@@ -661,7 +691,7 @@ def test_a_condition_in_the_form_holds_where_the_one_it_came_from_holds():
     for seed in range(500):
         written = _condition_tree(random.Random(seed))
         printed = canonical_condition(written)
-        before, after = parse_condition(written), parse_condition(printed)
+        before, after = parse(written), parse(printed)
         for values in itertools.product([False, True], repeat=len(FLAGS)):
             env = dict(zip(FLAGS, values, strict=True))
             assert _truth(before, env) == _truth(after, env), f'seed {seed}: `{written}` printed as `{printed}`'

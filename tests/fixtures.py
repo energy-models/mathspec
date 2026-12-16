@@ -10,9 +10,9 @@ import copy
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from mathspec._expansion import parse_and_expand
-from mathspec._expression_parser import ComparisonNode
+from mathspec._grammar import parse
 from mathspec._resolution import Namespace, mask_of, resolve_condition_text, resolve_expression
+from mathspec._syntax import ComparisonNode
 from mathspec._validation import to_spec
 from mathspec._yaml import parse_yaml, read_yaml
 from mathspec.spec import Spec
@@ -47,13 +47,13 @@ DISPATCH_MODEL: dict[str, Any] = {
     'objective': {'sense': 'minimize', 'expression': 'sum(p * cost)'},
 }
 
-#: Two dimensions, a relation between them, a numeric, a scalar, a boolean and a
+#: Two dimensions, a mapping between them, a numeric, a scalar, a boolean and a
 #: label parameter, a variable on each frame — one entry of every kind
 #: a rule can name, and no objective, so a test adds what it judges. `p` and `r`
 #: share no dimension, which is what a rule about *different* dims needs.
 SMALL_MODEL: dict[str, Any] = {
     'dimensions': {'g': {'dtype': 'str', 'ordered': True}, 'h': {'dtype': 'str', 'ordered': True}},
-    'relations': {'lk': {'key': 'g', 'values': 'h'}},
+    'mappings': {'g': {'h': {'dim': 'h'}}},
     'parameters': {
         'c': {'dims': ['g']},
         'k': {'dims': []},
@@ -93,7 +93,7 @@ def varied(base: dict[str, Any], **patch: Any) -> dict[str, Any]:
 def sets_reversed(data: Any) -> Any:
     """*data* with every list or mapping that names a set reversed, at any depth.
 
-    Each ``dims:``, ``one_of:`` and ``kwargs:`` list, and each relation's
+    Each ``dims:``, ``one_of:`` and ``kwargs:`` list, and each mapping's
     ``key`` and ``values``.
     """
     if isinstance(data, list):
@@ -104,11 +104,9 @@ def sets_reversed(data: Any) -> Any:
 
 
 def _reversed_under(key: str, value: Any) -> Any:
-    """*value* reversed where *key* names a set, its relations' sides reversed under ``relations``, else searched on."""
+    """*value* reversed where *key* names a set, else searched on."""
     if key in ('dims', 'one_of', 'kwargs'):
         return _reversed(value)
-    if key == 'relations' and isinstance(value, dict):
-        return {name: _columns_reversed(entry) for name, entry in value.items()}
     return sets_reversed(value)
 
 
@@ -122,13 +120,6 @@ def entries_reversed(data: dict[str, Any]) -> dict[str, Any]:
         key: {kind: backwards(entries) for kind, entries in value.items()} if key == 'given' else backwards(value)
         for key, value in data.items()
     }
-
-
-def _columns_reversed(relation: Any) -> Any:
-    """A relation entry with its ``key`` and ``values`` columns in reverse order."""
-    if not isinstance(relation, dict):
-        return relation
-    return {key: _reversed(value) if key in ('key', 'values') else value for key, value in relation.items()}
 
 
 def _reversed(value: Any) -> Any:
@@ -176,7 +167,7 @@ def raw_of(source: str | Path | dict[str, Any]) -> dict[str, Any]:
 def expression_of(text: str, ns: Namespace, context: str) -> Expression:
     """Parse, expand and resolve one expression into its program tree, raising every problem at once as `to_spec` would."""
     errors: list[str] = []
-    ast = parse_and_expand(text, ns, context)
+    ast = parse(text)
     assert not isinstance(ast, ComparisonNode), 'a comparison is a constraint, which comparison_of reads'
     resolved = resolve_expression(ast, ns, context, errors)
     if errors:
@@ -188,7 +179,7 @@ def expression_of(text: str, ns: Namespace, context: str) -> Expression:
 def comparison_of(text: str, ns: Namespace, context: str) -> tuple[Expression, str, Expression]:
     """Parse, expand and resolve one comparison into its two program trees and the sense between them."""
     errors: list[str] = []
-    ast = parse_and_expand(text, ns, context)
+    ast = parse(text)
     assert isinstance(ast, ComparisonNode), 'a value is an expression, which expression_of reads'
     left, right = (resolve_expression(side, ns, context, errors) for side in (ast.left, ast.right))
     if errors:
@@ -197,10 +188,10 @@ def comparison_of(text: str, ns: Namespace, context: str) -> tuple[Expression, s
     return left, ast.op, right
 
 
-def where_of(text: str | None, ns: Namespace, context: str, self_variable: str | None = None) -> Mask | None:
+def where_of(text: str | None, ns: Namespace, context: str) -> Mask | None:
     """Parse and resolve one where string into the mask an entry carries, raising every problem at once."""
     errors: list[str] = []
-    resolved = resolve_condition_text(text, ns, context, errors, self_variable)
+    resolved = resolve_condition_text(text, ns, context, errors)
     if errors:
         raise ns.error(errors)
     return mask_of(resolved)

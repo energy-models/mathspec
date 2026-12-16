@@ -561,10 +561,10 @@ without these flags. The ramp-limited coal unit in this rung raises its output
 from 59.2 to 90 across the period boundary, above its limit of 10 per snapshot.
 Inside each period, its ramp rows are tight at the optimum.
 
-| PyPSA                                                            | status | note                                                                                                                                                                                                                                            |
-| ---------------------------------------------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `StorageUnit-energy_balance`, `Store-energy_balance`, per period | done   | two more cases in the charge carried in: a `shift(…, edge='wrap', within=snapshot_period[period])` and the initial level where [`position()`](../../../docs/reference/language/expressions.md#position) within `snapshot_period[period]` is `0` |
-| `{c}-p-ramp_limit_*`, `-bigM`, at a period start                 | done   | a `where:` that is false at every period start but the horizon's first                                                                                                                                                                          |
+| PyPSA                                                            | status | note                                                                                                                                                                                                                              |
+| ---------------------------------------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `StorageUnit-energy_balance`, `Store-energy_balance`, per period | done   | two more cases in the charge carried in: a `shift(…, edge='wrap', within=snapshot[period])` and the initial level where [`position()`](../../../docs/reference/language/expressions.md#position) within `snapshot[period]` is `0` |
+| `{c}-p-ramp_limit_*`, `-bigM`, at a period start                 | done   | a `where:` that is false at every period start but the horizon's first                                                                                                                                                            |
 
 The network: [`rung_29_storage_per_period.py`](rung_29_storage_per_period.py).
 
@@ -671,8 +671,8 @@ maintainable build with an infinite `p_nom_max`.
 
 The window of an event depends on the weightings, so its width varies along
 `snapshot`. `sum_back` takes a width that does not vary along the dimension it
-sums, so the file states the windows as data. A table that pairs labels
-([a relation](../../../docs/reference/language/relations.md)), `*_maintenance_cover`,
+sums, so the file states the windows as data. A dimension with members
+([`over:`](../../../docs/reference/language/dimensions.md)), `*_maintenance_cover`,
 pairs each start with the snapshots it covers. The condition
 `*_maintenance_start_blocked` marks a start whose window runs past the
 horizon's end, or into a snapshot the component is not active in. You
@@ -808,7 +808,7 @@ It states an assumption for it,
 When data is attached, a tool refuses a delayed port whose `generators`
 weighting has more than one value over the horizon (#299).
 `Link_output_arrival` and `Process_output_arrival` shift with
-`within=snapshot_period[period]`. On a plain run, the data has one period, so
+`within=snapshot[period]`. On a plain run, the data has one period, so
 the shift is the flat one.
 
 The rung adds a link that delays by two and wraps, and a process that delays
@@ -817,9 +817,9 @@ over the flat horizon would let 2030 receive the flow that 2020 sent. With that
 flat shift patched into PyPSA's source index, PyPSA solves the network to
 `10543.75` (#620).
 
-| PyPSA                                                          | status | note                                                                                                                                              |
-| -------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| link and process `delay`, `cyclic_delay` per investment period | done   | `shift(offset=delay, within=snapshot_period[period])`, with `edge='wrap'` closing each period and `edge=0` vacating each period's first snapshots |
+| PyPSA                                                          | status | note                                                                                                                                       |
+| -------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| link and process `delay`, `cyclic_delay` per investment period | done   | `shift(offset=delay, within=snapshot[period])`, with `edge='wrap'` closing each period and `edge=0` vacating each period's first snapshots |
 
 The network: [`rung_38_delay_per_period.py`](rung_38_delay_per_period.py).
 
@@ -1351,12 +1351,12 @@ removed, PyPSA solves to these objectives (#620).
 | transformer `fd61`, decided shift | `111382.98` |
 | all three                         | `24090.0`   |
 
-| PyPSA                                                        | status | note                                                                               |
-| ------------------------------------------------------------ | ------ | ---------------------------------------------------------------------------------- |
-| `Line-v_ang-lower`, `Line-v_ang-upper`                       | done   | `Line_carrier == 'AC'` in the `where`, and no row for an infinite `Line_v_ang_max` |
-| `Transformer-v_ang-lower`, `Transformer-v_ang-upper`         | done   | the fixed shift is `Transformer_phase_shift_fixed`, per snapshot                   |
-| `Transformer-v_ang-var-lower`, `Transformer-v_ang-var-upper` | done   | the decided shift is the `Transformer_phase_shift` variable, in degrees            |
-| `{c}-v_ang-*` on a network with scenarios                    | done   | the rows per scenario, with one phase shift for every scenario (#783)              |
+| PyPSA                                                        | status | note                                                                                |
+| ------------------------------------------------------------ | ------ | ----------------------------------------------------------------------------------- |
+| `Line-v_ang-lower`, `Line-v_ang-upper`                       | done   | `line[carrier] == 'AC'` in the `where`, and no row for an infinite `Line_v_ang_max` |
+| `Transformer-v_ang-lower`, `Transformer-v_ang-upper`         | done   | the fixed shift is `Transformer_phase_shift_fixed`, per snapshot                    |
+| `Transformer-v_ang-var-lower`, `Transformer-v_ang-var-upper` | done   | the decided shift is the `Transformer_phase_shift` variable, in degrees             |
+| `{c}-v_ang-*` on a network with scenarios                    | done   | the rows per scenario, with one phase shift for every scenario (#783)               |
 
 The network: [`rung_61_voltage_angle_limits.py`](rung_61_voltage_angle_limits.py).
 
@@ -1825,8 +1825,8 @@ whose flow enters the row. PyPSA builds:
   zero per snapshot (`flow_based.py:289-293`)
 
 The file reads the PTDF columns long, as `GlobalConstraint_zonal_ptdf` and
-`GlobalConstraint_link_ptdf`, and the domains as the relation
-`Bus_flow_based_domain`, from data prep. `FlowBased_injection` is the zone's
+`GlobalConstraint_link_ptdf`, and the domains as the mapping
+`bus[flow_based_domain]`, from data prep. `FlowBased_injection` is the zone's
 term in `Bus_injection`. On a run without flow-based rows, no bus is a zone and
 the balance is the standard one.
 
@@ -1842,7 +1842,7 @@ trade and PyPSA solves to `45000.0` (#977).
 | -------------------------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------- |
 | `FlowBased-net_position`                                                         | done    | where `Bus_flow_based_zone`, and in `Bus_injection` as `FlowBased_injection` |
 | `GlobalConstraint-ram`                                                           | done    | per CNEC and snapshot, where `GlobalConstraint_ram` has a value              |
-| `FlowBased-balance`                                                              | done    | per domain, through `Bus_flow_based_domain`                                  |
+| `FlowBased-balance`                                                              | done    | per domain, through `bus[flow_based_domain]`                                 |
 | `flow_based` with a sense other than `<=`, and the domain checks PyPSA raises on | refused | [Refusals](../../../docs/examples/pypsa/scope.md#refusals)                   |
 
 The network: [`rung_79_flow_based.py`](rung_79_flow_based.py).

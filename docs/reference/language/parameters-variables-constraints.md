@@ -142,14 +142,15 @@ dimensions:
   snapshot: { dtype: int }
   port: { dtype: str }
   generator: { dtype: str }
-relations:
-  gen_port: { key: generator, values: port }
+mappings:
+  generator:
+    port: { dim: port }
 variables:
   gen_p: { dims: [snapshot, generator], bounds: { lower: 0 } }
 constraints:
   gen_injects:
     dims: [snapshot, generator]
-    expression: at(flow, by=gen_port[port]) == gen_p
+    expression: at(flow, by=generator[port]) == gen_p
 ```
 
 `gen_injects` states that the flow at the port of each generator equals the
@@ -291,9 +292,12 @@ With data attached, a tool requires the column to match the `dtype`:
 | `bool`  | a boolean column                  | a column of `1` and `0` is not a boolean column |
 | `str`   | a string column                   |                                                 |
 
-When the data is attached, a tool **refuses** a null value or a not-a-number
-value (NaN), so a coordinate with no value has no row. `inf` and `-inf` are
-values.
+When the data is attached, a tool **refuses** a null value, a not-a-number
+value (NaN), `inf` and `-inf`, so a coordinate with no value has no row. A
+spec and its data contain no infinite value. Where a value would be infinite,
+such as a cap that does not apply, the data has no row. Under
+[`missing: absent`](#missing), that side of a bound is then open, and a
+constraint has no row there.
 
 Only a `float` or an `int` parameter is a number. A `str` parameter is a label
 and a `bool` parameter is a condition, and each one selects rows in a
@@ -313,9 +317,10 @@ A `str` parameter takes any label. A dimension with
 ### `missing`
 
 `missing:` sets the meaning of a coordinate of the `dims` at which the data has
-no row. It takes `refused` (the default), `absent`, or a value of the `dtype`
-of the parameter. On a parameter with a [`where:`](#where), `missing:` applies
-only where the condition is true.
+no row. It takes `refused` (the default), `absent`, a value of the `dtype`
+of the parameter, or [a reading per label](#a-reading-per-label). On a
+parameter with a [`where:`](#where), `missing:` applies only where the
+condition is true.
 
 ```yaml
 dimensions:
@@ -325,7 +330,7 @@ parameters:
   start_up_cost: { dims: [generator], missing: 0 } # no row means no cost
   p_set: { dims: [generator], missing: absent } # no row, no fixing row
   efficiency: { dims: [generator], missing: 1 }
-  p_nom_max: { dims: [generator], missing: .inf }
+  p_nom_max: { dims: [generator], missing: absent } # no row, no cap
   active: { dims: [generator], dtype: bool, missing: true }
 variables:
   p: { dims: [generator], where: active, bounds: { lower: 0, upper: p_nom_max } }
@@ -342,8 +347,8 @@ objective:
   expression: sum(p * cost) + sum(start * start_up_cost)
 ```
 
-`cost` takes the default, `refused`. `p_set` takes `absent`, and
-`start_up_cost`, `efficiency`, `p_nom_max` and `active` each take a value.
+`cost` takes the default, `refused`. `p_set` and `p_nom_max` take `absent`,
+and `start_up_cost`, `efficiency` and `active` each take a value.
 [`missing` on a parameter](absence.md#missing-on-a-parameter) lists what a
 missing row means in each position of an expression. An
 [assumption](absence.md#required-rows-in-an-absent-table) can require a row of
@@ -352,25 +357,98 @@ an `absent` parameter wherever its `where:` is true.
 A condition treats a missing row in one of three ways:
 
 - Whatever the `missing:`, a bare numeric name is true where the data has a
-  row. A bare `float` name is true only where its value is also
-  finite. So
-  `where: p_nom_max` selects the rows that the data contains. Unless the
-  parameter has a [`where:`](#where), mathspec refuses a bare `int` or `str`
-  name under `refused` at load, because the condition would be true everywhere.
+  row. So `where: p_nom_max` selects the rows that the data contains. Unless the
+  parameter has a [`where:`](#where), mathspec refuses a bare name of any
+  `dtype` but `bool` under `refused` at load, because the condition would be
+  true everywhere.
 - A comparison uses the value. So `where: efficiency <= 1` is true at a
   missing row of `efficiency` above, which is `1` there. Under `absent`, a
   comparison at a missing row is false.
 - A bare `bool` name is its value. So `where: active` is true at a missing row
   of `active` above.
 
+With `where: cost` in place of `where: active` on `p` above, mathspec prints:
+
+```text
+Variable 'p': 'cost' is declared dtype: float, and missing: refuses every missing row, so the bare name is true at every coordinate. Declare `missing: absent` or a value, or compare the value: where: "cost > 0".
+```
+
+mathspec suggests two rewrites: a `missing:` under which the data may leave a
+row out, or a comparison of the value.
+
 A value has the `dtype` of the parameter:
 
-| `dtype` | A value                                                 |
-| ------- | ------------------------------------------------------- |
-| `float` | a number. `.inf`, `inf`, `-.inf` and `-inf` are numbers |
-| `int`   | an integer. An integer column has no `inf`              |
-| `bool`  | `true` or `false`                                       |
-| `str`   | none. A label has no value to fill                      |
+| `dtype` | A value                            |
+| ------- | ---------------------------------- |
+| `float` | a finite number                    |
+| `int`   | an integer                         |
+| `bool`  | `true` or `false`                  |
+| `str`   | none. A label has no value to fill |
+
+mathspec refuses `missing: .inf` and `-.inf` at load. For `p_nom_max` above
+with `missing: .inf`, mathspec prints:
+
+```text
+parameters.p_nom_max.missing: missing is inf, and a parameter has no infinite value. Write absent, so that a bound is open and a constraint has no row where the data has none.
+```
+
+mathspec suggests the rewrite: `missing: absent`.
+
+#### A reading per label
+
+`missing:` also takes a YAML mapping that reads a missing row by the label
+that a [mapping](mappings.md) gives its coordinate:
+
+```yaml
+dimensions:
+  component:
+    dtype: str
+    one_of: [Generator, Link, Load, ShuntImpedance, StorageUnit]
+  entity:
+    dtype: str
+mappings:
+  entity:
+    component: { dim: component }
+parameters:
+  sign:
+    dims: [entity]
+    missing:
+      by: entity[component]
+      fill:
+        Load: -1
+        ShuntImpedance: -1
+      otherwise: 1
+```
+
+A missing row of `sign` reads `-1` at a load or a shunt impedance, and `1` at
+every other entity.
+
+| Key         | Value                                                                                                                                       | Default   |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| `by`        | `subject[column]`: one column of the dimension table of a dimension of the parameter, or of a dimension whose members the parameter is over | required  |
+| `fill`      | a reading for each of one or more labels of that column                                                                                     | required  |
+| `otherwise` | the reading at every other label, and at a coordinate that the column gives no label                                                        | `refused` |
+
+Each reading is one that a plain `missing:` takes. `by:` reads the
+[dimension tables](mappings.md#the-dimension-table) that
+[`at(x, by=)`](mappings.md#lookups) reads: the dimension table of a dimension with
+mappings, of an [alias](dimensions.md#the-dimension-table-of-the-alias) or of a
+[dimension with members](dimensions.md#the-dimension-table-of-a-dimension-with-members). As in
+`at`, `by:` names the column, so the dimension table may hold other columns. The column's dimension declares
+[`one_of`](dimensions.md#one_of), so mathspec checks each `fill:` label at load.
+In a flow mapping, quote it:
+`missing: { by: "entity[component]", fill: { Load: -1 } }`.
+
+mathspec refuses at load a `by:` that names a dimension and no column, a key
+column, more than one column, a column the dimension table does not have, or a column
+over a dimension with no `one_of`. A dimension with members, or of a dtype
+other than `str`, takes no `one_of`, so `by:` names a column over a `str`
+dimension. mathspec also refuses a `fill:` label that the `one_of` does not
+list. For `by: entity`, it prints:
+
+```text
+Parameter 'sign': missing: by: entity names the dimension and none of its columns. Write by: entity[<column>], with a column of 'entity': ['component'].
+```
 
 mathspec refuses a NaN, a quoted number and `missing: null` at load, and in
 each message mathspec suggests what to write. For `missing: null` it prints:
@@ -388,7 +466,8 @@ A values parameter of a curve with a `where:` over its breakpoints must declare 
 [`missing:` other than `refused`](piecewise.md#missing-breakpoints).
 
 The typeset legend lists what a missing row means beside the parameter, such
-as `` `0` where the data has no row ``. It lists nothing for `refused`.
+as `` `0` where the data has no row ``. It lists nothing for `refused`. For a
+reading per label, it lists each reading with its labels, then `otherwise`.
 
 ### `where`
 
@@ -402,10 +481,9 @@ dimensions:
   entity: { dtype: str }
   bus: { dtype: str }
   snapshot: { dtype: int }
-relations:
-  connection: { key: [entity, bus], missing: absent }
+  connection: { over: [entity, bus] }
 parameters:
-  efficiency: { dims: [entity, bus, snapshot], where: connection, missing: 1 }
+  efficiency: { dims: [entity, bus, snapshot], where: "connection[bus, entity]", missing: 1 }
 variables:
   p: { dims: [entity, snapshot] }
 constraints:
@@ -420,8 +498,11 @@ $$\sum_{e \in \mathcal{E}} \mathrm{efficiency}_{b,e,t} \cdot p_{e,t} = 0 \qquad 
 --8<-- "docs/static/parameters-where.svg"
 </figure>
 
-With the data in the figure, `efficiency` has rows only at the pairs that
-`connection` lists. A tool drops the data row for `boiler` at `el`, and
+`efficiency` is over the members of `connection`, so
+`where: connection[bus, entity]` is
+true at the pairs that `connection` lists
+([an entry over the members](dimensions.md#an-entry-over-the-members)). With
+the data in the figure, `efficiency` has rows only at those pairs. A tool drops the data row for `boiler` at `el`, and
 `missing: 1` gives `chp` at `heat` the value `1`. In `balance`,
 `efficiency * p` is absent at an entity that is not wired to the bus, so the
 sum adds only the wired entities.
@@ -445,7 +526,7 @@ either, because the parameter has no row there.
 
 A tool evaluates the condition from the data alone, before it reads the
 parameter. So the condition may contain [dimensions](dimensions.md),
-[relations](relations.md) and parameters without a `where:`.
+[mappings](mappings.md) and parameters without a `where:`.
 
 mathspec refuses four conditions at load:
 
@@ -458,14 +539,14 @@ For a `where:` on `efficiency` that contains the variable `p`, the message
 is:
 
 ```text
-Parameter 'efficiency': its `where:` contains variable 'p', and a tool evaluates the `where:` of a parameter from the data alone, before any variable has a value. Test a parameter or a relation instead.
+Parameter 'efficiency': its `where:` contains variable 'p', and a tool evaluates the `where:` of a parameter from the data alone, before any variable has a value. Test a parameter or a mapping instead.
 ```
 
-mathspec suggests a parameter or a relation as the rewrite.
+mathspec suggests a parameter or a mapping as the rewrite.
 
 The typeset legend lists the condition beside the dimensions, after
 `only where`. For `efficiency`, the legend entry ends in
-`only where` $(e, b) \in \mathrm{connection}$.
+`only where` $`\left( b,\ e \right) \in \mathcal{C}`$.
 
 ## `variables`
 
@@ -490,13 +571,26 @@ A [`where:`](absence.md#where) leaves `dispatch` only at the generators whose
 capacity is above zero. The solver keeps each value between `0` and the
 capacity of its generator.
 
-| Key                             | What it sets                                                                                                            | Default      |
-| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------ |
-| `dims`                          | required. The dimensions it is indexed over                                                                             |              |
-| `where`                         | which coordinates exist ([absence](absence.md))                                                                         | `null`       |
-| `bounds.lower` / `bounds.upper` | a finite number, or the name of a `float` or `int` parameter. `null` leaves that side open                              | `null`       |
-| `domain`                        | `continuous`, `integer` or `binary`. `binary` has fixed bounds of 0 and 1                                               | `continuous` |
-| `missing`                       | `absent` or a finite number: what a coordinate outside the `where:` means ([absence](absence.md#missing-on-a-variable)) | `absent`     |
+| Key                             | What it sets                                                                                                                                        | Default      |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| `dims`                          | required. The dimensions it is indexed over                                                                                                         |              |
+| `where`                         | which coordinates exist ([absence](absence.md))                                                                                                     | `null`       |
+| `bounds.lower` / `bounds.upper` | a finite number, the name of a `float` or `int` parameter, or a [lookup](#a-bound-looked-up-through-a-mapping) of one. `null` leaves that side open | `null`       |
+| `domain`                        | `continuous`, `integer` or `binary`. `binary` has fixed bounds of 0 and 1                                                                           | `continuous` |
+| `missing`                       | `absent` or a finite number: what a coordinate outside the `where:` means ([absence](absence.md#missing-on-a-variable))                             | `absent`     |
+
+A `where:` may name another variable, and is true where that variable
+exists. mathspec refuses variables whose `where:` name each other in a cycle,
+because no `where:` on it can be evaluated first. With `where: q` on `p` and
+`where: p` on `q`, mathspec prints:
+
+```text
+Variable 'p': circular `where:` reference: p -> q -> p. Remove one reference.
+```
+
+The chain starts at its first name in sorted order and follows each `where:` to
+the variable it names. A variable named through a
+[named condition](named.md#conditions) is part of the chain too.
 
 A bound is never infinite, so an open side is `null`. mathspec refuses `.inf`
 and `-.inf` at load, and gives `null` as the rewrite:
@@ -505,11 +599,12 @@ and `-.inf` at load, and gives `null` as the rewrite:
 variables.p.bounds.upper: bounds.upper is inf. For an open side, write upper: null or leave it out.
 ```
 
-A bound is a name or a number, and not an expression. So `upper: capacity` is
-accepted, and `lower: -rating` is refused:
+A bound is a number, a parameter, or a parameter looked up through a
+[dimension table](mappings.md#lookups), and not an expression. So `upper: capacity` is accepted, and
+`lower: -rating` is refused:
 
 ```text
-Variable 'p' bounds.lower: bounds take a parameter name or a number, not an expression (got '-rating'). Precompute it as a parameter.
+Variable 'p' bounds.lower: bounds take a number, a parameter name or at(parameter, by=dimension[column]), not an expression (got '-rating'). Precompute it as a parameter.
 ```
 
 mathspec suggests the rewrite: a parameter whose value is `-rating`.
@@ -518,6 +613,54 @@ Equal
 bounds pin a variable to one value
 ([fix a quantity](../../howto/pin-a-variable.md)), and a pinned variable is
 still a variable.
+
+### A bound looked up through a mapping
+
+A bound may read a parameter through a [mapping](mappings.md) with
+[`at`](operators.md#at), as `at(parameter, by=subject[mapping])`. Here each
+unit takes the capacity of its technology:
+
+```yaml
+dimensions:
+  snapshot: { dtype: int }
+  unit: { dtype: str }
+  technology: { dtype: str }
+mappings:
+  unit:
+    technology: { dim: technology }
+parameters:
+  capacity: { dims: [technology] }
+variables:
+  dispatch:
+    dims: [snapshot, unit]
+    bounds: { lower: 0, upper: "at(capacity, by=unit[technology])" }
+```
+
+$$0 \le \mathit{dispatch}_{t,u} \le \mathrm{capacity}_{\mathrm{technology}(u)} \qquad \forall\, t \in \mathcal{T},\ u \in \mathcal{U}$$
+
+The data has one capacity per technology, and the solver keeps the dispatch
+of each unit at or below the capacity of its technology. The operand of `at`
+is the name of a parameter, and mathspec refuses any other expression there.
+
+Under [`missing: absent`](mappings.md#missing) on `unit[technology]`, a unit
+that the data gives no technology has no upper bound. The result is the same as under
+[`missing: absent`](absence.md#missing-on-a-parameter) on `capacity`.
+
+A bound may also be a parameter over a dimension that lists its members,
+[spread onto the members](operators.md#at-by-the-members-of-a-dimension), as
+`at(rating, by=connection[unit, port])` on a variable over `unit` and `port`.
+The variable has no bound on that side at a unit and a port that the dimension
+does not list together.
+
+A looked-up bound, like a parameter bound, is over the dimensions of the
+variable or fewer. With `dims: [snapshot]` on `dispatch`, the lookup adds
+`unit`, and mathspec prints:
+
+```text
+Variable 'dispatch': bounds.upper 'at(capacity, by=unit[technology])' has dims ['unit'] outside the variable's dims ['snapshot']. Look 'capacity' up through a mapping of a dimension of the variable.
+```
+
+mathspec suggests the rewrite: a mapping of a dimension of the variable.
 
 ## `objective`
 

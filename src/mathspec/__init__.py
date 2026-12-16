@@ -15,7 +15,7 @@ modules, each with one rule:
   [`Advice`][mathspec.program.Advice] the language gives about it.
 - [`mathspec.errors`][] is what a consumer catches.
 
-Everything between them — both grammars and the tree they build — is
+Everything between them — the grammar and the tree it builds — is
 package-private, because a consumer reads a program instead.
 """
 
@@ -25,18 +25,21 @@ from mathspec._composition import merge, override
 from mathspec._renaming import rename
 from mathspec._typesetting import (
     FormatName,
+    Symbols,
     SymbolTable,
     to_latex,
     to_markdown,
     to_typst,
     typeset,
     typeset_line,
+    typeset_symbols,
 )
 from mathspec._validation import to_spec
 
 __all__ = [
     'FormatName',
     'SymbolTable',
+    'Symbols',
     'advice',
     'errors',
     'merge',
@@ -50,6 +53,7 @@ __all__ = [
     'to_typst',
     'typeset',
     'typeset_line',
+    'typeset_symbols',
 ]
 
 import warnings as _warnings

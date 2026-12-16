@@ -6,16 +6,16 @@
 
 from __future__ import annotations
 
-import math
 from typing import TYPE_CHECKING
 
 import pytest
 
-from mathspec._typesetting import SymbolTable, to_latex, to_markdown, to_typst, typeset
+from mathspec._typesetting import SymbolTable, to_latex, to_markdown, to_typst, typeset, typeset_symbols
 from mathspec._typesetting.format import number
 from mathspec._validation import to_spec
 from mathspec.errors import SchemaError
 from tests.fixtures import DISPATCH_MODEL, varied
+from tests.typesetting import golden
 from tests.typesetting.fixtures import EVERY_FORMAT, TYPST_SYMBOLS
 
 if TYPE_CHECKING:
@@ -101,11 +101,11 @@ DEFAULTED = varied(
     DISPATCH_MODEL,
     **{
         'dimensions.bus': {'dtype': 'str'},
-        'relations.gen_bus': {'key': 'generator', 'values': 'bus', 'missing': 'absent'},
-        'parameters.p_max.missing': 'inf',
+        'mappings.generator.bus': {'dim': 'bus', 'missing': 'absent'},
+        'parameters.p_max.missing': 1000,
         'parameters.cost.missing': 1,
         'parameters.load.missing': 0,
-        'parameters.floor': {'dims': [], 'missing': '-inf'},
+        'parameters.floor': {'dims': [], 'missing': -1},
         'parameters.online': {'dims': ['generator'], 'dtype': 'bool', 'missing': True},
         'parameters.p_set': {'dims': ['generator'], 'missing': 'absent'},
         'parameters.ramp': {'dims': ['generator']},
@@ -118,18 +118,21 @@ def test_the_legend_prints_what_a_missing_row_means(name: FormatName, fmt: Forma
     """The legend printed a value and left out a reading, so `absent`, `0` and a partial map looked complete."""
     out = typeset(DEFAULTED, name)
     for shown in (
-        fmt.math(number(math.inf, fmt)),
-        fmt.math(number(-math.inf, fmt)),
+        fmt.math(number(1000, fmt)),
+        fmt.math(number(-1, fmt)),
         fmt.math('1'),
         fmt.mono('true'),
         fmt.math(number(0, fmt)),
         fmt.mono('absent'),
-        f'{fmt.mono("gen_bus")} is {fmt.mono("absent")}',
     ):
         assert f'{shown} where the data has no row' in out
-    assert out.count('where the data has no row') == 8, (
-        'six parameters and the map in each of its two sets say what a missing row means; '
-        '`ramp` keeps the default, refused, and says nothing'
+    absent = f'{fmt.mono("generator[bus]")} is {fmt.mono("absent")} where the data gives no label'
+    assert absent in out, 'a mapping that may give no label says so beside its subject'
+    assert out.count('where the data has no row') == 6, (
+        'six parameters say what a missing row means; `ramp` keeps the default, refused, and says nothing'
+    )
+    assert out.count('where the data gives no label') == 2, (
+        'the mapping says it under its subject and under its dimension'
     )
 
 
@@ -207,7 +210,7 @@ def _names(spec: Spec) -> set[str]:
         ),
         pytest.param(
             {
-                'variables.u': {'dims': ['generator'], 'domain': 'binary', 'where': 'p_max'},
+                'variables.u': {'dims': ['generator'], 'domain': 'binary', 'where': 'p_max > 0'},
                 'piecewise.curve.activity': 'u',
             },
             id='a-gate-that-leaves-coordinates-ungated',
@@ -307,3 +310,27 @@ def test_an_empty_override_is_used_not_fallen_through():
 
 def test_a_model_renders_identically_with_an_empty_table():
     assert to_latex(DISPATCH_MODEL) == to_latex(DISPATCH_MODEL, symbols=SymbolTable('latex'))
+
+
+@EVERY_FORMAT
+def test_typeset_symbols_returns_the_symbols_the_document_prints(name: FormatName, fmt: Format):
+    """A tool that lays out its own legend reads each symbol as `typeset` prints it."""
+    symbols = typeset_symbols(golden.MODEL, name)
+    printed = typeset(golden.MODEL, name)
+    returned = [*symbols.name.values(), *symbols.index.values(), *symbols.set.values()]
+    assert [s for s in returned if s not in printed] == [], 'every returned symbol appears in the typeset document'
+
+
+def test_a_derived_index_letter_leaves_the_letters_the_table_chose():
+    """`generation` took `g` before `generator` was read, and the table then gave `generator` the same `g`.
+
+    Dimensions are read in name order, so a dimension the table says nothing
+    about derived a letter the table chose for a later one, and two sets
+    printed under one symbol.
+    """
+    spec = to_spec(varied(DISPATCH_MODEL, **{'dimensions.generation': {'over': ['generator', 'snapshot']}}))
+    table = {'notation': 'latex', 'dimensions': {'generator': {'index': 'g'}}}
+    symbols = typeset_symbols(spec, 'latex', symbols=table)
+    assert symbols.index['generator'] == 'g'
+    assert symbols.index['generation'] != 'g', 'the derived letter is one the table left free'
+    assert symbols.set['generation'] != symbols.set['generator'], 'and so is the derived set'

@@ -27,15 +27,16 @@ dimensions:
     ordered: true
   link:
     description: controllable connections, each from one bus to the buses it delivers to
-
-relations:
+  start:
+    description: the snapshot a maintenance event starts in
+    alias: snapshot
   Link_maintenance_cover:
     description: >-
       the snapshots a maintenance event covers, by the snapshot it starts in,
       data prep. In a scenario, they are the start and the snapshots after it,
       until their generator weightings reach that scenario's
       `maintenance_duration`. A link that is not maintainable has no rows
-    key: { scenario: scenario, link: link, start: snapshot, covered: snapshot }
+    over: [scenario, link, start, snapshot]
     missing: absent
 
 parameters:
@@ -144,7 +145,7 @@ constraints:
       maintenance status is at most one
     dims: [scenario, snapshot, link]
     where: Link_maintainable AND Link_active
-    expression: Link_maintenance == sum(Link_maintenance_start, over=start, by=Link_maintenance_cover[covered])
+    expression: Link_maintenance == sum(at(Link_maintenance_start, by=start[snapshot]), over=start, by=Link_maintenance_cover[snapshot])
   Link_maint_start_horizon:
     description: "`Link-maint-start-horizon` — no event starts where it could not run its whole duration"
     dims: [scenario, snapshot, link]
@@ -232,9 +233,9 @@ assumptions:
       the events together longer than the horizon, in generator weightings,
       cannot all be scheduled. PyPSA refuses it (`consistency.py:1564`)
   Link_maintenance_build_cap_is_finite:
-    holds: "Link_p_nom_max < inf"
+    holds: "Link_p_nom_max"
     where: "Link_maintainable AND Link_p_nom_extendable"
     description: >-
       the `maintcap` rows bound the chosen build in maintenance by
-      `p_nom_max`, so an infinite cap is an infinite coefficient. PyPSA
-      refuses it (`consistency.py:1576`)
+      `p_nom_max`, so the build has a cap. PyPSA refuses an infinite
+      one (`consistency.py:1576`)

@@ -14,6 +14,7 @@ from __future__ import annotations
 import pytest
 
 from mathspec.errors import SchemaError
+from mathspec.program import Join, Translate, VariableReference, WindowSum, walk
 from tests.fixtures import SMALL_MODEL, expanded, spec_of, varied
 
 #: A set over a bounded member, which is the smallest model `expand('sos')` acts on.
@@ -21,6 +22,7 @@ PICKED = varied(
     SMALL_MODEL,
     **{
         'parameters.floor': {'dims': ['g']},
+        'parameters.ch': {'dims': ['h']},
         'variables.p.bounds': {'lower': 0, 'upper': 10},
         'constraints': {'used': {'dims': ['g'], 'expression': 'p <= c'}},
         'sos': {'pick': {'variable': 'p', 'along': 'g', 'type': 1}},
@@ -66,6 +68,11 @@ CURVE = {
             {'pick_nonzero': 'p <= c * (pick_seg)', 'pick_nonzero_below': 'p >= floor * (pick_seg)'},
             id='a-bound-the-data-carries-is-a-coefficient-like-any-other',
         ),
+        pytest.param(
+            {'lower': 0, 'upper': 'at(ch, by=g[h])'},
+            {'pick_nonzero': 'p <= at(ch, by=g[h]) * (pick_seg)'},
+            id='a-bound-looked-up-through-a-mapping-is-a-coefficient-too',
+        ),
     ],
 )
 def test_an_unpicked_member_is_held_at_zero_from_the_sides_its_bounds_state(bounds, rows):
@@ -77,6 +84,19 @@ def test_an_unpicked_member_is_held_at_zero_from_the_sides_its_bounds_state(boun
 
     written = {name: c.expression for name, c in expanded.constraints.items() if name.startswith('pick_nonzero')}
     assert written == rows, 'the rows a set states, and no row that states nothing'
+
+
+def test_a_bound_looked_up_through_an_absent_mapping_is_absent_where_the_mapping_has_no_row():
+    """`missing: absent` on `g[h]` leaves `at(ch, by=g[h])` with no value at a member `g[h]` has no row for.
+
+    The bound then leaves that side open there, and the linking row that
+    multiplies by it is absent, as for a `missing: absent` parameter.
+    """
+    spec = spec_of(varied(PICKED, **{'mappings.g.h.missing': 'absent', 'variables.p.bounds.upper': 'at(ch, by=g[h])'}))
+    upper = spec.program.variables['p'].upper
+
+    assert isinstance(upper, Join) and upper.columns.table.partial == ('h',), 'the bound reads the mapping as declared'
+    assert spec.expand('sos').constraints['pick_nonzero'].expression == 'p <= at(ch, by=g[h]) * (pick_seg)'
 
 
 def test_a_set_carries_no_coefficient_of_its_own():
@@ -100,6 +120,24 @@ def test_the_emitted_binary_carries_the_members_own_mask():
     spec = spec_of(varied(PICKED, **{'variables.p.where': 'flag'}))
 
     assert spec.expand('sos').variables['pick_seg'].where == 'flag'
+
+
+def test_a_member_whose_neighbour_is_masked_keeps_its_adjacency_row():
+    """The row read the binary of the segment before a member through `shift`, and
+    an absent input to `shift` takes the row with it (#993). At the first member
+    of a mask that starts after the first position, no row was built, so that
+    member could be nonzero beside any picked segment: a curve whose run started
+    late was its convex hull. A trailing window leaves the absent binary out and
+    keeps the row."""
+    spec = spec_of(varied(PICKED, **{'variables.p.where': 'flag', 'sos.pick.type': 2}))
+    row = spec.expand('sos').program.constraints['pick_adjacency']
+
+    shifted = [node for node in walk(row.rhs) if isinstance(node, Translate)]
+    windows = [node for node in walk(row.rhs) if isinstance(node, WindowSum)]
+    assert not shifted, 'no read of a binary through shift, whose absent input drops the row'
+    assert [(w.operand, w.along, w.width) for w in windows] == [(VariableReference('pick_seg', dims=('g',)), 'g', 2)], (
+        'one window over the segment of the member and the one before it'
+    )
 
 
 def test_a_set_emits_no_parameter_so_the_same_sources_bind_both():

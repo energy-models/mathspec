@@ -25,7 +25,10 @@ are true:
 
 The test file `tests/test_public_surface.py` lists the names that `mathspec`
 exports and the list of public modules. So a name joins or leaves the top
-level of the public API only with a change to that test.
+level of the public API only with a change to that test. A public module, such
+as `mathspec.spec`, has a name without a leading underscore only if the name is
+in its `__all__`. The same test checks this, so the
+[API pages](../reference/api.md) show only the names in `__all__`.
 
 ## A key or a function
 

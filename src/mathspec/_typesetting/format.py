@@ -9,7 +9,6 @@ The split, and each module's role in it, are in ``README.md`` beside this file.
 
 from __future__ import annotations
 
-import math
 import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar, Literal, Protocol, get_args
@@ -39,7 +38,6 @@ OperatorName = Literal[
     'false',
     'forall',
     'such_that',
-    'infinity',
     'cyclic_minus',
     'cyclic_plus',
     'edge_minus',
@@ -80,7 +78,6 @@ OPERATOR_SPELLINGS: dict[OperatorName, tuple[str, str]] = {
     'false': (r'\bot', 'bot'),
     'forall': (r'\forall\,', 'forall'),
     'such_that': (r'\,:\,', 'colon'),
-    'infinity': (r'\infty', 'infinity'),
     'cyclic_minus': (r'\ominus', 'minus.o'),
     'cyclic_plus': (r'\oplus', 'plus.o'),
     'edge_minus': (r'\boxminus', 'minus.square'),
@@ -110,8 +107,8 @@ OPERATOR_NAMES = frozenset(get_args(OperatorName))
 class Line:
     """One typeset line of the spec, split where a format may align it.
 
-    ``left`` and ``right`` are the two sides of a relation — ``right`` carries
-    the relation symbol, so a format aligns on the boundary between them
+    ``left`` and ``right`` are the two sides of a comparison — ``right`` carries
+    the comparison sign, so a format aligns on the boundary between them
     without having to parse anything back out.
     """
 
@@ -247,10 +244,7 @@ class Format(Protocol):
 
 
 def number(value: float, fmt: Format) -> str:
-    """*value* as math: an integer without its point, an infinity as its sign, a large or small value in powers of ten."""
-    if math.isinf(value):
-        infinity = fmt.operators['infinity']
-        return infinity if value > 0 else f'{fmt.operators["minus"]}{infinity}'
+    """*value* as math: an integer without its point, a large or small value in powers of ten."""
     if value == int(value):
         return str(int(value))
     mantissa, _, exponent = repr(value).partition('e')
@@ -261,7 +255,7 @@ def number(value: float, fmt: Format) -> str:
 
 
 def aligned_rows(lines: list[Line], fmt: Format, *, gap: str) -> list[str]:
-    """One alignment row per line — label, left, right, condition — *gap* around the relation, trailing empty cells stripped."""
+    """One alignment row per line — label, left, right, condition — *gap* around the comparison sign, trailing empty cells stripped."""
     return [
         f'{fmt.prose(line.label) if line.label else ""}{gap}{line.left} & {line.right}{gap}{line.condition}'.rstrip(
             ' &'

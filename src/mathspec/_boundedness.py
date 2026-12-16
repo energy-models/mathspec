@@ -93,7 +93,8 @@ def unbounded_notes(program: Program) -> list[Advice]:
 def _is_open(vdef: Variable, side: BoundSide) -> bool:
     """Whether *vdef* states no bound on *side*.
 
-    A bound naming a parameter is finite or not by data, so it does not count.
+    A bound that names a parameter does not count: whether its parameter has a
+    value is known only when the data is attached.
     """
     return (vdef.lower if side == 'lower' else vdef.upper) is None
 

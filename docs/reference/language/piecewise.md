@@ -9,7 +9,7 @@ This page describes the two kinds of entry that expand into ordinary entries
 ([**formulations**](../glossary.md#formulation)). They expand before the tool
 that builds the model (an [engine](../glossary.md#tool)) reads the spec. An
 `sos:` entry lets only one
-member of a variable, or only two neighbouring members, be non-zero. A
+element of a variable, or only two neighbouring elements, be non-zero. A
 `piecewise:` entry ties two or more quantities to one piecewise-linear curve.
 
 [`Spec.expand()`](../spec.md#mathspec.spec.Spec.expand) replaces each
@@ -28,8 +28,8 @@ an `adjacency` curve adds. The expansion has three properties:
 
 ## `sos`
 
-An `sos` entry states a set with few non-zero members (a
-**special ordered set**, or SOS). It limits how many members of a variable
+An `sos` entry states a set with few non-zero elements (a
+**special ordered set**, or SOS). It limits how many elements of a variable
 along one dimension are non-zero at once. In the spec below, each site builds
 at most one size:
 
@@ -68,7 +68,7 @@ The entry states one set per site, and each set runs along `size`.
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | `variable` | Sets the variable that the set is over.                                                                                              |
 | `along`    | Sets the dimension the set runs along. The entry states one set per [coordinate](../glossary.md#coordinate) of the other dimensions. |
-| `type`     | `1`: at most one member is non-zero. `2`: at most two members are non-zero, and they are consecutive.                                |
+| `type`     | `1`: at most one element is non-zero. `2`: at most two elements are non-zero, and they are consecutive.                              |
 
 A set is over **one** variable, and a variable has **one** set. At load, mathspec
 refuses a second entry that lists the same variable:
@@ -80,19 +80,21 @@ Sos 'again': variable 'build' already carries the set declared by 'pick_one_size
 mathspec suggests two rewrites: a second variable, or the other restriction
 written as a constraint.
 
-A member that the `where:` of the variable leaves out
-([absent](absence.md#where)) is not in the set. The members follow the order of the `along` dimension. For `type: 2`, that
+An element that the `where:` of the variable leaves out
+([absent](absence.md#where)) is not in the set. The elements follow the order of the `along` dimension. For `type: 2`, that
 dimension must be declared [ordered](dimensions.md#ordered), because
 "consecutive" depends on its order.
 
 ### What a set is written out as
 
-`spec.expand('sos')` states the set as one binary variable per member. Under
-`type: 1`, the binary of a member admits that member. Under `type: 2`, it
-admits that member and the next, so it picks the segment between them. A member
+`spec.expand('sos')` states the set as one binary variable per element. Under
+`type: 1`, the binary of an element admits that element. Under `type: 2`, it
+admits that element and the next, so it picks the segment between them. An element
 that the binaries do not admit is held at zero, from above and from below. For
 a set `s` over the variable `x` along `d`, let `admitted` be `s_seg` for
-`type: 1`, and `s_seg + shift(s_seg, along=d, offset=1, edge=0)` for `type: 2`:
+`type: 1`, and `sum_back(s_seg, along=d, window=2)` for `type: 2`. The window
+leaves out a binary that does not exist. So the first member along `d`, and a
+member after one that the `where:` of `x` leaves out, still have a row:
 
 | Written out                                        | What it states                                                         |
 | -------------------------------------------------- | ---------------------------------------------------------------------- |
@@ -130,11 +132,11 @@ The output of each command contains these two rows:
 The lower bound of `build` is `0`, so the expansion writes no
 `pick_one_size_nonzero_below` row.
 
-`upper` and `lower` are the `bounds:` of the member, each a number or a parameter, and for a binary member they are `1` and `0`. mathspec refuses a member
+`upper` and `lower` are the `bounds:` of the variable, each a number, a parameter or a [lookup](parameters-variables-constraints.md#a-bound-looked-up-through-a-mapping) of one, and for a binary variable they are `1` and `0`. mathspec refuses a variable
 with no `bounds.lower`, or with no `bounds.upper` and no `domain: binary`, and with `bounds: { upper: max_build }` on `build` it prints:
 
 ```text
-Sos 'pick_one_size': variable 'build' has no lower bound, and the set expands to rows that hold an unpicked member at zero from below as well as above. Declare bounds.lower, as a number or a parameter.
+Sos 'pick_one_size': variable 'build' has no lower bound, and the set expands to rows that hold an unpicked element at zero from below as well as above. Declare bounds.lower, as a number or a parameter.
 ```
 
 The `_below` row of the expansion needs a lower bound, so that an unpicked
@@ -212,7 +214,7 @@ expansion writes the link `power` of `chp` as the row `chp_power`.
 | _values_       | A parameter over the `along` dimension. Its other dimensions are dimensions of the row of the link.                                                     |
 | _sign_         | `<=`, `>=` or `==`. Without a sign, the link is `==` ([signs](#signs)).                                                                                 |
 
-A link that [walks a relation](#a-link-that-walks-a-relation) is a mapping
+A link that [walks a mapping](#a-link-that-walks-a-mapping) is a YAML mapping
 instead, with the keys `expression`, `values`, `by` and, where it has one,
 `sign`.
 
@@ -220,10 +222,10 @@ instead, with the keys `expression`, `values`, `by` and, where it has one,
 | ---------- | -------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `along`    | yes      |             | Sets the breakpoint dimension.                                                                                                                                                                    |
 | `dims`     | yes      |             | Sets the dimensions of the curves. The entry states one curve per coordinate ([`dims`](#dims)).                                                                                                   |
-| `links`    | yes      |             | Lists the links by name: two or more, or one link that walks a relation.                                                                                                                          |
+| `links`    | yes      |             | Lists the links by name: two or more, or one link that walks a mapping.                                                                                                                           |
 | `where`    | no       | `null`      | Sets which curves exist, and how far each one runs ([`where`](#where)).                                                                                                                           |
 | `method`   | no       | `adjacency` | Sets the rows that the expansion writes for each curve ([`method`](#method)).                                                                                                                     |
-| `activity` | no       | `null`      | Sets the variable that switches the curve on and off: a binary, or an integer under `incremental`. Written as its name or as `at(<variable>, by=<relation>[<column>])` ([`activity`](#activity)). |
+| `activity` | no       | `null`      | Sets the variable that switches the curve on and off: a binary, or an integer under `incremental`. Written as its name or as `at(<variable>, by=<subject>[<mapping>])` ([`activity`](#activity)). |
 
 The breakpoints follow the order of the `along` dimension, so that dimension
 must be declared [ordered](dimensions.md#ordered). Without `ordered: true`,
@@ -261,17 +263,17 @@ The entry states one curve, with its own weights, at each coordinate of
 dimension.
 
 The row of a link is over `dims:`, or over the dimensions of its
-[walk](#a-link-that-walks-a-relation). The expression of a link must be over
+[walk](#a-link-that-walks-a-mapping). The expression of a link must be over
 exactly the dimensions of its row. With `power` and `fuel` over
 `[snapshot, generator]` and an entry with `dims: [generator]`, mathspec
 prints:
 
 ```text
-piecewise 'fuel_use': link 'power' expression is over ['snapshot'], and its row ['generator'] is not, so every coordinate of ['snapshot'] would share one curve. Add ['snapshot'] to dims:, sum it out, or look the curve up through a relation with by: <relation>[<column>].
+piecewise 'fuel_use': link 'power' expression is over ['snapshot'], and its row ['generator'] is not, so every coordinate of ['snapshot'] would share one curve. Add ['snapshot'] to dims:, sum it out, or look the curve up through a mapping with by: <subject>[<mapping>].
 ```
 
 mathspec suggests three rewrites: `snapshot` in `dims:`, a sum over
-`snapshot`, or a walk through a relation. mathspec also refuses an expression
+`snapshot`, or a walk through a mapping. mathspec also refuses an expression
 that is not over a dimension of its row. One value of the expression would
 then lie on several curves at once.
 
@@ -391,13 +393,13 @@ pinned `power` on the curve, `fuel` may lie any amount above the curve, and
 `convex` and `lp` take exactly two links ([`method`](#method)). At load,
 mathspec refuses a sign other than `<=`, `>=` and `==`.
 
-### A link that walks a relation
+### A link that walks a mapping
 
-On a link with `by: relation[column]`, mathspec looks the weights of the
-curve up through a [relation](relations.md#lookups), as
-[`at(x, by=relation[column])`](operators.md#at) looks up the value of `x`. The
-row of the link is over `dims:`, with the dimension of `column` replaced by
-the key columns of the relation. Each row lies on the curve of the coordinate
+On a link with `by: subject[mapping]`, mathspec looks the weights of the
+curve up through a [mapping](mappings.md#lookups), as
+[`at(x, by=subject[mapping])`](operators.md#at) looks up the value of `x`. The
+row of the link is over `dims:`, with the dimension of the mapping replaced by
+its subject. Each row lies on the curve of the coordinate
 it maps to, so the number of rows is known only when the data is attached:
 
 ```yaml
@@ -406,8 +408,9 @@ dimensions:
   converter: { dtype: str }
   flow: { dtype: str }
   bp: { dtype: int, ordered: true }
-relations:
-  converter_of: { key: flow, values: converter }
+mappings:
+  flow:
+    converter: { dim: converter }
 parameters:
   bp_rate: { dims: [flow, bp] }
   price: { dims: [flow] }
@@ -418,25 +421,25 @@ piecewise:
     along: bp
     dims: [converter, snapshot]
     links:
-      rate: { expression: rate, values: bp_rate, by: "converter_of[converter]" }
+      rate: { expression: rate, values: bp_rate, by: "flow[converter]" }
 objective:
   sense: minimize
   expression: sum(price * rate)
 ```
 
 ```math
-\left( \mathit{rate}_{f,t} \right)_{f \in \mathcal{F} \,:\, \mathrm{converter\_of}(f) = c} \in \mathrm{pwl}_{b \in \mathcal{B}}(\left( \mathrm{bp\_rate}_{b,f} \right)_{f \in \mathcal{F} \,:\, \mathrm{converter\_of}(f) = c}) \qquad \forall\, c \in \mathcal{C},\ t \in \mathcal{T}
+\left( \mathit{rate}_{f,t} \right)_{f \in \mathcal{F} \,:\, \mathrm{converter}(f) = c} \in \mathrm{pwl}_{b \in \mathcal{B}}(\left( \mathrm{bp\_rate}_{b,f} \right)_{f \in \mathcal{F} \,:\, \mathrm{converter}(f) = c}) \qquad \forall\, c \in \mathcal{C},\ t \in \mathcal{T}
 ```
 
 For each converter and snapshot, the rates of all flows of the converter lie
 on one curve. A converter with two flows and a converter with five share the
-entry, and a sixth flow is a row in `converter_of`.
+entry, and a sixth flow is one more row in the dimension table of `flow`.
 
 The expansion writes the row `operating_point_rate` over `[flow, snapshot]`.
 Each flow uses the weights of its converter:
 
 ```math
-\mathit{rate}_{f,t} = \sum_{b \in \mathcal{B}} \mathit{operating\_point\_lam}_{\mathrm{converter\_of}(f),t,b} \cdot \mathrm{bp\_rate}_{b,f} \qquad \forall\, f \in \mathcal{F},\ t \in \mathcal{T}
+\mathit{rate}_{f,t} = \sum_{b \in \mathcal{B}} \mathit{operating\_point\_lam}_{b,\mathrm{converter}(f),t} \cdot \mathrm{bp\_rate}_{b,f} \qquad \forall\, f \in \mathcal{F},\ t \in \mathcal{T}
 ```
 
 These rules apply to a walked link:
@@ -445,19 +448,23 @@ These rules apply to a walked link:
   flow of a converter, and those rows share the weights.
 - The values parameter is over the row of the link, so `bp_rate` is per flow,
   not per converter.
-- `column` is over a dimension of `dims:`. The walk adds the key columns of the
-  relation that are over dimensions outside `dims:`, and joins on those over
+- The mapping is into a dimension of `dims:`. The walk adds the key columns of
+  the dimension table that are over dimensions outside `dims:`, and joins on those over
   dimensions of `dims:`. mathspec refuses a key column over `along`, because a
   row could then take each breakpoint from a different curve.
-- mathspec holds a walk to every rule of [`at`](relations.md#lookups), and quotes
+- mathspec holds a walk to every rule of [`at`](mappings.md#lookups), and quotes
   the link in the refusal.
-- If the relation declares [`missing: absent`](relations.md#missing), the
-  expansion adds `converter_of` to the `where:` of the row, so a flow with no
-  converter has no row.
+- If the mapping declares [`missing: absent`](mappings.md#missing), the
+  expansion adds `flow[converter]` to the `where:` of the row, so a flow with
+  no converter has no row.
+- mathspec refuses a `by:` that names
+  [members of a dimension](operators.md#at-by-the-members-of-a-dimension)
+  in `dims:`, and suggests `at` by the same columns in the expression of the
+  link.
 - `method: convex` and `method: lp` take no walked link, and the other methods
   do.
 - In YAML flow style, `{…}`, the `by:` value needs quotes, as in
-  `by: "converter_of[converter]"`. Inside braces, a YAML parser takes `[` as the
+  `by: "flow[converter]"`. Inside braces, a YAML parser takes `[` as the
   start of a list. In block style the value needs no quotes.
 
 ### `where`
@@ -511,14 +518,14 @@ mathspec refuses a `where:` over a dimension that is neither in `dims:` nor
 `along`, because a condition cannot add coordinates.
 
 On the row of a walked link, the expansion looks the `where:` up through the
-relation of the link. In the
-[walk example](#a-link-that-walks-a-relation), with a boolean parameter
+mapping of the link. In the
+[walk example](#a-link-that-walks-a-mapping), with a boolean parameter
 `has_curve` over `[converter]` and `where: has_curve`, the expansion writes the row
 `operating_point_rate` with
-`where: at(has_curve, by=converter_of[converter])`:
+`where: at(has_curve, by=flow[converter])`:
 
 ```math
-\mathit{rate}_{f,t} = \sum_{b \in \mathcal{B}} \mathit{operating\_point\_lam}_{\mathrm{converter\_of}(f),t,b} \cdot \mathrm{bp\_rate}_{b,f} \qquad \forall\, f \in \mathcal{F},\ t \in \mathcal{T} \,:\, \mathrm{has\_curve}_{\mathrm{converter\_of}(f)}
+\mathit{rate}_{f,t} = \sum_{b \in \mathcal{B}} \mathit{operating\_point\_lam}_{b,\mathrm{converter}(f),t} \cdot \mathrm{bp\_rate}_{b,f} \qquad \forall\, f \in \mathcal{F},\ t \in \mathcal{T} \,:\, \mathrm{has\_curve}_{\mathrm{converter}(f)}
 ```
 
 The row exists at every flow of a converter with a curve. A flow of a
@@ -529,7 +536,7 @@ exists per coordinate of `dims:`. With a boolean parameter `active` over
 `[flow]` as the `where:`, mathspec prints:
 
 ```text
-piecewise 'operating_point': where 'active' tests ['flow'], which link 'rate' adds through its relation. A where: sets which curves exist, one per coordinate of dims: ['converter', 'snapshot'], and only the rows of the link are over ['flow']. Test ['converter', 'snapshot'] in the where:, or declare a where: over ['flow'] on the variable of the link, so that its rows are absent.
+piecewise 'operating_point': where 'active' tests ['flow'], which link 'rate' adds through the mapping it walks. A where: sets which curves exist, one per coordinate of dims: ['converter', 'snapshot'], and only the rows of the link are over ['flow']. Test ['converter', 'snapshot'] in the where:, or declare a where: over ['flow'] on the variable of the link, so that its rows are absent.
 ```
 
 mathspec suggests two rewrites: a condition over `dims:`, or a `where:` on
@@ -777,15 +784,15 @@ Where the gate is [absent](absence.md), the curve is ungated, as under
 curve scaled by `running` alone.
 
 The gate must have no dimension that `dims:` does not include, unless it walks
-a relation. A gate over fewer dimensions switches every curve
+a mapping. A gate over fewer dimensions switches every curve
 that it covers, so a gate over `[generator]` switches the curve of a generator
 at every snapshot.
 
-#### A gate that walks a relation
+#### A gate that walks a mapping
 
 On a gate written as
-[`at(<variable>, by=<relation>[<column>])`](operators.md#at), mathspec looks
-the variable up through a [relation](relations.md#lookups), as `at` looks up
+[`at(<variable>, by=<subject>[<mapping>])`](operators.md#at), mathspec looks
+the variable up through a [mapping](mappings.md#lookups), as `at` looks up
 any value. Here `running` is per unit, and the status of its unit switches
 the curve of each generator:
 
@@ -795,8 +802,9 @@ dimensions:
   unit: { dtype: str }
   generator: { dtype: str }
   bp: { dtype: int, ordered: true }
-relations:
-  unit_of: { key: generator, values: unit, missing: absent }
+mappings:
+  generator:
+    unit: { dim: unit, missing: absent }
 parameters:
   power_bp: { dims: [generator, bp] }
   fuel_bp: { dims: [generator, bp] }
@@ -811,24 +819,23 @@ piecewise:
     links:
       power: [power, power_bp]
       fuel: [fuel, fuel_bp]
-    activity: at(running, by=unit_of[unit])
+    activity: at(running, by=generator[unit])
 objective:
   sense: minimize
   expression: sum(fuel)
 ```
 
 ```math
-\left( \mathit{power}_{g,t},\ \mathit{fuel}_{g,t} \right) \in \begin{cases} \mathit{running}_{t,\mathrm{unit\_of}(g)} & \text{if } \mathit{running}_{t,\mathrm{unit\_of}(g)} \text{ exists} \\ 1 & \text{otherwise} \end{cases} \cdot \mathrm{pwl}_{b \in \mathcal{B}}(\mathrm{power}^{\mathrm{bp}}_{b,g},\ \mathrm{fuel}^{\mathrm{bp}}_{b,g}) \qquad \forall\, g \in \mathcal{G},\ t \in \mathcal{T}
+\left( \mathit{power}_{g,t},\ \mathit{fuel}_{g,t} \right) \in \begin{cases} \mathit{running}_{t,\mathrm{unit}(g)} & \text{if } \mathit{running}_{t,\mathrm{unit}(g)} \text{ exists} \\ 1 & \text{otherwise} \end{cases} \cdot \mathrm{pwl}_{b \in \mathcal{B}}(\mathrm{power}^{\mathrm{bp}}_{b,g},\ \mathrm{fuel}^{\mathrm{bp}}_{b,g}) \qquad \forall\, g \in \mathcal{G},\ t \in \mathcal{T}
 ```
 
-The weights of each curve sum to `at(running, by=unit_of[unit])`. Because
-`unit_of` declares [`missing: absent`](relations.md#missing), a generator may
-have no row in it. That generator has no gate, so its curve is ungated. With
+The weights of each curve sum to `at(running, by=generator[unit])`. Because
+`generator[unit]` declares [`missing: absent`](mappings.md#missing), the data
+may give a generator no unit. That generator has no gate, so its curve is ungated. With
 `missing: 0` on the gate, the gate is `0` outside its `where:`, so the curve
-is switched off there. Only a generator with no row in `unit_of` then stays
-ungated.
+is switched off there. Only a generator with no unit then stays ungated.
 
-Under the default `missing: refused`, every generator has a row in `unit_of`.
+Under the default `missing: refused`, every generator has a unit.
 A curve is then ungated only where `running` is absent, as for a gate over
 `dims:`. Where `running` has no `where:`, every curve reads the gate, and the
 typesetter prints the gate alone.
@@ -837,7 +844,7 @@ After the lookup, the gate must be over dimensions of `dims:` only. With
 `running` over `[snapshot, unit, period]`, mathspec refuses the file at load:
 
 ```text
-piecewise 'fuel_use': activity 'running' is over ['period'] after the lookup, which is not in dims: ['snapshot', 'generator']. The gate switches the curve of one coordinate of dims:. Look it up through a relation that leaves it over dims:, or add ['period'] to dims:.
+piecewise 'fuel_use': activity 'running' is over ['period'] after the lookup, which is not in dims: ['generator', 'snapshot']. The gate switches the curve of one coordinate of dims:. Look it up through a mapping that leaves it over dims:, or add ['period'] to dims:.
 ```
 
 #### An integer gate

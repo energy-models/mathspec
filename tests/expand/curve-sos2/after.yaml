@@ -15,7 +15,7 @@ variables:
   curve_seg:
     dims: [bp]
     domain: binary
-    description: a binary per segment, 1 where the two members it spans may be nonzero
+    description: a binary per segment, 1 where the two elements it spans may be nonzero
 
 constraints:
   curve_convexity:
@@ -32,12 +32,4 @@ constraints:
     expression: sum(curve_seg, over=bp) <= 1
   curve_adjacency:
     dims: [bp]
-    expression: curve_lam <= (curve_seg + shift(curve_seg, along=bp, offset=1, edge=0))
-
-assumptions:
-  curve_complete:
-    holds: x_bp AND y_bp
-    description: >-
-      piecewise 'curve': every breakpoint the curve runs through needs a row in
-      'x_bp', 'y_bp'. A missing row does not shorten the curve. Attach the rows,
-      or declare a where: that sets how far the curve runs.
+    expression: curve_lam <= (sum_back(curve_seg, along=bp, window=2))

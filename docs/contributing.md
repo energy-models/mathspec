@@ -183,7 +183,7 @@ only when it meets these conditions:
   argument, such as `over=snapshot`.
 - It reads a bounded number of rows for each row of its result. It may filter
   rows on a column they already have, or join each row against a parameter or
-  a relation. It may also read neighbouring rows at a fixed offset, or only
+  a dimension table. It may also read neighbouring rows at a fixed offset, or only
   the coordinate labels.
 - If it reads every row, it reads them in one pass over the data. That pass
   ends before a tool that builds the model
@@ -199,11 +199,11 @@ conditions.
 One construct passes through three layers of the code. Each class name has a
 suffix that identifies its layer:
 
-| Layer                                                                | Suffix | Example                                |
-| -------------------------------------------------------------------- | ------ | -------------------------------------- |
-| YAML (`mathspec.spec`)                                               | `Spec` | `VariableSpec`, `PiecewiseSpec`        |
-| Syntax (`mathspec._expression_parser`, `mathspec._condition_parser`) | `Node` | `NameNode`, `UnresolvedComparisonNode` |
-| Program (`mathspec.program`)                                         | none   | `Variable`, `Piecewise`                |
+| Layer                        | Suffix | Example                         |
+| ---------------------------- | ------ | ------------------------------- |
+| YAML (`mathspec.spec`)       | `Spec` | `VariableSpec`, `PiecewiseSpec` |
+| Syntax (`mathspec._syntax`)  | `Node` | `NameNode`, `ComparisonNode`    |
+| Program (`mathspec.program`) | none   | `Variable`, `Piecewise`         |
 
 In the program, the node for a use of a name ends in `Reference`.
 `VariableReference` refers to a `Variable`, and `ExpressionReference` refers

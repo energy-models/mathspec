@@ -11,40 +11,126 @@ An expression is a formula over numbers,
 of an expression and of a condition, and lists what mathspec refuses in each at
 load.
 
-## The arithmetic grammar
+## The grammar
 
-In a [constraint](parameters-variables-constraints.md#constraints), in the
-[objective](parameters-variables-constraints.md#objective), in a
-[named expression](named.md#expressions) and in a
-[macro template](named.md#macros), every `expression:` has one grammar. The
-grammar below states every form that it accepts.
+An expression and a [condition](#conditions) are each written as one line of
+text, such as `dispatch * cost` or `capacity > 0`. Both follow one grammar: a set
+of rules for the names, numbers and symbols a line may contain, and their
+order. The grammar applies to every `expression:`, in a
+[constraint](parameters-variables-constraints.md#constraints), the
+[objective](parameters-variables-constraints.md#objective), a
+[named expression](named.md#expressions) and a
+[macro template](named.md#macros), and to every condition.
+
+Where you leave out parentheses, mathspec groups the parts of a line as Python
+does:
+
+| You write                      | mathspec reads                     |
+| ------------------------------ | ---------------------------------- |
+| `fuel + heat_rate * dispatch`  | `fuel + (heat_rate * dispatch)`    |
+| `-dispatch ** 2`               | `-(dispatch ** 2)`                 |
+| `cost / 2 / hours`             | `(cost / 2) / hours`               |
+| `base ** 2 ** 3`               | `base ** (2 ** 3)`                 |
+| `capacity > 0 AND NOT retired` | `(capacity > 0) AND (NOT retired)` |
+| `wind OR solar AND built`      | `wind OR (solar AND built)`        |
+
+mathspec applies `**` first, then a leading `+` or `-`, then `*` and `/`, then
+`+` and `-`. A comparison comes next, then `NOT`, then `AND`, and `OR` last.
+Operators of one level apply from left to right, except `**`, which applies
+from right to left.
+
+The full grammar below is written in
+[EBNF](https://www.w3.org/TR/xml/#sec-notation), a standard notation for
+grammars. Each line defines one part of a line of text. The part is named on
+the left of `::=`, and what it consists of is on the right. Read it from the
+top: an `expression` is one or more `conjunction` parts joined by `OR`. Each
+part is defined further down, until an `atom`, such as a name or a number.
+
+| Notation         | Means                                                            |
+| ---------------- | ---------------------------------------------------------------- |
+| `"+"`            | the characters between the quotes, as you type them              |
+| `a b`            | `a`, then `b`                                                    |
+| `a \| b`         | `a` or `b`                                                       |
+| `x?`             | `x`, or nothing                                                  |
+| `x*`             | `x` any number of times, or not at all                           |
+| `( … )`          | the notation inside it, as one unit                              |
+| `[a-z]`          | one character from `a` to `z`                                    |
+| `[^'#xA]`        | one character other than `'` and a line break (`#xA`)            |
+| `NAME`, `NUMBER` | a name or a number written as one piece, defined below the rules |
+
+<!-- grammar:begin -->
 
 ```text
-expression  ::= arithmetic | arithmetic COMPARATOR arithmetic
-arithmetic  ::= atom | unary_sign arithmetic | arithmetic binary_sign arithmetic
-             |  function_call | "(" arithmetic ")"
-atom        ::= NUMBER | NAME
-unary_sign  ::= "+" | "-"     binary_sign ::= "+" | "-" | "*" | "/" | "**"
-COMPARATOR  ::= "<=" | ">=" | "=="
-function_call ::= NAME "(" [pos_arg ("," pos_arg)*] ["," kwarg ("," kwarg)*] ")"
-pos_arg     ::= arithmetic
-kwarg       ::= NAME "=" (arithmetic | QUOTED | "[" NAME ("," NAME)* "]" | COLUMNS)
-COLUMNS     ::= NAME "[" NAME ("," NAME)* "]"
-QUOTED      ::= "'" chars "'" | '"' chars '"'
-NAME        ::= [a-zA-Z_][a-zA-Z0-9_]*
-NUMBER      ::= integer | float | "inf" | ".inf"
+expression  ::= conjunction ("OR" conjunction)*
+conjunction ::= negation ("AND" negation)*
+negation    ::= "NOT" comparison
+              | comparison
+comparison  ::= arithmetic (COMPARATOR arithmetic)?
+arithmetic  ::= term (("+" | "-") term)*
+term        ::= factor (("*" | "/") factor)*
+factor      ::= ("+" | "-") factor
+              | power
+power       ::= atom ("**" factor)?
+atom        ::= NUMBER
+              | NAME
+              | QUOTED
+              | ("True" | "False")
+              | NAME "[" names "]"
+              | "[" names "]"
+              | NAME "(" (argument ("," argument)*)? ")"
+              | "(" expression ")"
+argument    ::= NAME "=" expression
+              | expression
+names       ::= NAME ("," NAME)*
+NAME       ::= [a-zA-Z_] [a-zA-Z0-9_]*
+NUMBER     ::= ([0-9]+ "." [0-9]* ([eE] [-+]? [0-9]+)? | [0-9]+ [eE] [-+]? [0-9]+ | [0-9]+)
+QUOTED     ::= "'" ("\" [^#xA] | [^'#xA#xD#x5C])* "'" | '"' ("\" [^#xA] | [^"#xA#xD#x5C])* '"'
+COMPARATOR ::= "<=" | ">=" | "==" | "!=" | "<" | ">"
+/* In a where string, AND, OR, NOT, True and False match in any case, and NAME is none of them. In an expression, they are names. A NUMBER is not written against a NAME. */
 ```
 
-Four rules complete the grammar:
+<!-- grammar:end -->
 
-- mathspec applies `**` first, then unary `+` and `-`,
-  then `*` and `/`, then binary `+` and `-`. So, as in Python, `-x ** 2` is
-  `-(x ** 2)`.
+In this grammar, `capacity > 0` is an `expression` with one `comparison`: the
+name `capacity`, the `COMPARATOR` `>` and the number `0`.
+
+Six rules complete the grammar:
+
 - A float may have an exponent, as in `1e5` or `2.5e-3`.
+- A number is not written against a name, so `0AND` and `2x` are refused.
+  Write `0 AND` and `2 * x`.
 - The same keyword twice in one call is refused, and for
   `sum(p, over=g, over=g)` mathspec prints `The objective: sum(over=) is given twice. Delete one of them.`
-- An expression and a `where:` string nest at most 100 levels deep. Once
-  mathspec substitutes every named expression, the limit is 300 levels.
+- A quoted label is the text between its quotes. In a label, `\t`, `\n`,
+  `\f` and `\r` are the whitespace character, and a backslash before any
+  other character is that character. So `'it\'s'` is the label `it's`.
+- Parentheses may group any term, such as `(p + q)` or `('wrap')`, and
+  mathspec reads the term as if it had none.
+- An expression and a `where:` string nest at most 100 levels deep.
+  Parentheses add no level. Once mathspec substitutes every named
+  expression, the limit is 300 levels.
+
+A constraint takes one of `<=`, `>=` and `==`, because a solver has no row for
+the other comparisons. For `p < cap` in the constraint `cap`, mathspec
+prints:
+
+```text
+Constraint 'cap': '<' is not a constraint sense. Write '<=' instead.
+Got: 'p < cap'
+```
+
+mathspec suggests the rewrite: `<=` in place of `<`.
+
+A term that its place does not accept is refused at load, in a message that
+has the name of the entry. For `p + (q >= 1) <= cap`,
+mathspec prints:
+
+```text
+Constraint 'cap': 'q >= 1' is a condition, which is true or false, and not a number. Move it to a where:, or carry its value in a parameter.
+```
+
+mathspec suggests two rewrites: a `where:` with the condition, or a parameter
+with its value.
 
 ## Where a product of two variables is allowed
 
@@ -207,7 +293,7 @@ An addition is `0` only where every term can be, so
 
 Every name a spec declares is in one flat set of names (a namespace). That
 namespace contains
-the dimensions, [relations](relations.md), parameters, variables, named
+the dimensions, parameters, variables, named
 expressions, [named conditions](named.md#conditions),
 [macros](named.md#macros) and the built-in operators. Two entries with one name are
 refused at load, and mathspec names both, so no name hides another. For
@@ -219,17 +305,38 @@ Variable 'p' collides with the parameter of the same name. Rename one of them.
 
 mathspec suggests the rewrite: a new name for one of the two entries.
 
+The operators are `sum`, `at`, `shift`, `sum_back`, `dual`, `count` and
+`position`. For a macro called `count`, mathspec prints:
+
+```text
+Macro 'count' collides with the built-in operator 'count'. Rename the macro.
+```
+
+mathspec suggests the rewrite: a new name for the macro.
+
+The name of an entry, of an argument of a macro and of a [mapping](mappings.md) is
+one `NAME` of the grammar. So it is none of `and`, `or`, `not`, `true` and
+`false`, in any case, which the language reserves. For a parameter called
+`true`, mathspec prints:
+
+```text
+parameters: 'true' is not a name. Start it with a letter or an underscore, then use only letters, digits or underscores. It may not be one of AND, OR, NOT, True and False, which the language reserves in any case.
+```
+
+mathspec suggests the rewrite: a name of letters, digits and underscores that
+is none of the five.
+
 The place of a name in a string sets which kinds of name it may be:
 
-| Place                                  | Kinds of name it accepts                                                                                      |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| expression (`p * cost`)                | a variable, or a parameter whose values are numbers ([dtype](parameters-variables-constraints.md#parameters)) |
-| dimension argument (`over=`, `along=`) | a dimension, a list of them for `over=`, or with `by=` a column of the relation where one has that name       |
-| column argument (`by=`, `within=`)     | columns of one relation, written `relation[column]` or `relation[column, …]`                                  |
-| condition                              | a parameter, variable, dimension, relation or named condition ([conditions](#conditions))                     |
-| `bounds.lower` / `bounds.upper`        | a parameter name, or a number                                                                                 |
-| the `edge` key of `shift`              | `'wrap'` in quotes, or a bare number                                                                          |
-| `dual` argument (`dual(c)`)            | a constraint, resolved against the constraints alone ([named expressions](named.md#dual))                     |
+| Place                                  | Kinds of name it accepts                                                                                                                  |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| expression (`p * cost`)                | a variable, or a parameter whose values are numbers ([dtype](parameters-variables-constraints.md#parameters))                             |
+| dimension argument (`over=`, `along=`) | a dimension, a list of them for `over=`, or with `by=` a column of the dimension table where one has that name                            |
+| column argument (`by=`, `within=`)     | columns of the [dimension table](mappings.md#the-dimension-table) of one dimension, written `dimension[column]` or `dimension[column, …]` |
+| condition                              | a parameter, variable, dimension, column of a dimension table or named condition ([conditions](#conditions))                              |
+| `bounds.lower` / `bounds.upper`        | a parameter name, a number, or `at(parameter, by=dimension[column])`                                                                      |
+| the `edge` key of `shift`              | `'wrap'` in quotes, or a bare number                                                                                                      |
+| `dual` argument (`dual(c)`)            | a constraint, resolved against the constraints alone ([named expressions](named.md#dual))                                                 |
 
 A bare word in the value of a keyword argument is a name, and mathspec looks
 it up. The key of a keyword argument is never a name, so `over` in
@@ -251,18 +358,19 @@ and never to a constraint of the same name.
 Before any data is attached, [`to_spec`](../api.md#mathspec.to_spec) works out the
 dimensions of every expression. Each part of an expression (a node) has a set of dimensions:
 
-| Node                             | Dimensions of the result       | Refused when                                                                          |
-| -------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------- |
-| number                           | `{}`                           |                                                                                       |
-| parameter / variable             | its `dims`                     |                                                                                       |
-| `-x`, `+x`                       | `dims(x)`                      |                                                                                       |
-| `a + b`, `a * b`, `a / b`        | `dims(a) ∪ dims(b)`            |                                                                                       |
-| `sum(x)`                         | `{}`                           | `dims(x)` is already empty                                                            |
-| `sum(x, over=d)`                 | `dims(x) − {d}`                | `d ∉ dims(x)`                                                                         |
-| `sum(x, over=d, by=l[c])`        | `(dims(x) − joined) ∪ grouped` | a refusal under [how a relation is used](relations.md#how-a-relation-is-used) applies |
-| `at(x, by=l[c])`                 | `(dims(x) − joined) ∪ grouped` | the same refusals apply                                                               |
-| `shift(x, along=d, offset=n)`    | `dims(x)`                      | `d ∉ dims(x)`                                                                         |
-| `sum_back(x, along=d, window=n)` | `dims(x)`                      | `d ∉ dims(x)`                                                                         |
+| Node                             | Dimensions of the result       | Refused when                                                                                           |
+| -------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| number                           | `{}`                           |                                                                                                        |
+| parameter / variable             | its `dims`                     |                                                                                                        |
+| `-x`, `+x`                       | `dims(x)`                      |                                                                                                        |
+| `a + b`, `a * b`, `a / b`        | `dims(a) ∪ dims(b)`            | one side carries a [member](dimensions.md#over) of a dimension the other carries without it            |
+| `sum(x)`                         | `{}`                           | `dims(x)` is already empty                                                                             |
+| `sum(x, over=d)`                 | `dims(x) − {d}`                | `d ∉ dims(x)`                                                                                          |
+| `sum(x, over=d, by=s[c])`        | `(dims(x) − joined) ∪ grouped` | a refusal under [how a dimension table is used](mappings.md#how-a-dimension-table-is-used) applies     |
+| `at(x, by=s[c])`                 | `(dims(x) − joined) ∪ grouped` | the same refusals apply                                                                                |
+| `at(x, by=d[m, …])`              | `(dims(x) − {d}) ∪ members(d)` | `d ∈ dims(x)` lists [members](operators.md#at-by-the-members-of-a-dimension), and `by=` leaves one out |
+| `shift(x, along=d, offset=n)`    | `dims(x)`                      | `d ∉ dims(x)`                                                                                          |
+| `sum_back(x, along=d, window=n)` | `dims(x)`                      | `d ∉ dims(x)`                                                                                          |
 
 mathspec refuses `sum(p, over=t)` with `p` over `g` alone, and prints:
 
@@ -299,48 +407,39 @@ against the data.
 With `where: capacity > 0` on the variable `dispatch`, `dispatch` has rows for
 `wind` and `gas`, and no row for `old`.
 
-All four keys take the grammar below:
+All four keys take [the grammar](#the-grammar).
 
-```text
-condition ::= atom | "NOT" condition | condition ("AND"|"OR") condition
-            |  "(" condition ")"
-atom       ::= NAME | (NAME | COLUMN) COMPARATOR value | expression COMPARATOR expression
-            |  POSITION COMPARATOR INTEGER | COUNT COMPARATOR INTEGER | TRANSLATED
-            |  READ | "True" | "False"
-COMPARATOR ::= "<=" | ">=" | "==" | "!=" | "<" | ">"
-value      ::= NUMBER | QUOTED | NAME_OR_STRING | COLUMN
-expression ::= the arithmetic grammar above, with no variable and no dual in it
-POSITION   ::= "position" "(" NAME [ "," "within" "=" COLUMNS ] ")"
-COUNT      ::= "count" "(" condition "," "over" "=" NAME ")"
-TRANSLATED ::= "shift" "(" condition "," "along" "=" NAME "," "offset" "=" INTEGER ")"
-READ       ::= "at" "(" condition "," "by" "=" COLUMNS ")"
-COLUMN     ::= NAME "[" NAME "]"
-COLUMNS    ::= NAME "[" NAME { "," NAME } "]"
-QUOTED     ::= "'" chars "'" | '"' chars '"'
-```
+`AND`, `OR`, `NOT`, `True` and `False` are reserved in an expression and in a
+`where:` string, in any case, so mathspec refuses a string that uses one as a
+name ([name resolution](#name-resolution)).
+
+A quoted label and a pair of parentheses follow the rules of
+[the grammar](#the-grammar).
 
 A name written alone is a bare name, and what it tests depends on the kind of
 its entry.
 
-| Written as                               | Kind of name               | Meaning                                                                                                                                                                                                                                                                        |
-| ---------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `name` (bare)                            | parameter                  | For a number, it is true where the data has a row, whatever the `missing:`. For a `bool`, it is its value, and the `missing:` sets the value at a missing row ([`missing`](parameters-variables-constraints.md#missing)). `0.0` is a row, and `inflow != 0` tests for non-zero |
-| `name` (bare)                            | variable                   | It is true where the variable exists                                                                                                                                                                                                                                           |
-| `name` (bare)                            | relation                   | It is true where a row exists, tested at the relation's key. A `missing: absent` relation has no row for some key combinations ([`missing`](relations.md#missing)), and the bare name selects the labels that do map                                                           |
-| `name` (bare)                            | dimension                  | mathspec refuses it at load                                                                                                                                                                                                                                                    |
-| `name` (bare)                            | named condition            | It tests the [named condition](named.md#conditions). A given condition is true or false at each coordinate, as a `bool` parameter is                                                                                                                                           |
-| `name OP value`                          | parameter                  | It compares element by element. A missing row with no `missing:` value compares false                                                                                                                                                                                          |
-| `name OP value`                          | dimension                  | It filters the frame's own coordinate column                                                                                                                                                                                                                                   |
-| `name OP value`, `name[col] OP value`    | relation                   | It filters a value column, tested at the relation's key. The column is required where the key determines several. A comparison uses one column. Where the relation has no row, the comparison is false for every operator, `!=` included, so `NOT` of it is true there         |
-| `name OP name`, `name[a] OP name[b]`     | two relation columns       | mathspec accepts it where both relations are keyed over the same dimensions and both columns are over one dimension. `ends[bus0] != ends[bus1]` excludes a self-loop. Where either relation has no row, the comparison is false                                                |
-| `expression OP expression`               | arithmetic over parameters | It compares coordinate by coordinate, over every dimension either side is over ([arithmetic in a comparison](#arithmetic-in-a-comparison)). A side with no value at a coordinate compares false                                                                                |
-| `position(name) OP i`                    | dimension                  | It tests where the row sits along the dimension's own order. `0` is first, and a negative number counts from the end                                                                                                                                                           |
-| `position(name, within=relation[c])`     | dimension                  | It tests the same, counted within each group the relation makes                                                                                                                                                                                                                |
-| `count(condition, over=name) OP i`       | condition                  | It compares how many coordinates along the dimension the condition admits ([`count`](#count))                                                                                                                                                                                  |
-| `shift(condition, along=name, offset=i)` | condition                  | It is the condition `i` coordinates back, and false at the first `i` coordinates                                                                                                                                                                                               |
-| `at(condition, by=relation[c])`          | condition                  | It is the condition through the relation ([`at` in a condition](#at-in-a-condition)), and false where the relation has no row                                                                                                                                                  |
-| `AND` `OR` `NOT`                         |                            | They are case-insensitive. `NOT` applies before `AND`, and `AND` before `OR`                                                                                                                                                                                                   |
-| `True` / `False`                         |                            | `True` is the same as no `where`. `False` leaves an entry with no rows                                                                                                                                                                                                         |
+| Written as                               | Kind of name                    | Meaning                                                                                                                                                                                                                                                                                                                                       |
+| ---------------------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name` (bare)                            | parameter                       | For a number, it is true where the data has a row. mathspec refuses it at load under `missing: refused`, where every coordinate has a row. For a `bool`, it is its value, and the `missing:` sets the value at a missing row ([`missing`](parameters-variables-constraints.md#missing)). `0.0` is a row, and `inflow != 0` tests for non-zero |
+| `name` (bare)                            | variable                        | It is true where the variable exists                                                                                                                                                                                                                                                                                                          |
+| `name` (bare)                            | dimension with members          | mathspec refuses it at load, because a tuple is one label of the dimension. The message names every member: `connection[port, unit]`                                                                                                                                                                                                          |
+| `name[m, …]` (bare), every member once   | dimension with members          | It is true at the tuples that the dimension lists ([an entry over the members](dimensions.md#an-entry-over-the-members)). mathspec refuses it at load in an entry over the dimension, and in an entry short of a member, where it suggests a [`count`](#count)                                                                                |
+| `name[col]` (bare)                       | mapping                         | It is true where the mapping gives the coordinate a label. mathspec refuses it at load for a mapping under `missing: refused` ([`missing`](mappings.md#missing))                                                                                                                                                                              |
+| `name` (bare)                            | dimension without members       | mathspec refuses it at load                                                                                                                                                                                                                                                                                                                   |
+| `name` (bare)                            | named condition                 | It tests the [named condition](named.md#conditions). A given condition is true or false at each coordinate, as a `bool` parameter is                                                                                                                                                                                                          |
+| `name OP value`                          | parameter                       | It compares element by element. A missing row with no `missing:` value compares false                                                                                                                                                                                                                                                         |
+| `name OP value`                          | dimension                       | It filters the frame's own coordinate column                                                                                                                                                                                                                                                                                                  |
+| `name[col] OP value`                     | column of a dimension table     | It filters a member or a mapping, tested at the key of the dimension table. A comparison uses one column. Where the mapping gives no label, the comparison is false for every operator, `!=` included, so `NOT` of it is true there                                                                                                           |
+| `name[a] OP name[b]`                     | two columns of dimension tables | mathspec accepts it where both dimension tables are keyed over the same dimensions and both columns are over one dimension. `line[bus0] != line[bus1]` excludes a self-loop. Where either column has no label, the comparison is false                                                                                                        |
+| `expression OP expression`               | arithmetic over parameters      | It compares coordinate by coordinate, over every dimension either side is over ([arithmetic in a comparison](#arithmetic-in-a-comparison)). A side with no value at a coordinate compares false                                                                                                                                               |
+| `position(name) OP i`                    | dimension                       | It tests where the row sits along the dimension's own order. `0` is first, and a negative number counts from the end                                                                                                                                                                                                                          |
+| `position(name, within=d[c])`            | dimension                       | It tests the same, counted within each group that column `c` of the dimension table of `d` makes                                                                                                                                                                                                                                              |
+| `count(condition, over=name) OP i`       | condition                       | It compares how many coordinates along the dimension the condition admits, or how many combinations along a list of dimensions ([`count`](#count))                                                                                                                                                                                            |
+| `shift(condition, along=name, offset=i)` | condition                       | It is the condition `i` coordinates back, and false at the first `i` coordinates                                                                                                                                                                                                                                                              |
+| `at(condition, by=d[c])`                 | condition                       | It is the condition through the dimension table of `d` ([`at` in a condition](#at-in-a-condition)), and false where the column has no label                                                                                                                                                                                                   |
+| `AND` `OR` `NOT`                         |                                 | They are case-insensitive. `NOT` applies before `AND`, and `AND` before `OR`                                                                                                                                                                                                                                                                  |
+| `True` / `False`                         |                                 | `True` is the same as no `where`. `False` leaves an entry with no rows                                                                                                                                                                                                                                                                        |
 
 With a dimension `bp` declared, mathspec prints for `where: "bp"`:
 
@@ -359,7 +458,6 @@ under
 Variable 'p': 'undeclared_thing' not found.
   Parameters: ['bp_x', 'points']
   Dimensions: ['bp', 'generator']
-  Relations: []
 Check the spelling, or declare 'undeclared_thing'.
 ```
 
@@ -410,6 +508,35 @@ for `gas`.
 A count removes the dimension it counts over, as `sum(over=)` does. So the
 condition above has one count per generator, and the condition is over
 `generator` alone.
+
+`over=` also takes a list of dimensions, as `sum(over=)` does. The count is
+then the number of combinations of their labels, and it removes each dimension
+in the list. In the spec below, `build` exists in each region with at least one
+route, whatever its plant and site:
+
+```yaml
+dimensions:
+  region: { dtype: str }
+  plant: { dtype: str }
+  site: { dtype: str }
+  route: { over: [region, plant, site] }
+variables:
+  build:
+    dims: [region]
+    where: "count(route[plant, region, site], over=[plant, site]) >= 1"
+    bounds: { lower: 0 }
+objective:
+  sense: minimize
+  expression: sum(build, over=region)
+```
+
+```math
+\mathit{build}_{r} \ge 0 \qquad \forall\, r \in \mathcal{R} \,:\, \lvert \{ p \in \mathcal{P},\ s \in \mathcal{S} \,:\, \left( p,\ r,\ s \right) \in \mathcal{O} \} \rvert \ge 1
+```
+
+The test `route[plant, region, site]`
+[lists every member](dimensions.md#an-entry-over-the-members) of `route`, and
+the count removes the two dimensions that `build` is not over.
 
 mathspec refuses a count along a dimension that the condition is not over.
 With `p`
@@ -481,24 +608,27 @@ arithmetic `shift` takes.
 
 ### `at` in a condition
 
-`at(<condition>, by=<relation>[<column>])` reads a condition over the values of
-a relation at its key, as `at` reads an expression. It is true where the condition is true at the label that a row of the
-relation maps to. It is **false** where the relation has no row. In
-the spec below, `rate` exists only for a flow whose converter has a curve:
+`at(<condition>, by=<dimension>[<column>])` reads a condition at the label
+that a column of a [dimension table](mappings.md#the-dimension-table) gives each
+label of its dimension, as `at` reads an expression. It is true where the
+condition is true at that label. It is **false** where the column gives no
+label. In the spec below, `rate` exists only for a flow whose converter has a
+curve:
 
 ```yaml
 dimensions:
   converter: { dtype: str }
   flow: { dtype: str }
-relations:
-  converter_of: { key: flow, values: converter }
+mappings:
+  flow:
+    converter: { dim: converter }
 parameters:
   has_curve: { dims: [converter], dtype: bool }
   cap: { dims: [flow] }
 variables:
   rate:
     dims: [flow]
-    where: "at(has_curve, by=converter_of[converter])"
+    where: "at(has_curve, by=flow[converter])"
     bounds: { lower: 0, upper: cap }
 objective:
   sense: minimize
@@ -506,7 +636,7 @@ objective:
 ```
 
 ```math
-0 \le \mathit{rate}_{f} \le \mathrm{cap}_{f} \qquad \forall\, f \in \mathcal{F} \,:\, \mathrm{has\_curve}_{\mathrm{converter\_of}(f)}
+0 \le \mathit{rate}_{f} \le \mathrm{cap}_{f} \qquad \forall\, f \in \mathcal{F} \,:\, \mathrm{has\_curve}_{\mathrm{converter}(f)}
 ```
 
 <figure class="diagram">
@@ -515,12 +645,19 @@ objective:
 
 The converter of `f3` has no curve, so `rate` has no row for `f3`.
 
-`at` removes the column in `by=`, `converter`, and adds the key of the
-relation, `flow`. So the condition is over `flow` alone, which is the frame of
+`at` removes the dimension of the column in `by=`, `converter`, and adds the
+subject, `flow`. So the condition is over `flow` alone, which is the frame of
 `rate`.
 
-`by=` lists one value column, or several as `relation[a, …]`, and every other
-rule of [`at` in an expression](relations.md#lookups) applies.
+`by=` lists one column, or several as `flow[a, …]`, and every other rule of
+[`at` in an expression](mappings.md#lookups) applies.
+
+On a condition over a dimension that lists its members, `at` by every member
+spreads the condition onto the members, as it
+[spreads an expression](operators.md#at-by-the-members-of-a-dimension). With `connection: { over: [unit, port] }` and a boolean
+parameter `open` over `[connection]`, `where: "at(open, by=connection[unit, port])"`
+is over `unit` and `port`. It is **false** at a unit and a port that the
+dimension does not list together.
 
 !!! info "See also"
 
@@ -532,7 +669,7 @@ An undeclared bare name on the right of a comparison is a label, so `generator =
 `gas`. A declared
 name on the right is refused at load.
 
-A label must be quoted when it is not a [`NAME`](#the-arithmetic-grammar) of
+A label must be quoted when it is not a [`NAME`](#the-grammar) of
 letters, digits and underscores, such as `'combined-cycle'`. mathspec never
 reads a quoted word as an entry. With `where: generator == combined-cycle` on
 `p` in the spec under [`count`](#count), mathspec parses the right side as
@@ -565,8 +702,8 @@ Variable 'p': 'snapshot' is a datetime dimension, so comparing it to 5.0 compare
 mathspec suggests the rewrite: a quoted date.
 
 Only a number or a `datetime` compares with `<`, `<=`, `>` and `>=`. A `str`
-or a `bool` compares only with `==` and `!=`. A relation column has the
-dtype of its target dimension, so the rule also applies to a column. For the
+or a `bool` compares only with `==` and `!=`. A column of a dimension table has the
+dtype of its dimension, so the rule also applies to a column. For the
 condition `generator < 'b9'` on a `str` dimension, mathspec prints:
 
 ```text
@@ -593,9 +730,9 @@ data preparation.
 ### Arithmetic in a comparison
 
 Either side of a comparison may be an expression over parameters, such as
-`p_min <= 0.5 * p_max` or `p_max <= at(bus_cap, by=bus_of[bus])`. With macros
-and named expressions included, mathspec reads such a side as it reads an
-[expression](#the-arithmetic-grammar). A relation column and a quoted label
+`p_min <= 0.5 * p_max` or `p_max <= at(bus_cap, by=generator[bus])`. With
+macros and named expressions included, mathspec reads such a side as it reads
+an [expression](#the-grammar). A column of a dimension table and a quoted label
 are compared on their own, and never take part in arithmetic.
 
 A variable and a `dual()` are refused in a comparison, because a condition
@@ -685,15 +822,16 @@ attached, a tool refuses a position that no coordinate occupies, such as
 `position(snapshot) == 10` over five snapshots.
 
 `within=` counts the position inside each group that a
-[partition](relations.md#partitions) makes. In the spec below, each period has
+[partition](mappings.md#partitions) makes. In the spec below, each period has
 one starting row:
 
 ```yaml
 dimensions:
   snapshot: { dtype: int, ordered: true }
   period: { dtype: int }
-relations:
-  period_of: { key: snapshot, values: period }
+mappings:
+  snapshot:
+    period: { dim: period }
 parameters:
   soc_initial: { dims: [period] }
 variables:
@@ -701,12 +839,12 @@ variables:
 constraints:
   soc_start:
     dims: [snapshot]
-    where: "position(snapshot, within=period_of[period]) == 0"
-    expression: soc == at(soc_initial, by=period_of[period])
+    where: "position(snapshot, within=snapshot[period]) == 0"
+    expression: soc == at(soc_initial, by=snapshot[period])
 ```
 
 ```math
-\mathit{soc}_{t} = \mathrm{soc}^{\mathrm{initial}}_{\mathrm{period\_of}(t)} \qquad \forall\, t \in \mathcal{T} \,:\, \mathrm{pos}_{\mathrm{period\_of}(t)}(t) = 0
+\mathit{soc}_{t} = \mathrm{soc}^{\mathrm{initial}}_{\mathrm{period}(t)} \qquad \forall\, t \in \mathcal{T} \,:\, \mathrm{pos}_{\mathrm{period}(t)}(t) = 0
 ```
 
 <figure class="diagram">
@@ -714,8 +852,8 @@ constraints:
 </figure>
 
 With the data in the figure, `soc_start` has rows at snapshots `1` and `3`,
-which are the first snapshots of the two periods. Through `period_of`, each row uses the
-starting value of its period.
+which are the first snapshots of the two periods. Through `snapshot[period]`,
+each row uses the starting value of its period.
 
 !!! info "See also"
 

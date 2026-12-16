@@ -82,14 +82,6 @@ every `sos:` entry. Then write out both with `spec.expand()`:
         \left( x,\ y \right) \in \mathrm{pwl}_{b \in \mathcal{B}}(\mathrm{x}^{\mathrm{bp}}_{b},\ \mathrm{y}^{\mathrm{bp}}_{b})
         ```
 
-        _Assumptions_
-
-        **`curve_complete`**
-
-        ```math
-        \mathrm{x}^{\mathrm{bp}}_{b} \text{ is defined} \wedge \mathrm{y}^{\mathrm{bp}}_{b} \text{ is defined} \qquad \forall\, b \in \mathcal{B}
-        ```
-
 === "`expand('piecewise')`"
 
     === "YAML"
@@ -126,14 +118,6 @@ every `sos:` entry. Then write out both with `spec.expand()`:
             variable: curve_lam
             along: bp
             type: 2
-
-        assumptions:
-          curve_complete:
-            holds: x_bp AND y_bp
-            description: >-
-              piecewise 'curve': every breakpoint the curve runs through needs a row in
-              'x_bp', 'y_bp'. A missing row does not shorten the curve. Attach the rows,
-              or declare a where: that sets how far the curve runs.
         ```
 
     === "Math"
@@ -184,14 +168,6 @@ every `sos:` entry. Then write out both with `spec.expand()`:
         \left( \mathit{curve\_lam}_{b} \right)_{b \in \mathcal{B}} \in \mathrm{SOS}2
         ```
 
-        _Assumptions_
-
-        **`curve_complete`**
-
-        ```math
-        \mathrm{x}^{\mathrm{bp}}_{b} \text{ is defined} \wedge \mathrm{y}^{\mathrm{bp}}_{b} \text{ is defined} \qquad \forall\, b \in \mathcal{B}
-        ```
-
 === "`expand()`"
 
     === "YAML"
@@ -214,7 +190,7 @@ every `sos:` entry. Then write out both with `spec.expand()`:
           curve_seg:
             dims: [bp]
             domain: binary
-            description: a binary per segment, 1 where the two members it spans may be nonzero
+            description: a binary per segment, 1 where the two elements it spans may be nonzero
 
         constraints:
           curve_convexity:
@@ -231,15 +207,7 @@ every `sos:` entry. Then write out both with `spec.expand()`:
             expression: sum(curve_seg, over=bp) <= 1
           curve_adjacency:
             dims: [bp]
-            expression: curve_lam <= (curve_seg + shift(curve_seg, along=bp, offset=1, edge=0))
-
-        assumptions:
-          curve_complete:
-            holds: x_bp AND y_bp
-            description: >-
-              piecewise 'curve': every breakpoint the curve runs through needs a row in
-              'x_bp', 'y_bp'. A missing row does not shorten the curve. Attach the rows,
-              or declare a where: that sets how far the curve runs.
+            expression: curve_lam <= (sum_back(curve_seg, along=bp, window=2))
         ```
 
     === "Math"
@@ -275,7 +243,7 @@ every `sos:` entry. Then write out both with `spec.expand()`:
         **`curve_adjacency`**
 
         ```math
-        \mathit{curve\_lam}_{b} \le \mathit{curve\_seg}_{b} + \mathit{curve\_seg}_{b \boxminus_{0} 1} \qquad \forall\, b \in \mathcal{B}
+        \mathit{curve\_lam}_{b} \le \sum_{b' \in \mathcal{B} \,:\, 0 \le b - b' < 2} \mathit{curve\_seg}_{b'} \qquad \forall\, b \in \mathcal{B}
         ```
 
         **`curve_convexity`**
@@ -302,22 +270,12 @@ every `sos:` entry. Then write out both with `spec.expand()`:
         y = \sum_{b \in \mathcal{B}} \mathit{curve\_lam}_{b} \cdot \mathrm{y}^{\mathrm{bp}}_{b}
         ```
 
-        _Assumptions_
-
-        **`curve_complete`**
-
-        ```math
-        \mathrm{x}^{\mathrm{bp}}_{b} \text{ is defined} \wedge \mathrm{y}^{\mathrm{bp}}_{b} \text{ is defined} \qquad \forall\, b \in \mathcal{B}
-        ```
-
 <!-- expansion:curve:end -->
 <!-- prettier-ignore-end -->
 
 `expand('piecewise')` writes the curve out as the weights `curve_lam`, the row
 that makes them sum to one and one row per entry of `links:`. The call keeps the SOS that the curve states as an `sos:` entry,
-and `expand()` writes that SOS out too. `curve_complete`, a statement about the data
-([an assumption](../reference/language/assumptions.md)), stays in the spec
-after either call writes the curve out.
+and `expand()` writes that SOS out too.
 
 Keep this Python session open, because later steps use `spec` and `ms`.
 
@@ -347,7 +305,7 @@ math without the symbol tables.
 
 Save the spec in the "Before" tab below as `sos.yaml`, and write it out with
 `ms.to_spec('sos.yaml').expand()`. In this spec, the `sos:` entry `pick`
-requires at most one member of `p` to be non-zero:
+requires at most one element of `p` to be non-zero:
 
 <!-- prettier-ignore-start -->
 <!-- expansion:set:begin -->
@@ -405,7 +363,7 @@ requires at most one member of `p` to be non-zero:
           pick_seg:
             dims: [g]
             domain: binary
-            description: a binary per member, 1 where that member may be nonzero
+            description: a binary per element, 1 where that element may be nonzero
 
         constraints:
           pick_pick:

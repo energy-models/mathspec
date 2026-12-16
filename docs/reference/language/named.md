@@ -109,17 +109,6 @@ Condition 'always': the condition 'p_nom > 0 OR True' folds to true, so it admit
 `p_nom > 0 OR True` is true whatever the data is, so `always` admits every
 row.
 
-The `where:` of a variable may not test, through a named condition, whether
-that variable exists. With `built: p` under `conditions:` and
-`where: built` on the variable `p`, mathspec prints:
-
-```text
-Variable 'p': variable 'p' asks whether it exists in its own `where:`, through a named condition, which nothing can answer — its `where:` is what decides where it exists. Test a parameter, or another variable declared before it.
-```
-
-mathspec suggests two things that `p` may test instead: a parameter, or a
-variable declared before `p`.
-
 !!! info "See also"
 
     - [`given: conditions`](parameters-variables-constraints.md#given-conditions)
@@ -338,6 +327,23 @@ compared with a literal, or a boolean parameter. A `cases:` with one case
 may compare expressions, because its `otherwise:` claims only what the
 case leaves.
 
+A `when:` may read a condition through a [mapping](mappings.md) with
+[`at`](expressions.md#at-in-a-condition). Two reads that name the same
+mapping reach one row, so mathspec compares the conditions they read. With
+the mapping `unit: { tech: { dim: tech } }`, the cases
+`at(kind == 'a', by=unit[tech])` and `at(kind == 'b', by=unit[tech])` claim
+no unit together. Reads through two mappings reach two rows, so with a second
+mapping `backup` into `tech`, `at(kind == 'b', by=unit[backup])` in place of
+the second overlaps the first.
+
+A read [by the members of a dimension](operators.md#at-by-the-members-of-a-dimension)
+reaches one row too. With `connection: { over: [unit, port] }` and a boolean
+parameter `open` over `[connection]`, the cases
+`at(open, by=connection[unit, port])` and
+`not at(open, by=connection[unit, port])` claim no unit and port together.
+Where `connection` lists no tuple, the first is false and the second claims
+the unit and port.
+
 Each `when:` and each value is indexed only over dimensions that `dims:`
 lists. A value indexed over fewer of them is repeated along the others, as a
 parameter with fewer dimensions is. Each dimension in `dims:` must index
@@ -377,14 +383,15 @@ dimensions:
   snapshot: { dtype: int }
   bus: { dtype: str }
   generator: { dtype: str }
-relations:
-  gen_bus: { key: generator, values: bus }
+mappings:
+  generator:
+    bus: { dim: bus }
 variables:
   gen_p: { dims: [snapshot, generator], bounds: { lower: 0 } }
 expressions:
   generation:
     description: what the fleet puts into a bus
-    expression: sum(gen_p, over=generator, by=gen_bus[bus])
+    expression: sum(gen_p, over=generator, by=generator[bus])
     adds_to: injection
 ```
 

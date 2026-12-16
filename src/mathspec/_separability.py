@@ -24,7 +24,7 @@ from mathspec.program import (
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from mathspec.program import Expression, Program
+    from mathspec.program import Expression, JoinColumns, Program
 
 
 class _Block(NamedTuple):
@@ -99,15 +99,27 @@ def separabilities(program: Program) -> dict[str, Separability]:
                 masks.extend(region.when for region in node.regions)
             elif isinstance(node, Sum):
                 for axis in node.over:
+                    members = program.dimensions[axis.dimension].over
                     if axis.column is not None:
                         assert isinstance(node.operand, Join), 'a join axis is opened by the join the sum stands over'
+                        added = node.operand.columns.added_dims
+                        into = ', '.join(added)
                         report(
                             'coupled',
                             axis.dimension,
                             label,
-                            f'groups {axis.dimension} into {", ".join(node.operand.columns.added_dims)} (window that '
-                            f'dimension instead, or cut only at the group edges)',
+                            f'groups {axis.dimension} into {into} (window that dimension instead, or cut only at '
+                            f'the group edges)',
                         )
+                        for member in members:
+                            if member not in added:
+                                report(
+                                    'coupled',
+                                    member,
+                                    label,
+                                    f'groups {axis.dimension} into {into}, which sums over {member} (window {into} '
+                                    f'instead, or cut only at the group edges)',
+                                )
                     elif reductions_couple:
                         report(
                             'coupled',
@@ -115,9 +127,17 @@ def separabilities(program: Program) -> dict[str, Separability]:
                             label,
                             f'sums over {axis.dimension} (use sum_back(window=n) for a rolling sum)',
                         )
+                        for member in members:
+                            report(
+                                'coupled',
+                                member,
+                                label,
+                                f'sums over {axis.dimension}, which sums over {member} (sum by '
+                                f'{axis.dimension}[{member}] for one total per {member})',
+                            )
             elif isinstance(node, Join) and not node.columns.axes:
                 for dimension in node.columns.dropped_dims:
-                    waits_on(dimension, label, node.columns.name, 'coordinate')
+                    waits_on(dimension, label, _read_through(node.columns), 'coordinate')
             elif isinstance(node, (Translate, WindowSum)):
                 dimension = node.along
                 if node.wrap:
@@ -130,7 +150,8 @@ def separabilities(program: Program) -> dict[str, Separability]:
                     )
                     continue
                 if node.partition is not None:
-                    waits_on(dimension, label, node.partition.name, 'partition')
+                    through = f'{node.partition.name}[{", ".join(node.partition.grouped)}]'
+                    waits_on(dimension, label, through, 'partition')
                 if isinstance(node, WindowSum):
                     continue
                 if isinstance(node.offset, str):
@@ -166,7 +187,7 @@ def separabilities(program: Program) -> dict[str, Separability]:
         return tuple(
             name
             for name, constraint in program.constraints.items()
-            if dimension not in constraint.dims or name in coupled
+            if not _indexed(program, constraint.dims, dimension) or name in coupled
         )
 
     return {
@@ -178,8 +199,23 @@ def separabilities(program: Program) -> dict[str, Separability]:
             restarts=joined('restarts', dimension),
             linking_rows=linking_rows(dimension),
             linking_columns=tuple(
-                name for name, variable in program.variables.items() if dimension not in variable.dims
+                name for name, variable in program.variables.items() if not _indexed(program, variable.dims, dimension)
             ),
         )
         for dimension in program.dimensions
     }
+
+
+def _indexed(program: Program, dims: tuple[str, ...], dimension: str) -> bool:
+    """Whether an entry over *dims* has one coordinate of *dimension* per row.
+
+    A dimension with members runs over each of its members, so an entry over
+    it is over each member as well: a row over a unit is one period's.
+    """
+    return any(dim == dimension or dimension in program.dimensions[dim].over for dim in dims)
+
+
+def _read_through(columns: JoinColumns) -> str:
+    """The dimension whose dimension table *columns* reads, with the non-key columns whose labels decide the reach, as a file writes them."""
+    read = [role for role in (*columns.joined, *columns.grouped) if role in columns.table.values]
+    return f'{columns.name}[{", ".join(read)}]' if read else columns.name

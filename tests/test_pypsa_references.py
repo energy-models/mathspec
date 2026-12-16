@@ -16,7 +16,7 @@ import math
 import re
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -175,13 +175,22 @@ def _stated(name: str, row: str) -> bool:
     return re.fullmatch(re.sub(r'\\\{[a-z]\\\}', '.+', re.escape(name)), row) is not None
 
 
+def _entries(spec: Spec, section: str) -> dict[str, Any]:
+    """The entries of *section* by name, a mapping under ``subject[mapping]``."""
+    if section != 'mappings':
+        return dict(getattr(spec, section))
+    return {
+        f'{subject}[{name}]': entry for subject, mappings in spec.mappings.items() for name, entry in mappings.items()
+    }
+
+
 @pytest.mark.parametrize('page', sorted(PATCHED))
 def test_a_patch_keeps_the_pypsa_name_of_what_it_changes(page: str):
     """A patch rewrites entries of the base; a rewritten name keeps its PyPSA name and its dtype, or it has drifted."""
     own = SPECS[page]
     drifted = []
-    for section in ('parameters', 'relations', 'variables', 'constraints'):
-        theirs, ours = getattr(BASE, section), getattr(own, section)
+    for section in ('parameters', 'mappings', 'variables', 'constraints'):
+        theirs, ours = _entries(BASE, section), _entries(own, section)
         for name in set(theirs) & set(ours):
             if (theirs[name].description or '').split(' — ')[0] != (ours[name].description or '').split(' — ')[0]:
                 drifted.append(f'{section}.{name}: description')
@@ -204,7 +213,7 @@ def test_every_declared_row_is_built_by_some_reference():
 def _admits(mask: Mask, component: str, unit: dict[str, bool | float]) -> bool:
     """Whether a mask over one component's own parameters holds for a unit with those values, read by the exclusivity check."""
     cell = {Subject('param', f'{component}_{name}'): value for name, value in unit.items()}
-    return _evaluate(mask.root, cell, _Grid({}, {id(atom): _subject_of(atom) for atom in mask.atoms}, {}))
+    return _evaluate(mask.root, cell, _Grid({}, {((), id(atom)): _subject_of(atom) for atom in mask.atoms}, {}))
 
 
 @pytest.mark.parametrize('component', ['Generator', 'Link', 'Process'])
@@ -249,7 +258,7 @@ def test_the_cvar_entries_stand_exactly_where_a_risk_preference_is_set(section: 
     """
     mask = getattr(BASE.program, section)[name].where
     assert mask is not None, 'the entry stands only where a risk preference is set'
-    grid = _Grid({}, {id(atom): _subject_of(atom) for atom in mask.atoms}, {})
+    grid = _Grid({}, {((), id(atom)): _subject_of(atom) for atom in mask.atoms}, {})
     stands = {
         omega: _evaluate(mask.root, {Subject('param', 'CVaR_omega'): omega}, grid) for omega in (Special.NULL, 0.0, 0.3)
     }
@@ -267,7 +276,7 @@ def test_a_delayed_port_assumes_one_generators_weighting_over_the_horizon(compon
     """
     assumed = BASE.assumptions[f'{component}_output_delay_under_uniform_weighting']
     mask = BASE.program.assumptions[f'{component}_output_delay_under_uniform_weighting'].where
-    grid = _Grid({}, {id(atom): _subject_of(atom) for atom in mask.atoms}, {})
+    grid = _Grid({}, {((), id(atom)): _subject_of(atom) for atom in mask.atoms}, {})
     checked = {
         delay: _evaluate(mask.root, {Subject('param', f'{component}_output_delay'): delay}, grid) for delay in (0, 1)
     }

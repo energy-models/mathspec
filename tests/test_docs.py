@@ -10,15 +10,15 @@ import inspect
 import re
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, get_args
 
 import pytest
 
 from mathspec._typesetting import to_markdown
 from mathspec._validation import to_spec
-from mathspec.spec import PIECEWISE_METHODS
+from mathspec.program import PiecewiseMethod
 from tests.fixtures import EXAMPLES
-from tools import expansion_math, gallery, home_math, macros, notation, spec_math
+from tools import expansion_math, gallery, grammar, home_math, macros, notation, spec_math
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -38,6 +38,7 @@ GENERATED: list[tuple[str, Path, Callable[[str], str], str]] = [
     ('home:index', home_math.PAGE, home_math.rendered_page, 'home_math'),
     ('home:readme', home_math.README, home_math.rendered_readme, 'home_math'),
     ('expansion', expansion_math.PAGE, expansion_math.rendered_page, 'expansion_math'),
+    ('grammar', grammar.PAGE, grammar.rendered, 'grammar'),
 ]
 
 
@@ -78,7 +79,7 @@ def test_no_fold_in_the_readme_prints_its_math_as_a_code_block():
 
 def test_every_piecewise_method_has_a_model_on_the_notation_page():
     """What the page's `_curves()` claims: one row per `method:`, all of them."""
-    assert set(notation.PIECEWISE) == set(PIECEWISE_METHODS), (
+    assert set(notation.PIECEWISE) == set(get_args(PiecewiseMethod)), (
         'a method added to the language lands here as a missing key rather than as a formulation the page omits'
     )
 
@@ -144,13 +145,13 @@ def test_the_published_grammar_spells_a_name_the_way_the_code_reads_one():
     what the language accepts is the drift this asks about; it went unnoticed
     because nothing compared the two.
     """
-    from mathspec._expression_parser import NAME
+    from mathspec._grammar import NAME
 
     page = (ROOT / 'docs' / 'reference' / 'language' / 'expressions.md').read_text()
     published = re.search(r'^NAME\s*::=\s*(.+)$', page, re.MULTILINE)
     assert published is not None, 'the expressions page no longer publishes a NAME production'
 
-    assert published.group(1).strip() == NAME, (
+    assert published.group(1).strip() == grammar.w3c(NAME), (
         f'docs/reference/language/expressions.md publishes NAME as {published.group(1).strip()!r}, '
         f'and expression_parser.NAME is {NAME!r} — the page and the loader must spell a name the same way'
     )
@@ -275,7 +276,7 @@ def test_prettier_has_not_split_a_version_placeholder(page: Path):
 @pytest.mark.parametrize(
     ('name', 'pattern'),
     [
-        pytest.param('release', r'\d+\.\d+\.\d+', id='release'),
+        pytest.param('release', r'\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?', id='release'),
         pytest.param('language_version', r'\d+', id='language-version'),
     ],
 )
