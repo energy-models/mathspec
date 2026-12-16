@@ -12,7 +12,7 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 
 ## Upcoming version
 
-- refactor(program)!: a condition is a boolean expression ([#NN](https://github.com/fluxopt/mathspec/pull/NN))
+- refactor(program)!: a condition is a boolean expression ([#20](https://github.com/fluxopt/mathspec/pull/20))
   - `Expression` holds every node. `Comparison`, `Defined`, `Label`, `Position` and `Count` replace
     `BooleanLiteral`, `ParameterDefined`, `VariableDefined`, `ParameterComparison`, `ExpressionComparison`,
     `DimensionComparison`, `DimensionPosition`, `DimensionTableComparison`, `DimensionTablePairComparison`,
