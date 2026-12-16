@@ -6,29 +6,20 @@
 
 from __future__ import annotations
 
-import re
 from collections import Counter
 from collections.abc import Callable, Mapping
-from functools import partial
 from typing import TYPE_CHECKING, Annotated, Literal, cast, get_args, get_origin
 
 from pydantic import BaseModel
 
 from mathspec._composition import GIVEN_KINDS, OWNED_SECTIONS, SHARED_SECTIONS, _singular
-from mathspec._grammar import NAME, REAL
+from mathspec._grammar import names_in, with_names
 from mathspec._validation import to_spec
 from mathspec.errors import LanguageError, did_you_mean
 from mathspec.spec import MacroSpec, Spec
 
 if TYPE_CHECKING:
     from mathspec._composition import Source
-
-#: One token of expression or where text: a quoted label, a number, or a name.
-#: A number is matched before a name, so the exponent of ``1e6`` is not read as one.
-_TOKEN = re.compile(rf"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|(?:{REAL})|[0-9]+|(?P<name>{NAME})""")
-
-#: What follows a keyword's name in a call: ``over=``, and not the ``==`` of a comparison.
-_KEYWORD = re.compile(r'\s*=(?!=)')
 
 _KEPT = frozenset({'description', 'one_of'})
 _LABELLED = frozenset({'cases', 'links'})
@@ -125,7 +116,7 @@ def _checked(names: Mapping[str, str | None], declared: Mapping[str, str], spec:
     }
     for old, new in changed.items():
         for macro, entry in spec.macros.items():
-            if new in (*entry.args, *entry.kwargs) and old in _names_in(entry.template):
+            if new in (*entry.args, *entry.kwargs) and old in names_in(entry.template):
                 msg = (
                     f"rename gives the {declared[old]} '{old}' the name '{new}', which is an argument of the macro "
                     f"'{macro}', whose template uses '{old}'. Choose another name."
@@ -217,25 +208,12 @@ def _macro(entry: Mapping[str, object], names: Mapping[str, str]) -> dict[str, o
 def _in_text(value: object, names: Mapping[str, str]) -> object:
     """*value* with every name token in *names* replaced: a string, or a list or mapping of strings."""
     if isinstance(value, str):
-        return _TOKEN.sub(partial(_token, text=value, names=names), value)
+        return with_names(value, names)
     if isinstance(value, list):
         return [_in_text(item, names) for item in value]
     if isinstance(value, Mapping):
         return {_in_text(key, names): _in_text(item, names) for key, item in value.items()}
     return value
-
-
-def _names_in(text: str) -> set[str]:
-    """The name tokens of *text*, as the rename reads them."""
-    return {match['name'] for match in _TOKEN.finditer(text) if match['name']}
-
-
-def _token(match: re.Match[str], text: str, names: Mapping[str, str]) -> str:
-    """One token, renamed where it is a name in *names* and not the keyword of a call, such as ``over=``."""
-    name = match['name']
-    if name is None or name not in names or _KEYWORD.match(text, match.end()):
-        return match[0]
-    return names[name]
 
 
 def _entries_of(annotation: object) -> object | None:
