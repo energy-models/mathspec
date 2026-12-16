@@ -51,12 +51,12 @@ def coefficients(domain: str, lower: float | str | None, upper: float | str | No
 class Emitted:
     """Every name one set's expansion writes, spelled once for the emitter and the collision check.
 
-    The linking row is named after what it says, which the two orders do not
-    share: order 2 admits an element in either half of one segment, and order 1
+    The linking row is named after what it says, which the two types do not
+    share: type 2 admits an element in either half of one segment, and type 1
     admits it alone. ``below`` is the same row from underneath, written only
     where the element may be nonzero below zero, and ``bounds_complete`` is the
     assumption, written only where a bound may have no value. ``carry`` and
-    its two rows are written only for order 2 over a variable with a
+    its two rows are written only for type 2 over a variable with a
     ``where:``, where an element's neighbour is the element before it that
     exists.
     """
@@ -68,9 +68,9 @@ class Emitted:
     carry: str
 
     @classmethod
-    def of(cls, name: str, order: SosType) -> Emitted:
-        """The names set *name* of *order* writes."""
-        admits = 'adjacency' if order == 2 else 'nonzero'
+    def of(cls, name: str, sos_type: SosType) -> Emitted:
+        """The names set *name* of *sos_type* writes."""
+        admits = 'adjacency' if sos_type == 2 else 'nonzero'
         return cls(f'{name}_seg', f'{name}_pick', f'{name}_{admits}', f'{name}_bounds_complete', f'{name}_carry')
 
     @property
@@ -130,22 +130,22 @@ def emit(raw: dict[str, object], name: str) -> None:
     sets = section(raw, 'sos')
     entry = sets.pop(name)
     assert isinstance(entry, dict), 'a validated spec carries each set as a mapping'
-    variable, over, order = entry['variable'], entry['along'], entry['type']
-    member = section(raw, 'variables')[variable]
-    assert isinstance(member, dict), 'a validated spec carries each variable as a mapping'
-    dims = list(member['dims'])
-    emitted = Emitted.of(name, order)
+    variable, over, sos_type = entry['variable'], entry['along'], entry['type']
+    declared = section(raw, 'variables')[variable]
+    assert isinstance(declared, dict), 'a validated spec carries each variable as a mapping'
+    dims = list(declared['dims'])
+    emitted = Emitted.of(name, sos_type)
 
     section(raw, 'variables')[emitted.seg] = {
         'dims': dims,
-        **({'where': member['where']} if member.get('where') else {}),
+        **({'where': declared['where']} if declared.get('where') else {}),
         'domain': 'binary',
-        'description': _SEGMENTS[order],
+        'description': _SEGMENTS[sos_type],
     }
     constraints = section(raw, 'constraints')
-    if order == 1:
+    if sos_type == 1:
         picked = emitted.seg
-    elif member.get('where'):
+    elif declared.get('where'):
         picked = f'{emitted.seg} + {emitted.carry}'
         _carry(raw, emitted, variable, over, dims)
     else:
@@ -154,7 +154,7 @@ def emit(raw: dict[str, object], name: str) -> None:
         'dims': [d for d in dims if d != over],
         'expression': f'sum({emitted.seg}, over={over}) <= 1',
     }
-    below, above = _coefficients(member)
+    below, above = _coefficients(declared)
     constraints[emitted.link] = {'dims': dims, 'expression': f'{variable} <= {_scaled(above, picked)}'}
     if below != 0.0:
         constraints[emitted.below] = {'dims': dims, 'expression': f'{variable} >= {_scaled(below, picked)}'}
@@ -163,7 +163,7 @@ def emit(raw: dict[str, object], name: str) -> None:
 def _carry(raw: dict[str, object], emitted: Emitted, variable: str, over: str, dims: list[str]) -> None:
     """Write the binary of the element before each element that exists, carried through the elements left out.
 
-    An element the ``where:`` of *variable* leaves out is not a member, so the
+    An element the ``where:`` of *variable* leaves out is not an element, so the
     two either side of it are consecutive. ``shift`` reads the position
     before, which may be left out, so the carry passes that position's own
     carry on instead, and is 0 before the first element.
@@ -255,15 +255,15 @@ def _scaled(factor: float | str, picked: str) -> str:
     return f'({picked})' if factor == 1.0 else f'{factor} * ({picked})'
 
 
-def _coefficients(member: dict[str, object]) -> tuple[float | str, float | str]:
-    """The two coefficients as an expression writes them, read off the member."""
-    declared = member.get('bounds')
-    assert declared is None or isinstance(declared, dict), 'a validated spec carries `bounds:` as a mapping'
-    lower, upper = (declared.get('lower'), declared.get('upper')) if declared else (None, None)
+def _coefficients(declared: dict[str, object]) -> tuple[float | str, float | str]:
+    """The two coefficients as an expression writes them, read off the variable's declaration."""
+    bounds = declared.get('bounds')
+    assert bounds is None or isinstance(bounds, dict), 'a validated spec carries `bounds:` as a mapping'
+    lower, upper = (bounds.get('lower'), bounds.get('upper')) if bounds else (None, None)
     assert isinstance(lower, float | str | None) and isinstance(upper, float | str | None), (
         'a bound is a number, a parameter or its lookup, or open'
     )
-    below, above = coefficients(str(member.get('domain', 'continuous')), lower, upper)
+    below, above = coefficients(str(declared.get('domain', 'continuous')), lower, upper)
     assert below is not None and above is not None, 'a set with a side left open is refused at load'
     return below, above
 
