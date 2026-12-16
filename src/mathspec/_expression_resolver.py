@@ -15,7 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, assert_never, cast
 
-from mathspec._dimensions import check_meeting, check_node, joined, operand_over, sorted_dims
+from mathspec._dimensions import check_meeting, check_node, fixed_columns, joined, operand_over, sorted_dims
 from mathspec._expansion import expand
 from mathspec._grammar import RESERVED_WORDS
 from mathspec._messages import listed, prefixed
@@ -86,6 +86,12 @@ _Edge = tuple[bool, float | None]
 MAX_RESOLVED_DEPTH = 3 * MAX_DEPTH
 
 NUMERIC_DTYPES: frozenset[ParameterDtype] = frozenset({'float', 'int'})
+
+_SINGLE_LABEL_GROUP = {
+    'shift': 'every shift lands at the edge',
+    'sum_back': 'every window ends at the edge',
+    'position': 'every label is at position 0',
+}
 
 
 @dataclass(frozen=True)
@@ -840,8 +846,9 @@ class ExpressionResolver:
         ([`view`][mathspec.program.DimensionTable.view]). It steps along the one key
         column over *along_dim* (a key has one column per dimension), joins on
         the other key columns and groups by the non-key columns *columns* names.
-        ``None`` where the view has no key column over that dimension, or
-        *columns* names a key column.
+        ``None`` where the view has no key column over that dimension,
+        *columns* names a key column, or *columns* names the column between a
+        dimension and its alias, whose groups each have one label.
         """
         context = self.context
         name, within_roles = columns.table, columns.columns
@@ -866,6 +873,13 @@ class ExpressionResolver:
             self.errors.append(
                 f"{context}: {call}: within= names {keyed}, a key column of '{name}'. Name one of its other "
                 f'columns, {list(shape.values)}.'
+            )
+            return None
+        declared = self.ns.spec.dimensions[name]
+        if not declared.members and (same := [r for r in within_roles if r in fixed_columns(name, self.ns.spec)]):
+            self.errors.append(
+                f'{context}: {call}: {name}[{same[0]}] sends each label to itself, so each group has one label and '
+                f"{_SINGLE_LABEL_GROUP[operator]}. Delete within=, or group by a mapping of '{declared.alias or name}'."
             )
             return None
         (along,) = over_keys
