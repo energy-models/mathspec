@@ -438,6 +438,20 @@ def test_inlining_substitutes_a_named_expression_where_it_is_used(name: FormatNa
 
 
 @EVERY_FORMAT
+def test_inlining_keeps_the_symbol_of_a_named_condition(name: FormatName, fmt: Format):
+    """Only a named expression is substituted; a condition reads as its symbol, defined once."""
+    model = varied(
+        DISPATCH_MODEL,
+        **{
+            'conditions.priced': 'cost > 0',
+            'constraints.cap': {'dims': ['snapshot', 'generator'], 'expression': 'p <= p_max', 'where': 'priced'},
+        },
+    )
+    text = typeset(model, name, legend=False, inline_expressions=True)
+    assert text.count(fmt.subscript(fmt.upright('priced'), ['g'])) == 2, 'once in the where, once defining it'
+
+
+@EVERY_FORMAT
 def test_an_invalid_model_is_refused_before_anything_renders(name: FormatName, fmt: Format):
     broken = varied(DISPATCH_MODEL, **{'objective.expression': 'p * nonexistent'})
     with pytest.raises(LanguageError):

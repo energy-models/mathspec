@@ -201,8 +201,7 @@ UNREACHABLE = {
     walk: {
         'return self.format.cases(self._regions(node, ctx)), _ATOM',
         'assert_never(check)',
-        "msg = f'{node!r} is a condition, which arithmetic never holds'",
-        "msg = f'{node!r} is no condition'",
+        "msg = f'{node!r} is read only inside a comparison or a definedness test'",
         'raise AssertionError(msg)',
         'if block is None:',
         'return []',
