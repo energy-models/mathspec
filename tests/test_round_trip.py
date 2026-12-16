@@ -54,8 +54,6 @@ def _shape(data: object, key: str | None = None) -> object:
 def test_a_program_written_back_says_what_the_file_says(path):
     """Every key, name, number and description of the file comes back; only the spelling of the text may differ."""
     spec = to_spec(path)
-    if spec.macros:
-        pytest.skip('a macro call is written back as its expansion')
     written = to_spec(spec.program.to_dict())
     assert _shape(_bodies(canonical_dict(written))) == _shape(_bodies(canonical_dict(spec)))
 
@@ -144,3 +142,16 @@ def test_a_cases_value_prints_as_the_entry_that_declares_it():
     assert text == '{dims: [g], cases: {running: {when: flag, expression: p}}, otherwise: c}'
     again = to_spec(varied(SMALL_MODEL, **{'expressions.e': yaml.safe_load(text)})).program
     assert again.expressions['e'] == program.expressions['e'], text
+
+
+def test_a_macro_call_is_written_back_as_its_expansion():
+    """The program holds no macro call, so the written spec has no `macros:` and the call site holds the expansion."""
+    macro = {'args': ['x'], 'kwargs': ['over'], 'template': 'sum(c * x, over=over)'}
+    model = varied(SMALL_MODEL, **{'macros.weighted': macro, 'expressions.e': 'weighted(p, over=g) + 1'})
+    program = to_spec(model).program
+    written = program.to_dict()
+    assert 'macros' not in written, 'a program holds no macro'
+    assert written['expressions'] == {'e': {'expression': 'sum(c * p, over=[g]) + 1'}}, (
+        'the call site holds the expansion'
+    )
+    assert to_spec(written).program == program
