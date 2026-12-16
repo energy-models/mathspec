@@ -233,6 +233,11 @@ def test_a_call_copies_the_kwargs_it_is_handed():
         pytest.param('p ^ 2', r"power is written '\*\*', not '\^'", id='caret-for-power'),
         pytest.param('0 <= p <= p_max', r'Split the chain into two comparisons', id='a-chained-comparison'),
         pytest.param('a > 0 AND 0 < b < 1', r"'<' follows a complete comparison", id='a-chain-in-a-condition'),
+        pytest.param(
+            'sum(x, over=g, by=g[b][z])',
+            r"'g\[b\]\[z\]' reads two mappings, and dimension\[mapping\] reads one\. Nest two calls",
+            id='a-chain-of-two-mappings',
+        ),
     ],
 )
 def test_a_parse_failure_names_the_rewrite(text, rewrite):

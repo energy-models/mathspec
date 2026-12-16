@@ -81,8 +81,10 @@ whose primary key is that dimension. With data attached,
 with no row has no bus.
 
 A dimension with [members](../reference/language/dimensions.md#over) is a
-table of the tuples that exist, with one column per member. Its primary key is
-its members.
+table of tuples, with one column per member. Its primary key is its members.
+By default it holds every combination of them. Under
+[`missing: absent`](../reference/language/dimensions.md#missing), it holds
+only the tuples that exist.
 
 ## Absence
 

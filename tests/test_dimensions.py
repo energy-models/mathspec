@@ -965,7 +965,7 @@ def test_every_dims_of_the_program_is_sorted_by_name(path):
 )
 def test_a_condition_on_a_table_states_its_key_dims_sorted_by_name(condition):
     """A condition on a mapping stated the dims in the order the mapping lists its key."""
-    backwards = {'over': ['snapshot', 'generator']}
+    backwards = {'over': ['snapshot', 'generator'], 'missing': 'absent'}
     patch = {
         'dimensions.zone_of': backwards,
         'dimensions.home_of': backwards,

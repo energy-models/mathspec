@@ -72,6 +72,32 @@ def test_a_dimension_something_reaches_is_in_use(patch):
     )
 
 
+#: ``link`` is a dimension with members, and only the sum through it reaches ``b``.
+THROUGH_A_TUPLE = {
+    'dimensions': {'g': {}, 'b': {}, 'link': {'over': ['g', 'b']}},
+    'variables': {'p': {'dims': ['g'], 'bounds': {'lower': 0}}},
+    'objective': {'sense': 'minimize', 'expression': 'sum(p)'},
+}
+
+
+@pytest.mark.parametrize(
+    'entry',
+    [
+        pytest.param(
+            {'constraints.reach': {'dims': ['b'], 'expression': 'sum(p, over=g, by=link[b]) <= 1'}}, id='a-row'
+        ),
+        pytest.param(
+            {'expressions.reach': {'dims': ['b'], 'expression': 'sum(p, over=g, by=link[b])'}}, id='a-named-expression'
+        ),
+    ],
+)
+def test_a_sum_reaches_what_it_groups_by_wherever_it_stands(entry):
+    """A named expression that sums through `link` into `b` drew advice that both were never used (#1111)."""
+    assert not advice(varied(THROUGH_A_TUPLE, **entry)), (
+        'the dimension a sum groups into, and the one it reads, are in use in a named expression as in a row'
+    )
+
+
 #: A model with one note of each kind: nothing reaches `h`, and `p` is driven
 #: down by the objective with an open lower bound and no constraint on it.
 BOTH_KINDS = varied(UNREACHED, **{'objective.expression': 'sum(p)', 'variables.p.bounds': {'lower': None}})

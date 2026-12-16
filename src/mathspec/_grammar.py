@@ -355,7 +355,7 @@ def _hint(error: UnexpectedInput, text: str, at: int) -> str | None:
     for habit, rewrite in _HABITS:
         if rest.startswith(habit):
             return rewrite
-    return _against_a_name(rest) or _reserved_word(text, at, rest)
+    return _against_a_name(rest) or _reserved_word(text, at, rest) or _chained(text, at, rest)
 
 
 def _against_a_name(rest: str) -> str | None:
@@ -363,6 +363,15 @@ def _against_a_name(rest: str) -> str | None:
     if (number := re.match(rf'(?:{REAL}|[0-9]+)(?=[A-Za-z_])', rest)) is not None:
         return f"'{number[0]}' is written against the name after it. Write a space or an operator between them."
     return None
+
+
+def _chained(text: str, at: int, rest: str) -> str | None:
+    """The rewrite for ``dimension[mapping][mapping]``, which the parser stops at the second bracket of."""
+    first = re.search(rf'{NAME}\[[^\[\]]*\]\s*$', text[:at])
+    second = re.match(r'\[[^\[\]]*\]', rest)
+    if first is None or second is None:
+        return None
+    return f"'{first[0].strip()}{second[0]}' reads two mappings, and dimension[mapping] reads one. Nest two calls, one mapping each."
 
 
 def _reserved_word(text: str, at: int, rest: str) -> str | None:
