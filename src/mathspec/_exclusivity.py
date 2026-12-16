@@ -21,6 +21,7 @@ from dataclasses import dataclass, replace
 from enum import Enum
 from typing import TYPE_CHECKING, Literal, NoReturn, cast
 
+from mathspec._degree import holds
 from mathspec._messages import listed
 from mathspec.program import (
     And,
@@ -679,27 +680,10 @@ def _comparison_holds(value: Cell, op: ComparisonOperator, literal: _Literal) ->
     if value is Special.OTHER:
         return op == '!='
     if isinstance(value, int | float) and isinstance(literal, int | float):
-        return _ordered(float(value), op, float(literal))
+        return holds(float(value), op, float(literal))
     if isinstance(value, str) and isinstance(literal, str):
-        return _ordered(value, op, literal)
+        return holds(value, op, literal)
     if isinstance(value, datetime.date) and isinstance(literal, datetime.date):
-        return _ordered(value, op, literal)
+        return holds(value, op, literal)
     msg = f'{value!r} is compared with {literal!r}, and the two are of different kinds'
     raise AssertionError(msg)
-
-
-def _ordered[T: (float, str, datetime.date)](left: T, op: ComparisonOperator, right: T) -> bool:
-    """One comparison between two values of one kind — the kinds a literal comes in."""
-    match op:
-        case '==':
-            return left == right
-        case '!=':
-            return left != right
-        case '<':
-            return left < right
-        case '<=':
-            return left <= right
-        case '>':
-            return left > right
-        case '>=':
-            return left >= right

@@ -11,6 +11,7 @@ or a named expression is caught too.
 
 from __future__ import annotations
 
+import datetime
 from typing import TYPE_CHECKING
 
 from mathspec.errors import LanguageError
@@ -271,7 +272,7 @@ def _left_out(condition: Expression) -> frozenset[str]:
         case Defined(operand=ParameterReference(name=name)):
             return frozenset({name})
         case Comparison(left=ParameterReference(name=name), op=op, right=Constant(value=float() | int() as value)) if (
-            not _holds(0.0, op, value)
+            not holds(0.0, op, value)
         ):
             return frozenset({name})
         case ExpressionReference(body=body):
@@ -279,8 +280,8 @@ def _left_out(condition: Expression) -> frozenset[str]:
     return frozenset()
 
 
-def _holds(left: float, op: ComparisonOperator, right: float) -> bool:
-    """Whether ``left <op> right`` holds."""
+def holds[T: (float, str, datetime.date)](left: T, op: ComparisonOperator, right: T) -> bool:
+    """Whether ``left <op> right`` holds, for two values of one kind: the kinds a literal comes in."""
     match op:
         case '<':
             return left < right
