@@ -361,7 +361,7 @@ class Emitted:
     Every name is reserved whichever method the entry declares: which method
     writes which is the method's business, and a collision is the file's
     either way. ``set`` holds the names a method that states a set writes
-    through [`mathspec._sos.emit`][].
+    through [`mathspec._sos.expand_sets`][].
     """
 
     name: str
@@ -849,16 +849,19 @@ def _gate_fits(ctx: str, entry: PiecewiseSpec, gate: Gate, walks: dict[str, Join
 
 
 class _Expansion:
-    """One ``piecewise:`` entry, written out into a spec mid-expansion.
+    """One ``piecewise:`` entry, written out as the entries it adds to its spec.
 
     Every rule the entry is held to was decided as the spec loaded, so what
     is left is writing: the link text the file wrote, on the row the program
     says each link builds, under the where each row reads.
     """
 
-    def __init__(self, spec: Spec, written: sos.Written, name: str, pw: PiecewiseSpec, curve: Piecewise) -> None:
+    def __init__(self, spec: Spec, name: str, pw: PiecewiseSpec, curve: Piecewise) -> None:
         self.spec = spec
-        self.written = written
+        self.variables: dict[str, VariableSpec] = {}
+        self.constraints: dict[str, ConstraintSpec] = {}
+        self.sets: dict[str, SosSpec] = {}
+        self.assumptions: dict[str, AssumptionSpec] = {}
         self.name = name
         self.pw = pw
         self.curve = curve
@@ -867,7 +870,7 @@ class _Expansion:
         self.mask, self.frame_mask, self.exists = _masks(pw.where, pw.along, ragged=curve.ragged)
 
     def expand(self) -> None:
-        """Write the entry's declarations into the spec mid-expansion."""
+        """Write the entry's declarations."""
         if self.pw.method == 'lp':
             self._segment_lines()
         elif self.pw.method == 'incremental':
@@ -883,17 +886,17 @@ class _Expansion:
         spec that has been written out carries them as language rather than
         as something a consumer has to know to ask for.
         """
-        self.written.assumptions.update(assumptions_of(self.name, self.curve, self.pw.where, self.spec))
+        self.assumptions.update(assumptions_of(self.name, self.curve, self.pw.where, self.spec))
 
     # -- emitters ----------------------------------------------------------
 
     def _constraint(self, name: str, dims: Iterable[str], expression: str, where: str | None = None) -> None:
-        self.written.constraints[name] = ConstraintSpec(dims=list(dims), where=where, expression=expression)
+        self.constraints[name] = ConstraintSpec(dims=list(dims), where=where, expression=expression)
 
     def _weights(self) -> None:
         """The convex-combination form: weights, their convexity, a row per link, and the method's restriction."""
         pw, emitted, d = self.pw, self.emitted, self.pw.along
-        self.written.variables[emitted.lam] = VariableSpec(
+        self.variables[emitted.lam] = VariableSpec(
             dims=[*self.frame, d],
             where=pw.where,
             bounds=BoundsSpec(lower=0.0, upper=1.0),
@@ -914,7 +917,7 @@ class _Expansion:
                 _on_walk(self.exists, link, self.curve),
             )
         if pw.method in ('sos2', 'adjacency'):
-            self.written.sos[self.name] = SosSpec(variable=emitted.lam, along=d, type=2)
+            self.sets[self.name] = SosSpec(variable=emitted.lam, along=d, type=2)
 
     def _increments(self) -> None:
         """The incremental form: a fill fraction per segment, filled in order, and a row per link.
@@ -930,7 +933,7 @@ class _Expansion:
         pw, emitted, d = self.pw, self.emitted, self.pw.along
         dims = [*self.frame, d]
         pieces = _all_of(self.frame_mask, _pieces(d, self.mask))
-        variables = self.written.variables
+        variables = self.variables
         variables[emitted.delta] = VariableSpec(
             dims=dims,
             where=pieces,
@@ -1087,17 +1090,27 @@ def expand_piecewise(spec: Spec) -> Spec:
     A ``method: adjacency`` entry states its restriction as the set
     ``method: sos2`` states, and then that set is written out here too: the
     binaries are what the method *is*, so the spec that comes back carries no
-    set of its own ([`mathspec._sos.emit`][] is where they are spelled).
+    set of its own ([`mathspec._sos.expand_sets`][] is where they are spelled).
     Each entry's rows and names are read off the program *spec* lowered to.
     """
     if not spec.piecewise:
         return spec
     program = spec.program
-    written = sos.Written.of(spec)
+    variables, constraints, sets, assumptions = (
+        dict(spec.variables),
+        dict(spec.constraints),
+        dict(spec.sos),
+        dict(spec.assumptions),
+    )
     for name, pw in spec.piecewise.items():
-        _Expansion(spec, written, name, pw, program.piecewise[name]).expand()
-    written.piecewise.clear()
-    for name, pw in spec.piecewise.items():
-        if pw.method == 'adjacency':
-            sos.emit(written, name)
-    return written.spec()
+        curve = _Expansion(spec, name, pw, program.piecewise[name])
+        curve.expand()
+        variables |= curve.variables
+        constraints |= curve.constraints
+        sets |= curve.sets
+        assumptions |= curve.assumptions
+    expanded = sos.rewritten(
+        spec, variables=variables, constraints=constraints, sos=sets, assumptions=assumptions, piecewise={}
+    )
+    adjacency = [name for name, pw in spec.piecewise.items() if pw.method == 'adjacency']
+    return sos.expand_sets(expanded, adjacency) if adjacency else expanded
