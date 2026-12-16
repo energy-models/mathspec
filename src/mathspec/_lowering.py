@@ -238,8 +238,6 @@ def lower(spec: Spec) -> Program:
             assert assumption is not None and not errors, f'what a method assumes is stated in the language: {errors}'
             assumptions[aname] = assumption
     for sname, sdef in spec.sos.items():
-        if sdef.variable not in variables:
-            continue
         for aname, assumed in set_assumptions_of(sname, spec, variables[sdef.variable]).items():
             assumption = _assumption(aname, assumed, ns, errors)
             assert assumption is not None and not errors, 'what a set assumes is stated in the language'

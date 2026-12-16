@@ -80,16 +80,10 @@ Sos 'again': variable 'build' already carries the set declared by 'pick_one_size
 mathspec suggests two rewrites: a second variable, or the other restriction
 written as a constraint.
 
-The elements follow the order of the `along` dimension. For `type: 2`, that
+An element that the `where:` of the variable leaves out
+([absent](absence.md#where)) is not in the set. The elements follow the order of the `along` dimension. For `type: 2`, that
 dimension must be declared [ordered](dimensions.md#ordered), because
 "consecutive" depends on its order.
-
-An element that the `where:` of the variable leaves out
-([absent](absence.md#where)) still takes its place along `along`. Under
-`type: 2`, the two elements either side of it are not consecutive, so at most
-one of them is non-zero. Take the spec above with `type: 2`, and `size`
-ordered as `small`, `medium`, `large`. Where the `where:` of `build` leaves out
-`medium` at a site, that site builds `small` or `large`, never both.
 
 ### What a set is written out as
 

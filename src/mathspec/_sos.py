@@ -54,28 +54,25 @@ class Emitted:
     The linking row is named after what it says, which the two orders do not
     share: order 2 admits an element in either half of one segment, and order 1
     admits it alone. ``below`` is the same row from underneath, written only
-    where the element may be nonzero below zero.
+    where the element may be nonzero below zero, and ``bounded`` is the
+    assumption, written only where a bound may have no value.
     """
 
     seg: str
     pick: str
     link: str
+    bounded: str
 
     @classmethod
     def of(cls, name: str, order: SosType) -> Emitted:
         """The names set *name* of *order* writes."""
         admits = 'adjacency' if order == 2 else 'nonzero'
-        return cls(f'{name}_seg', f'{name}_pick', f'{name}_{admits}')
+        return cls(f'{name}_seg', f'{name}_pick', f'{name}_{admits}', f'{name}_bounded')
 
     @property
     def below(self) -> str:
         """The linking row from underneath."""
         return f'{self.link}_below'
-
-    @property
-    def bounded(self) -> str:
-        """The assumption that the parameters the linking rows multiply by are finite."""
-        return f'{self.seg.removesuffix("_seg")}_bounded'
 
     @property
     def by_kind(self) -> tuple[tuple[str, tuple[str, ...]], ...]:
@@ -172,7 +169,7 @@ def assumptions_of(name: str, spec: Spec, lowered: Variable) -> dict[str, Assump
         return {}
     quoted = ' and '.join(f"'{text}'" for text in held)
     return {
-        Emitted.of(name, 1).bounded: AssumptionSpec(
+        Emitted.of(name, spec.sos[name].type).bounded: AssumptionSpec(
             holds=' AND '.join(dict.fromkeys(c for conditions in held.values() for c in conditions)),
             where=declared.where,
             description=f"sos '{name}': each element of '{variable}' is linked to its binary through {quoted}, "
