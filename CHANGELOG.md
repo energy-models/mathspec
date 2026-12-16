@@ -12,6 +12,7 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 
 ## Upcoming version
 
+- docs(howto): how to allow at most one option ([#1143](https://github.com/energy-models/mathspec/pull/1143))
 - fix(sos): a set needs a bound at every element ([#1066](https://github.com/energy-models/mathspec/pull/1066))
 - docs(examples): pypsa loads an infinite line reactance ([#1140](https://github.com/energy-models/mathspec/pull/1140))
 - fix(language): a shift within D[A] is refused ([#1132](https://github.com/energy-models/mathspec/pull/1132))
