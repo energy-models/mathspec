@@ -112,13 +112,13 @@ def has_every_row(declared: ParameterSpec) -> bool:
     return set(declared.readings) == {'refused'} and declared.where is None
 
 
-def labelled(walk: JoinColumns) -> str | None:
-    """The condition that *walk* finds a label, ``subject[mapping]`` for each mapping it reads that may give none.
+def labelled(columns: JoinColumns) -> str | None:
+    """The condition that a join on *columns* finds a label, ``subject[mapping]`` for each mapping it reads that may give none.
 
     ``None`` where every mapping it reads is under ``missing: refused``.
     """
-    partial = [role for role in walk.dropped if role in walk.table.partial]
-    return ' AND '.join(f'{walk.name}[{role}]' for role in partial) or None
+    partial = [role for role in columns.dropped if role in columns.table.partial]
+    return ' AND '.join(f'{columns.name}[{role}]' for role in partial) or None
 
 
 def _any_tuple(name: str, members: tuple[str, ...], outside: list[str]) -> str:

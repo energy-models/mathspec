@@ -143,10 +143,10 @@ def emit(raw: dict[str, object], name: str) -> None:
         constraints[emitted.below] = {'dims': dims, 'expression': f'{variable} >= {_scaled(below, picked)}'}
 
 
-def assumptions_of(name: str, spec: Spec, variable: Variable) -> dict[str, AssumptionSpec]:
+def assumptions_of(name: str, spec: Spec, lowered: Variable) -> dict[str, AssumptionSpec]:
     """What set *name* of *spec* assumes of the bounds it links its elements through, by the name a refusal quotes.
 
-    *variable* is the set's variable as lowered, which carries each bound as
+    *lowered* is the set's variable as lowered, which carries each bound as
     the expression it reads. The linking row multiplies an element's binary
     by its bound, so where the data gives a bound no value the row is
     absent, and nothing holds an unpicked element at zero. Only the data
@@ -159,10 +159,10 @@ def assumptions_of(name: str, spec: Spec, variable: Variable) -> dict[str, Assum
     same text at load, so the data is held to what the expansion needs on
     either side of [`Spec.expand`][mathspec.spec.Spec.expand].
     """
-    member = spec.sos[name].variable
-    declared = spec.variables[member]
+    variable = spec.sos[name].variable
+    declared = spec.variables[variable]
     whole = {parameter for parameter, entry in spec.parameters.items() if has_every_row(entry)}
-    sides = ((declared.bounds.upper, variable.upper), (declared.bounds.lower, variable.lower))
+    sides = ((declared.bounds.upper, lowered.upper), (declared.bounds.lower, lowered.lower))
     held = {
         text: found
         for text, bound in sides
@@ -175,9 +175,9 @@ def assumptions_of(name: str, spec: Spec, variable: Variable) -> dict[str, Assum
         Emitted.of(name, 1).bounded: AssumptionSpec(
             holds=' AND '.join(dict.fromkeys(c for conditions in held.values() for c in conditions)),
             where=declared.where,
-            description=f"sos '{name}': each element of '{member}' is linked to its binary through {quoted}, "
+            description=f"sos '{name}': each element of '{variable}' is linked to its binary through {quoted}, "
             'and where that has no value the set does not hold the element at zero. Attach a row at every '
-            f"element, or leave the element out with a where: on '{member}'.",
+            f"element, or leave the element out with a where: on '{variable}'.",
         )
     }
 

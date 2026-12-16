@@ -936,9 +936,9 @@ class Sos:
     ([`Program.variables`][]).
 
     A coordinate the variable's mask leaves out still takes its place along
-    ``along``, so under ``sos_type`` 2 the members either side of
+    ``along``, so under ``sos_type`` 2 the elements either side of
     it are not consecutive. A tool that hands the set to a solver passes that
-    coordinate as a member fixed at zero, which states the same set
+    coordinate as an element fixed at zero, which states the same set
     [`Spec.expand`][mathspec.spec.Spec.expand] writes out.
     """
 
