@@ -638,7 +638,7 @@
     },
     "MappingSpec": {
       "additionalProperties": false,
-      "description": "A mapping: one label of the dimension ``dim:`` for each label of its subject, the dimension the entry is under.\n\nWritten in YAML under its subject, with ``dim:`` always written::\n\n    mappings:\n      generator:\n        bus: {dim: bus}\n      line:\n        bus0: {dim: bus}\n        bus1: {dim: bus, missing: absent}\n      connection:\n        bus: {dim: bus}\n\nThe name of the mapping is a column of the dimension table of its subject,\nbeside the members of the subject. A call reads it as ``subject[mapping]``:\n``sum(by=)`` totals along it, ``at(by=)`` reads through it, ``within=``\nworks in each group of labels it sends to one label, and a condition\ncompares it or tests that a label has one. The labels are data, and arrive\nin a source of their own, named ``subject.mapping``.",
+      "description": "A mapping: one label of the dimension ``dim:`` for each label of its subject, the dimension the entry is under.\n\nWritten in YAML under its subject, with ``dim:`` always written::\n\n    mappings:\n      generator:\n        bus: {dim: bus}\n      line:\n        bus0: {dim: bus}\n        bus1: {dim: bus, missing: absent}\n      connection:\n        bus: {dim: bus}\n\nThe name of the mapping is a column of the dimension table of its subject,\nbeside the members of the subject. A call reads it as ``subject[mapping]``:\n``sum(by=)`` totals along it, ``at(by=)`` reads through it, ``within=``\nworks in each group of labels it sends to one label, and a condition\ncompares it or tests that a label has one. The labels are data, laid out\nas the tool that reads them chooses.",
       "properties": {
         "description": {
           "anyOf": [
