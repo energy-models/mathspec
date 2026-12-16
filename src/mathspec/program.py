@@ -1857,7 +1857,7 @@ class Mask:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, 'root', _fold(self.root))
-        _ = self.atoms  # the walk is the refusal, and runs after the fold
+        _ = self.atoms
 
     @cached_property
     def atoms(self) -> tuple[TypedCondition, ...]:
