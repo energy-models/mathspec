@@ -20,7 +20,15 @@ from typing import TYPE_CHECKING
 
 from mathspec._condition_resolver import has_every_row, labelled
 from mathspec.program import Join, ParameterReference
-from mathspec.spec import AssumptionSpec, SosSpec, Spec, VariableSpec
+from mathspec.spec import (
+    AssumptionSpec,
+    BoundsSpec,
+    ConstraintSpec,
+    PiecewiseSpec,
+    SosSpec,
+    Spec,
+    VariableSpec,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterator
@@ -105,60 +113,79 @@ _SEGMENTS = {
 }
 
 
+@dataclass(frozen=True)
+class Written:
+    """A spec mid-expansion: the sections an expansion writes, as entries it can add to and drop from.
+
+    A [`Spec`][mathspec.spec.Spec] holds every section frozen, so an expansion
+    writes into these copies, and [`spec`][mathspec._sos.Written.spec] reads
+    the result back through every load-time check.
+    """
+
+    base: Spec
+    variables: dict[str, VariableSpec]
+    constraints: dict[str, ConstraintSpec]
+    sos: dict[str, SosSpec]
+    piecewise: dict[str, PiecewiseSpec]
+    assumptions: dict[str, AssumptionSpec]
+
+    @classmethod
+    def of(cls, base: Spec) -> Written:
+        """The sections of *base*, each copied so that writing to it leaves *base* as it was."""
+        return cls(base, **{key: dict(getattr(base, key)) for key in _WRITTEN})
+
+    def spec(self) -> Spec:
+        """The spec *base* becomes with these sections in place of its own, checked as any spec is."""
+        written = {key: {name: entry.model_dump() for name, entry in getattr(self, key).items()} for key in _WRITTEN}
+        return Spec.model_validate(self.base.model_dump() | written)
+
+
+_WRITTEN = ('variables', 'constraints', 'sos', 'piecewise', 'assumptions')
+
+
 def expand_sets(spec: Spec) -> Spec:
     """*spec* with every ``sos:`` entry written out as binaries and the rows that link them.
 
     The curves an expansion wrote out ride along, because a spec whose
     curves are already written out is the one this is usually asked of.
     """
-    raw = spec.model_dump()
+    written = Written.of(spec)
     program = spec.program
     for name, entry in spec.sos.items():
-        emit(raw, name)
-        for assumed_name, assumed in assumptions_of(name, spec, program.variables[entry.variable]).items():
-            section(raw, 'assumptions')[assumed_name] = assumed.model_dump()
-    return Spec.model_validate(raw)
+        emit(written, name)
+        written.assumptions.update(assumptions_of(name, spec, program.variables[entry.variable]))
+    return written.spec()
 
 
-def emit(raw: dict[str, object], name: str) -> None:
-    """Write what the set *name* states as entries of *raw*, and drop the entry.
-
-    Args:
-        raw: A spec as data, mid-expansion, declaring the set and the variable
-            it runs over.
-        name: Which set to lower.
-    """
-    entry = SosSpec.model_validate(section(raw, 'sos').pop(name))
+def emit(written: Written, name: str) -> None:
+    """Write what the set *name* states as entries of *written*, and drop the entry."""
+    entry = written.sos.pop(name)
     variable, over = entry.variable, entry.along
-    declared = VariableSpec.model_validate(section(raw, 'variables')[variable])
+    declared = written.variables[variable]
     dims = list(declared.dims)
     emitted = Emitted.of(name, entry.type)
 
-    section(raw, 'variables')[emitted.seg] = {
-        'dims': dims,
-        **({'where': declared.where} if declared.where else {}),
-        'domain': 'binary',
-        'description': _SEGMENTS[entry.type],
-    }
-    constraints = section(raw, 'constraints')
+    written.variables[emitted.seg] = VariableSpec(
+        dims=dims, where=declared.where, domain='binary', description=_SEGMENTS[entry.type]
+    )
     if entry.type == 1:
         admitted = emitted.seg
     elif declared.where:
         admitted = f'{emitted.seg} + {emitted.carry}'
-        _carry(raw, emitted, variable, over, dims)
+        _carry(written, emitted, variable, over, dims)
     else:
         admitted = f'sum_back({emitted.seg}, along={over}, window=2)'
-    constraints[emitted.pick] = {
-        'dims': [d for d in dims if d != over],
-        'expression': f'sum({emitted.seg}, over={over}) <= 1',
-    }
+    constraints = written.constraints
+    constraints[emitted.pick] = ConstraintSpec(
+        dims=[d for d in dims if d != over], expression=f'sum({emitted.seg}, over={over}) <= 1'
+    )
     below, above = _coefficients(declared)
-    constraints[emitted.link] = {'dims': dims, 'expression': f'{variable} <= {_scaled(above, admitted)}'}
+    constraints[emitted.link] = ConstraintSpec(dims=dims, expression=f'{variable} <= {_scaled(above, admitted)}')
     if below != 0.0:
-        constraints[emitted.below] = {'dims': dims, 'expression': f'{variable} >= {_scaled(below, admitted)}'}
+        constraints[emitted.below] = ConstraintSpec(dims=dims, expression=f'{variable} >= {_scaled(below, admitted)}')
 
 
-def _carry(raw: dict[str, object], emitted: Emitted, variable: str, over: str, dims: list[str]) -> None:
+def _carry(written: Written, emitted: Emitted, variable: str, over: str, dims: list[str]) -> None:
     """Write, at each position, the binary of the segment that ends there, carried through the elements left out.
 
     An element the ``where:`` of *variable* leaves out is not an element, so the
@@ -166,23 +193,20 @@ def _carry(raw: dict[str, object], emitted: Emitted, variable: str, over: str, d
     before, which may be left out, so the carry passes that position's own
     carry on instead, and is 0 before the first element.
     """
-    section(raw, 'variables')[emitted.carry] = {
-        'dims': dims,
-        'bounds': {'lower': 0, 'upper': 1},
-        'description': 'the binary of the segment that ends at this element, carried through the elements left out',
-    }
+    written.variables[emitted.carry] = VariableSpec(
+        dims=dims,
+        bounds=BoundsSpec(lower=0, upper=1),
+        description='the binary of the segment that ends at this element, carried through the elements left out',
+    )
     before = f'shift({variable}, along={over}, offset=1)'
-    constraints = section(raw, 'constraints')
-    constraints[emitted.carry_from] = {
-        'dims': dims,
-        'where': before,
-        'expression': f'{emitted.carry} == shift({emitted.seg}, along={over}, offset=1)',
-    }
-    constraints[emitted.carry_through] = {
-        'dims': dims,
-        'where': f'NOT {before}',
-        'expression': f'{emitted.carry} == shift({emitted.carry}, along={over}, offset=1, edge=0)',
-    }
+    written.constraints[emitted.carry_from] = ConstraintSpec(
+        dims=dims, where=before, expression=f'{emitted.carry} == shift({emitted.seg}, along={over}, offset=1)'
+    )
+    written.constraints[emitted.carry_through] = ConstraintSpec(
+        dims=dims,
+        where=f'NOT {before}',
+        expression=f'{emitted.carry} == shift({emitted.carry}, along={over}, offset=1, edge=0)',
+    )
 
 
 def assumptions_of(name: str, spec: Spec, lowered: Variable) -> dict[str, AssumptionSpec]:
@@ -258,10 +282,3 @@ def _coefficients(declared: VariableSpec) -> tuple[Coefficient, Coefficient]:
     below, above = coefficients(declared.domain, declared.bounds.lower, declared.bounds.upper)
     assert below is not None and above is not None, 'a set with a side left open is refused at load'
     return below, above
-
-
-def section(raw: dict[str, object], name: str) -> dict[str, object]:
-    """The *name* section of the raw spec, created empty where the file declares none."""
-    section = raw.setdefault(name, {})
-    assert isinstance(section, dict), f'{name}: is a mapping in a validated spec'
-    return section

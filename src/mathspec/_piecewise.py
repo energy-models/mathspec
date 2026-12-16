@@ -31,10 +31,13 @@ from mathspec.errors import DimensionError, SchemaError
 from mathspec.program import Gate, Join, Link, Piecewise, PiecewiseMethod, Variable, carries_variable
 from mathspec.spec import (
     AssumptionSpec,
+    BoundsSpec,
+    ConstraintSpec,
     Curvature,
     MissingBySpec,
     PiecewiseLinkSpec,
     PiecewiseSpec,
+    SosSpec,
     Spec,
     VariableSpec,
 )
@@ -846,16 +849,16 @@ def _gate_fits(ctx: str, entry: PiecewiseSpec, gate: Gate, walks: dict[str, Join
 
 
 class _Expansion:
-    """One ``piecewise:`` entry, written out into the raw spec.
+    """One ``piecewise:`` entry, written out into a spec mid-expansion.
 
     Every rule the entry is held to was decided as the spec loaded, so what
     is left is writing: the link text the file wrote, on the row the program
     says each link builds, under the where each row reads.
     """
 
-    def __init__(self, spec: Spec, raw: dict[str, object], name: str, pw: PiecewiseSpec, curve: Piecewise) -> None:
+    def __init__(self, spec: Spec, written: sos.Written, name: str, pw: PiecewiseSpec, curve: Piecewise) -> None:
         self.spec = spec
-        self.raw = raw
+        self.written = written
         self.name = name
         self.pw = pw
         self.curve = curve
@@ -864,7 +867,7 @@ class _Expansion:
         self.mask, self.frame_mask, self.exists = _masks(pw.where, pw.along, ragged=curve.ragged)
 
     def expand(self) -> None:
-        """Write the entry's declarations into the raw spec."""
+        """Write the entry's declarations into the spec mid-expansion."""
         if self.pw.method == 'lp':
             self._segment_lines()
         elif self.pw.method == 'incremental':
@@ -880,28 +883,22 @@ class _Expansion:
         spec that has been written out carries them as language rather than
         as something a consumer has to know to ask for.
         """
-        assumptions = sos.section(self.raw, 'assumptions')
-        for name, assumed in assumptions_of(self.name, self.curve, self.pw.where, self.spec).items():
-            assumptions[name] = assumed.model_dump()
+        self.written.assumptions.update(assumptions_of(self.name, self.curve, self.pw.where, self.spec))
 
     # -- emitters ----------------------------------------------------------
 
     def _constraint(self, name: str, dims: Iterable[str], expression: str, where: str | None = None) -> None:
-        sos.section(self.raw, 'constraints')[name] = {
-            'dims': list(dims),
-            **({'where': where} if where else {}),
-            'expression': expression,
-        }
+        self.written.constraints[name] = ConstraintSpec(dims=list(dims), where=where, expression=expression)
 
     def _weights(self) -> None:
         """The convex-combination form: weights, their convexity, a row per link, and the method's restriction."""
         pw, emitted, d = self.pw, self.emitted, self.pw.along
-        sos.section(self.raw, 'variables')[emitted.lam] = {
-            'dims': [*self.frame, d],
-            **({'where': pw.where} if pw.where else {}),
-            'bounds': {'lower': 0.0, 'upper': 1.0},
-            'description': 'convex-combination weight on a breakpoint',
-        }
+        self.written.variables[emitted.lam] = VariableSpec(
+            dims=[*self.frame, d],
+            where=pw.where,
+            bounds=BoundsSpec(lower=0.0, upper=1.0),
+            description='convex-combination weight on a breakpoint',
+        )
         for suffix, where, gate in self._gate_rows():
             self._constraint(
                 emitted.convexity + suffix,
@@ -917,7 +914,7 @@ class _Expansion:
                 _on_walk(self.exists, link, self.curve),
             )
         if pw.method in ('sos2', 'adjacency'):
-            sos.section(self.raw, 'sos')[self.name] = {'variable': emitted.lam, 'along': d, 'type': 2}
+            self.written.sos[self.name] = SosSpec(variable=emitted.lam, along=d, type=2)
 
     def _increments(self) -> None:
         """The incremental form: a fill fraction per segment, filled in order, and a row per link.
@@ -933,19 +930,19 @@ class _Expansion:
         pw, emitted, d = self.pw, self.emitted, self.pw.along
         dims = [*self.frame, d]
         pieces = _all_of(self.frame_mask, _pieces(d, self.mask))
-        variables = sos.section(self.raw, 'variables')
-        variables[emitted.delta] = {
-            'dims': dims,
-            'where': pieces,
-            'bounds': {'lower': 0.0, 'upper': 1.0},
-            'description': 'the filled fraction of a segment',
-        }
-        variables[emitted.order] = {
-            'dims': dims,
-            'where': pieces,
-            'domain': 'binary',
-            'description': '1 where a segment may be filled, which the one before it must be first',
-        }
+        variables = self.written.variables
+        variables[emitted.delta] = VariableSpec(
+            dims=dims,
+            where=pieces,
+            bounds=BoundsSpec(lower=0.0, upper=1.0),
+            description='the filled fraction of a segment',
+        )
+        variables[emitted.order] = VariableSpec(
+            dims=dims,
+            where=pieces,
+            domain='binary',
+            description='1 where a segment may be filled, which the one before it must be first',
+        )
         self._constraint(emitted.delta_bound, dims, f'{emitted.delta} <= {emitted.order}')
         self._constraint(emitted.fill_order, dims, f'{emitted.delta} <= shift({emitted.delta}, along={d}, offset=1)')
         self._constraint(emitted.binary_order, dims, f'{emitted.order} <= shift({emitted.delta}, along={d}, offset=1)')
@@ -1096,13 +1093,11 @@ def expand_piecewise(spec: Spec) -> Spec:
     if not spec.piecewise:
         return spec
     program = spec.program
-    raw = spec.model_dump()
-    raw.setdefault('variables', {})
-    raw.setdefault('constraints', {})
+    written = sos.Written.of(spec)
     for name, pw in spec.piecewise.items():
-        _Expansion(spec, raw, name, pw, program.piecewise[name]).expand()
-    raw['piecewise'].clear()
+        _Expansion(spec, written, name, pw, program.piecewise[name]).expand()
+    written.piecewise.clear()
     for name, pw in spec.piecewise.items():
         if pw.method == 'adjacency':
-            sos.emit(raw, name)
-    return Spec.model_validate(raw)
+            sos.emit(written, name)
+    return written.spec()
