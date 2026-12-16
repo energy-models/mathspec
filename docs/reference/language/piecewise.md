@@ -111,10 +111,10 @@ out:
 | `s_pick`                                           | `sum(s_seg, over=d) <= 1`: at most one is picked                                                 |
 | `s_nonzero` (`type: 1`), `s_adjacency` (`type: 2`) | `x <= upper * admitted`                                                                          |
 | the same name plus `_below`                        | `x >= lower * admitted`, written only where `lower` is not `0`                                   |
-| `s_bounded`                                        | an [assumption](assumptions.md#what-a-set-assumes), written only where a bound may have no value |
+| `s_bounds_complete`                                | an [assumption](assumptions.md#what-a-set-assumes), written only where a bound may have no value |
 | `s_carry`                                          | a variable over the dimensions of `x`, written only for `type: 2` where `x` has a `where:`       |
 | `s_carry_seg`                                      | `s_carry == shift(s_seg, along=d, offset=1)`, where the element before exists                    |
-| `s_carry_gap`                                      | `s_carry == shift(s_carry, along=d, offset=1, edge=0)`, where the element before is left out     |
+| `s_carry_through`                                  | `s_carry == shift(s_carry, along=d, offset=1, edge=0)`, where the element before is left out     |
 
 Each command below prints the spec above with its set written out:
 
@@ -159,7 +159,7 @@ The rows multiply by `max_build`. With `missing: absent` on `max_build`, a size
 with no row in the data has no row in the expansion either, and nothing holds
 its unpicked `build` at zero. So the set also assumes that `max_build` has a
 row at every element. The typesetter prints the assumption
-`pick_one_size_bounded` as:
+`pick_one_size_bounds_complete` as:
 
 ```math
 \mathrm{max\_build}_{i} \text{ is defined} \qquad \forall\, i \in \mathcal{I}

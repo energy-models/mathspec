@@ -64,7 +64,7 @@ def test_an_alias_prints_as_a_primed_index_over_the_same_set(fmt: str):
             id='an-order-of-its-own',
         ),
         pytest.param(
-            {'dimensions.from_g': {'alias': 'g', 'over': ['g']}},
+            {'dimensions.from_g': {'alias': 'g', 'over': ['g'], 'missing': 'absent'}},
             'Delete over:',
             id='members-of-its-own',
         ),

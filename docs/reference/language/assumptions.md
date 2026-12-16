@@ -224,9 +224,9 @@ checks it only at the elements of the set.
 [`spec.expand('sos')`](../spec.md#mathspec.spec.Spec.expand) writes it out
 under the same name:
 
-| Entry         | Added for                                                     | What it requires                             |
-| ------------- | ------------------------------------------------------------- | -------------------------------------------- |
-| `set_bounded` | a variable with a `lower:` or `upper:` that may have no value | each such bound has a value at every element |
+| Entry                 | Added for                                                     | What it requires                             |
+| --------------------- | ------------------------------------------------------------- | -------------------------------------------- |
+| `set_bounds_complete` | a variable with a `lower:` or `upper:` that may have no value | each such bound has a value at every element |
 
 !!! info "See also"
 

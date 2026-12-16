@@ -205,7 +205,7 @@
           "type": "string"
         },
         "missing": {
-          "default": "absent",
+          "default": "refused",
           "enum": [
             "refused",
             "absent"

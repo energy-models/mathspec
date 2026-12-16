@@ -27,7 +27,7 @@ constraints:
     dims: [g]
     where: shift(p, along=g, offset=1)
     expression: pick_carry == shift(pick_seg, along=g, offset=1)
-  pick_carry_gap:
+  pick_carry_through:
     dims: [g]
     where: NOT shift(p, along=g, offset=1)
     expression: pick_carry == shift(pick_carry, along=g, offset=1, edge=0)

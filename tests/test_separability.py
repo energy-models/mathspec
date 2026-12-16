@@ -365,7 +365,7 @@ MEMBERS: dict[str, Any] = {
     'dimensions': {
         'plant': {'dtype': 'str'},
         'period': {'dtype': 'int', 'ordered': True},
-        'unit': {'over': ['plant', 'period']},
+        'unit': {'over': ['plant', 'period'], 'missing': 'absent'},
     },
     'parameters': {'cap': {'dims': ['unit']}, 'limit': {'dims': ['plant']}, 'demand': {'dims': ['period']}},
     'variables': {'x': {'dims': ['unit'], 'bounds': {'lower': 0}}},

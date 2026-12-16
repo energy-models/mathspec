@@ -773,7 +773,7 @@ class Dimension:
     member labels, which ``dtype`` does not describe. The dimension table of the same name in
     [`Program.dimension_tables`][mathspec.program.Program.dimension_tables] has one non-key column per member.
     """
-    missing: LabelMissing = 'absent'
+    missing: LabelMissing = 'refused'
     """Whether every combination of member labels needs a tuple: ``absent`` or ``refused``. It has no meaning for a
     dimension without members.
     """

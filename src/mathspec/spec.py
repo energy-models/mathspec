@@ -328,9 +328,9 @@ class DimensionSpec(_StrictSpec):
     then one tuple of member labels, and its dimension table has one column per member.
     The order of the members has no meaning.
     """
-    missing: LabelMissing = 'absent'
-    """Whether every combination of member labels needs a tuple. Under ``absent``, the data lists the tuples that exist.
-    Under ``refused``, a tool refuses data that leaves a combination out.
+    missing: LabelMissing = 'refused'
+    """Whether every combination of member labels needs a tuple. Under ``refused``, a tool refuses data that leaves a
+    combination out. Under ``absent``, the data lists the tuples that exist.
     """
     alias: str | None = None
     """The dimension whose labels this one has, under a second name, so an entry can be over the same labels twice. It

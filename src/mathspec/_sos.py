@@ -54,7 +54,7 @@ class Emitted:
     The linking row is named after what it says, which the two orders do not
     share: order 2 admits an element in either half of one segment, and order 1
     admits it alone. ``below`` is the same row from underneath, written only
-    where the element may be nonzero below zero, and ``bounded`` is the
+    where the element may be nonzero below zero, and ``bounds_complete`` is the
     assumption, written only where a bound may have no value. ``carry`` and
     its two rows are written only for order 2 over a variable with a
     ``where:``, where an element's neighbour is the element before it that
@@ -64,14 +64,14 @@ class Emitted:
     seg: str
     pick: str
     link: str
-    bounded: str
+    bounds_complete: str
     carry: str
 
     @classmethod
     def of(cls, name: str, order: SosType) -> Emitted:
         """The names set *name* of *order* writes."""
         admits = 'adjacency' if order == 2 else 'nonzero'
-        return cls(f'{name}_seg', f'{name}_pick', f'{name}_{admits}', f'{name}_bounded', f'{name}_carry')
+        return cls(f'{name}_seg', f'{name}_pick', f'{name}_{admits}', f'{name}_bounds_complete', f'{name}_carry')
 
     @property
     def below(self) -> str:
@@ -84,17 +84,17 @@ class Emitted:
         return f'{self.carry}_seg'
 
     @property
-    def carry_gap(self) -> str:
+    def carry_through(self) -> str:
         """The carry row where the element before is left out."""
-        return f'{self.carry}_gap'
+        return f'{self.carry}_through'
 
     @property
     def by_kind(self) -> tuple[tuple[str, tuple[str, ...]], ...]:
         """Each name by the kind of entry it would collide with."""
         return (
             ('variable', (self.seg, self.carry)),
-            ('constraint', (self.pick, self.link, self.below, self.carry_seg, self.carry_gap)),
-            ('assumption', (self.bounded,)),
+            ('constraint', (self.pick, self.link, self.below, self.carry_seg, self.carry_through)),
+            ('assumption', (self.bounds_complete,)),
         )
 
 
@@ -180,7 +180,7 @@ def _carry(raw: dict[str, object], emitted: Emitted, variable: str, over: str, d
         'where': before,
         'expression': f'{emitted.carry} == shift({emitted.seg}, along={over}, offset=1)',
     }
-    constraints[emitted.carry_gap] = {
+    constraints[emitted.carry_through] = {
         'dims': dims,
         'where': f'NOT {before}',
         'expression': f'{emitted.carry} == shift({emitted.carry}, along={over}, offset=1, edge=0)',
@@ -210,13 +210,13 @@ def assumptions_of(name: str, spec: Spec, lowered: Variable) -> dict[str, Assump
     held = {
         text: found
         for text, bound in sides
-        if isinstance(text, str) and bound is not None and (found := list(_valued(text, bound, whole)))
+        if isinstance(text, str) and bound is not None and (found := list(_defined(text, bound, whole)))
     }
     if not held:
         return {}
     quoted = ' and '.join(f"'{text}'" for text in held)
     return {
-        Emitted.of(name, spec.sos[name].type).bounded: AssumptionSpec(
+        Emitted.of(name, spec.sos[name].type).bounds_complete: AssumptionSpec(
             holds=' AND '.join(dict.fromkeys(c for conditions in held.values() for c in conditions)),
             where=declared.where,
             description=f"sos '{name}': each element of '{variable}' is linked to its binary through {quoted}, "
@@ -226,7 +226,7 @@ def assumptions_of(name: str, spec: Spec, lowered: Variable) -> dict[str, Assump
     }
 
 
-def _valued(text: str, bound: Expression, whole: Collection[str]) -> Iterator[str]:
+def _defined(text: str, bound: Expression, whole: Collection[str]) -> Iterator[str]:
     """The conditions true where *bound*, written *text*, has a value, each one only where the data may give none.
 
     A parameter in *whole* has a row everywhere, and a lookup with a fill has

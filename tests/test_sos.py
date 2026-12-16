@@ -104,43 +104,43 @@ LOOKUP = {'variables.p.bounds': {'lower': 0, 'upper': 'at(ch, by=g[h])'}}
         ),
         pytest.param(
             {**ABSENT_C, 'variables.p.bounds': {'lower': 0, 'upper': 'c'}},
-            {'pick_bounded': ('c', None)},
+            {'pick_bounds_complete': ('c', None)},
             id='an-absent-parameter-above-is-assumed-to-have-a-row',
         ),
         pytest.param(
             {**ABSENT_C, 'parameters.floor.missing': 'absent', 'variables.p.bounds': {'lower': 'floor', 'upper': 'c'}},
-            {'pick_bounded': ('c AND floor', None)},
+            {'pick_bounds_complete': ('c AND floor', None)},
             id='an-absent-parameter-on-each-side-is-assumed-on-each',
         ),
         pytest.param(
             {**ABSENT_C, 'variables.p.bounds': {'lower': 'floor', 'upper': 'c'}},
-            {'pick_bounded': ('c', None)},
+            {'pick_bounds_complete': ('c', None)},
             id='only-the-side-that-may-lack-a-row-is-assumed',
         ),
         pytest.param(
             {**ABSENT_C, 'variables.p.bounds': {'lower': 'c', 'upper': 'c'}},
-            {'pick_bounded': ('c', None)},
+            {'pick_bounds_complete': ('c', None)},
             id='one-parameter-on-both-sides-is-assumed-once',
         ),
         pytest.param(
             {**ABSENT_C, 'variables.p.bounds': {'lower': 0, 'upper': 'c'}, 'variables.p.where': 'flag'},
-            {'pick_bounded': ('c', 'flag')},
+            {'pick_bounds_complete': ('c', 'flag')},
             id='an-element-that-does-not-exist-needs-no-bound',
         ),
         pytest.param(LOOKUP, {}, id='a-lookup-with-a-value-everywhere-needs-none'),
         pytest.param(
             {**ABSENT_MAPPING, **LOOKUP},
-            {'pick_bounded': ('g[h]', None)},
+            {'pick_bounds_complete': ('g[h]', None)},
             id='a-lookup-through-an-absent-mapping-is-assumed-to-find-a-label',
         ),
         pytest.param(
             {**ABSENT_CH, **LOOKUP},
-            {'pick_bounded': ('at(ch, by=g[h])', None)},
+            {'pick_bounds_complete': ('at(ch, by=g[h])', None)},
             id='a-lookup-of-an-absent-parameter-is-assumed-to-find-a-row',
         ),
         pytest.param(
             {**ABSENT_MAPPING, **ABSENT_CH, **LOOKUP},
-            {'pick_bounded': ('g[h] AND at(ch, by=g[h])', None)},
+            {'pick_bounds_complete': ('g[h] AND at(ch, by=g[h])', None)},
             id='a-lookup-absent-twice-is-assumed-on-both',
         ),
         pytest.param(
@@ -170,13 +170,13 @@ def test_a_set_refuses_an_assumption_its_expansion_writes():
                 **{
                     **ABSENT_C,
                     'variables.p.bounds': {'lower': 0, 'upper': 'c'},
-                    'assumptions': {'pick_bounded': 'c > 0'},
+                    'assumptions': {'pick_bounds_complete': 'c > 0'},
                 },
             )
         )
 
     assert (
-        "Sos 'pick': its expansion writes assumption 'pick_bounded', which this file already declares under "
+        "Sos 'pick': its expansion writes assumption 'pick_bounds_complete', which this file already declares under "
         "'assumptions:'. Rename one of them." in str(refused.value)
     )
 

@@ -43,7 +43,7 @@ constraints:
     dims: [bp]
     where: shift(curve_lam, along=bp, offset=1)
     expression: curve_carry == shift(curve_seg, along=bp, offset=1)
-  curve_carry_gap:
+  curve_carry_through:
     dims: [bp]
     where: NOT shift(curve_lam, along=bp, offset=1)
     expression: curve_carry == shift(curve_carry, along=bp, offset=1, edge=0)
