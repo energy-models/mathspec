@@ -86,12 +86,12 @@ class Emitted:
         return f'{self.link}_below'
 
     @property
-    def seg_ending_from(self) -> str:
+    def segment_ending_from(self) -> str:
         """The ``segment_ending`` row where the element before exists."""
         return f'{self.segment_ending}_from'
 
     @property
-    def seg_ending_through(self) -> str:
+    def segment_ending_through(self) -> str:
         """The ``segment_ending`` row where the element before is left out."""
         return f'{self.segment_ending}_through'
 
@@ -100,7 +100,10 @@ class Emitted:
         """Each name by the kind of entry it would collide with."""
         return (
             ('variable', (self.segment, self.segment_ending)),
-            ('constraint', (self.at_most_one, self.link, self.below, self.seg_ending_from, self.seg_ending_through)),
+            (
+                'constraint',
+                (self.at_most_one, self.link, self.below, self.segment_ending_from, self.segment_ending_through),
+            ),
             ('assumption', (self.bounds_complete,)),
         )
 
@@ -179,12 +182,12 @@ def _segment_ending(raw: dict[str, object], emitted: Emitted, variable: str, ove
     }
     exists_before = f'shift({variable}, along={over}, offset=1)'
     constraints = section(raw, 'constraints')
-    constraints[emitted.seg_ending_from] = {
+    constraints[emitted.segment_ending_from] = {
         'dims': dims,
         'where': exists_before,
         'expression': f'{emitted.segment_ending} == shift({emitted.segment}, along={over}, offset=1)',
     }
-    constraints[emitted.seg_ending_through] = {
+    constraints[emitted.segment_ending_through] = {
         'dims': dims,
         'where': f'NOT {exists_before}',
         'expression': f'{emitted.segment_ending} == shift({emitted.segment_ending}, along={over}, offset=1, edge=0)',
