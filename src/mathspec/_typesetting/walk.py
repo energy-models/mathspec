@@ -266,9 +266,7 @@ class Walk:
 
     def _render(self, node: Expression, ctx: _Context) -> tuple[str, int]:
         """Render *node*, returning the text and the precedence it binds at."""
-        match node:
-            case ExpressionReference() if (body := self._substitute(node)) is not node:
-                return self._render(body, ctx)
+        match node := self._substitute(node):
             case ExpressionReference(name=name) | ParameterReference(name=name) | VariableReference(name=name):
                 return ctx.indexed(self.symbols.name[name], list(self._frames[name])), _ATOM
             case Constant(value=bool() as value):
