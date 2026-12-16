@@ -186,7 +186,7 @@ class ConditionResolver:
         """This walk at the operand of a call, whose frame is *frame*."""
         return replace(self, frame=frame)
 
-    def read(self, node: ParsedNode) -> Condition | None:
+    def resolve(self, node: ParsedNode) -> Condition | None:
         """The condition *node* stands for, or ``None`` with its refusals appended.
 
         On top of what ``build`` refuses, a bare parameter that is true at
@@ -195,11 +195,11 @@ class ConditionResolver:
         condition = self.build(node)
         if condition is None:
             return None
-        refusals = [refusal for name in _tested_everywhere(condition) if (refusal := self._always_true(name))]
+        refusals = [refusal for name in _tested_everywhere(condition) if (refusal := self._always_true_refusal(name))]
         self.errors.extend(refusals)
         return None if refusals else condition
 
-    def _always_true(self, name: str) -> str | None:
+    def _always_true_refusal(self, name: str) -> str | None:
         """The refusal of the bare name of a parameter that is not ``bool`` and has every row, or ``None``."""
         declared = self.ns.spec.parameters.get(name)
         if declared is None or declared.dtype == 'bool' or not has_every_row(declared):
