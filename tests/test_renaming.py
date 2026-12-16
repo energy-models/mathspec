@@ -355,7 +355,7 @@ def test_a_name_that_is_also_a_column_of_a_mapping_is_refused():
             id='a-mapping-named-after-its-dimension',
         ),
         pytest.param(
-            {'g': {}, 'b': {'one_of': ['north', 'south']}, 'pair': {'over': ['g', 'b']}},
+            {'g': {}, 'b': {'one_of': ['north', 'south']}, 'pair': {'over': ['g', 'b'], 'missing': 'absent'}},
             {},
             {'dims': ['pair'], 'missing': {'by': 'pair[b]', 'fill': {'north': 0}, 'otherwise': 'absent'}},
             {'pair': 'site', 'b': 'zone'},

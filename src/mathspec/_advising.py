@@ -148,10 +148,11 @@ def _grouped_axes(program: Program) -> set[str]:
 
     ``sum(by=)`` groups onto its target and ``at()`` spreads onto its fine
     dimension: either way, the dims the join groups by and did not join on,
-    and the dimension whose dimension table it reads.
+    and the dimension whose dimension table it reads. A named expression
+    only read back after a solve is in no root, so its body is walked too.
     """
     axes: set[str] = set()
-    for node in walk(*program.roots):
+    for node in walk(*program.roots, *(entry.expression for entry in program.expressions.values())):
         if isinstance(node, Join):
             axes.update((*node.columns.added_dims, node.columns.name))
     return axes
