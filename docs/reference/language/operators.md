@@ -100,6 +100,11 @@ and `gas` at bus `north`. The line `l1` leaves `north` and enters `south`. Each 
 removes `generator` or `line` and adds `bus`, so the constraint is indexed over
 `bus` alone.
 
+A `by=` reads one mapping. To group through two, such as from a generator to
+its bus and from the bus to its zone, nest two sums:
+`sum(sum(p, over=generator, by=generator[bus]), over=bus, by=bus[zone])`.
+mathspec refuses `by=generator[bus][zone]` and names that form.
+
 At load, mathspec refuses `sum(x)` over an expression that has no dimension. With a
 parameter `total: { dims: [] }` added to the spec above, and the constraint
 `r: { dims: [], expression: "sum(p) <= sum(total)" }`, mathspec prints:

@@ -277,8 +277,8 @@ def parse(text: str) -> ParsedNode:
             [`MAX_DEPTH`][mathspec._syntax.MAX_DEPTH]. A predictable mistake
             — a chained comparison, a lone ``=``, ``^`` for power, ``&``,
             ``|``, ``~`` or ``!`` for a connective, a reserved word as a
-            name — is named with its rewrite before the grammar's own
-            complaint.
+            name, two mappings read in a row — is named with its rewrite
+            before the grammar's own complaint.
     """
     try:
         node = cast('ParsedNode', _parser().parse(text))
@@ -355,7 +355,7 @@ def _hint(error: UnexpectedInput, text: str, at: int) -> str | None:
     for habit, rewrite in _HABITS:
         if rest.startswith(habit):
             return rewrite
-    return _against_a_name(rest) or _reserved_word(text, at, rest)
+    return _against_a_name(rest) or _reserved_word(text, at, rest) or _chained(text, at)
 
 
 def _against_a_name(rest: str) -> str | None:
@@ -363,6 +363,69 @@ def _against_a_name(rest: str) -> str | None:
     if (number := re.match(rf'(?:{REAL}|[0-9]+)(?=[A-Za-z_])', rest)) is not None:
         return f"'{number[0]}' is written against the name after it. Write a space or an operator between them."
     return None
+
+
+def _chained(text: str, at: int) -> str | None:
+    """The rewrite for ``dimension[mapping][mapping]``, which reads two mappings where the grammar admits one.
+
+    The dimension between the two mappings is the target of the first, which
+    only the spec knows, so the rewrite names it ``D`` and says which it is.
+    """
+    first = re.search(rf'({NAME})\[\s*({NAME})\s*\]\s*$', text[:at])
+    second = re.match(rf'\[\s*({NAME})\s*\]', text[at:])
+    if first is None or second is None:
+        return None
+    table, mapping, onward = first[1], first[2], second[1]
+    chain, read = f'{table}[{mapping}][{onward}]', f'{table}[{mapping}]'
+    between = f"where D is the dimension that mapping '{mapping}' of '{table}' is onto"
+    call = _enclosing_call(text[: first.start()])
+    by = call is not None and re.fullmatch(r'by\s*=', call[1][-1]) is not None
+    if call is not None and by and call[0] == 'sum' and (over := _keyword(call[1], 'over')):
+        return (
+            f'by={chain} reads two mappings in a row, and by= reads one. Sum in two steps, one mapping each: '
+            f'sum(sum({call[1][0]}, over={over}, by={read}), over=D, by=D[{onward}]), {between}.'
+        )
+    if call is not None and by and call[0] == 'at':
+        return (
+            f'by={chain} reads two mappings in a row, and by= reads one. Read in two steps, one mapping each: '
+            f'at(at({call[1][0]}, by=D[{onward}]), by={read}), {between}.'
+        )
+    return (
+        f'{chain} reads two mappings in a row, and dimension[mapping] reads one. Read one mapping per step: '
+        f'declare the test on D[{onward}] under conditions:, and read it at(<its name>, by={read}), {between}.'
+    )
+
+
+def _enclosing_call(before: str) -> tuple[str, list[str]] | None:
+    """The innermost call still open at the end of *before*: its name, and its arguments so far, stripped.
+
+    The parser gave up inside the call, so it has no tree to ask; the last
+    argument is the text up to where it gave up, such as ``by=``.
+    """
+    depth = 0
+    for i in range(len(before) - 1, -1, -1):
+        depth += {')': 1, ']': 1, '(': -1, '[': -1}.get(before[i], 0)
+        if depth < 0:
+            name = re.search(rf'({NAME})\s*$', before[:i]) if before[i] == '(' else None
+            return None if name is None else (name[1], _arguments(before[i + 1 :]))
+    return None
+
+
+def _arguments(text: str) -> list[str]:
+    """*text* split at the commas outside any bracket, each part stripped."""
+    parts: list[str] = []
+    depth = start = 0
+    for i, char in enumerate(text):
+        depth += {'(': 1, '[': 1, ')': -1, ']': -1}.get(char, 0)
+        if char == ',' and depth == 0:
+            parts.append(text[start:i].strip())
+            start = i + 1
+    return [*parts, text[start:].strip()]
+
+
+def _keyword(arguments: list[str], key: str) -> str | None:
+    """The value written for *key* among *arguments*, or ``None``."""
+    return next((a.split('=', 1)[1].strip() for a in arguments if re.match(rf'{key}\s*=(?!=)', a)), None)
 
 
 def _reserved_word(text: str, at: int, rest: str) -> str | None:

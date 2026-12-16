@@ -226,6 +226,65 @@ def test_a_call_copies_the_kwargs_it_is_handed():
     assert isinstance(hash(built), int), 'kwargs sits outside the hash, so a call hashes like every other node'
 
 
+#: What a chain of two mappings names in place of the dimension between them.
+BETWEEN = "where D is the dimension that mapping 'b' of 'g' is onto"
+
+
+@pytest.mark.parametrize(
+    ('text', 'rewrite'),
+    [
+        pytest.param(
+            'sum(x * c, over=g, by=g[b][z])',
+            f'by=g[b][z] reads two mappings in a row, and by= reads one. Sum in two steps, one mapping each: '
+            f'sum(sum(x * c, over=g, by=g[b]), over=D, by=D[z]), {BETWEEN}.',
+            id='in-a-sum',
+        ),
+        pytest.param(
+            'at(on, by=g[b][z]) * x',
+            f'by=g[b][z] reads two mappings in a row, and by= reads one. Read in two steps, one mapping each: '
+            f'at(at(on, by=D[z]), by=g[b]), {BETWEEN}.',
+            id='in-an-at',
+        ),
+        pytest.param(
+            "g[b][z] == 'north'",
+            'g[b][z] reads two mappings in a row, and dimension[mapping] reads one. Read one mapping per step: '
+            f'declare the test on D[z] under conditions:, and read it at(<its name>, by=g[b]), {BETWEEN}.',
+            id='in-a-condition',
+        ),
+    ],
+)
+def test_a_chain_of_two_mappings_names_the_nested_form(text, rewrite):
+    """A chained `by=` failed as the grammar's complaint alone, naming tokens none of which led to the nested form (#1112)."""
+    with pytest.raises(SchemaError) as excinfo:
+        parse(text)
+    assert rewrite in str(excinfo.value), 'the refusal names the rewrite with one mapping per step'
+
+
+#: ``g`` maps onto ``bus`` through ``b``, and ``bus`` onto ``z`` through ``zone``.
+TWO_MAPPINGS = {
+    'dimensions': {'g': {}, 'bus': {}, 'z': {}},
+    'mappings': {'g': {'b': {'dim': 'bus'}}, 'bus': {'zone': {'dim': 'z'}}},
+    'parameters': {'on': {'dims': ['z']}},
+    'variables': {'x': {'dims': ['g']}},
+}
+
+
+@pytest.mark.parametrize(
+    ('chained', 'dims'),
+    [
+        pytest.param('sum(x, over=g, by=g[b][zone])', ('z',), id='in-a-sum'),
+        pytest.param('at(on, by=g[b][zone]) * x', ('g',), id='in-an-at'),
+    ],
+)
+def test_the_nested_form_a_chain_is_refused_with_loads(chained, dims):
+    """The rewrite in the refusal, with ``D`` written as the dimension it stands for, loads over the dims meant."""
+    with pytest.raises(SchemaError) as excinfo:
+        parse(chained)
+    rewrite = str(excinfo.value).split('one mapping each: ')[1].split(', where D')[0].replace('D', 'bus')
+    loaded = to_spec({**TWO_MAPPINGS, 'expressions': {'r': {'expression': rewrite}}})
+    assert loaded.program.expressions['r'].dims == dims
+
+
 @pytest.mark.parametrize(
     ('text', 'rewrite'),
     [
