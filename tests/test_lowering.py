@@ -56,6 +56,7 @@ from mathspec.program import (
     WindowSum,
     assumption_message,
     children,
+    fold,
     parameters_of,
     walk,
     walk_regions,
@@ -331,16 +332,13 @@ def test_a_synthetic_condition_answers_its_own_dims():
 
     A consumer builds region complements and conjunctions — `Not(root)`,
     `And(a, b)` — with no entry behind them. Because the leaves carry
-    their dims, wrapping any such tree in `Mask` answers without a name-to-dims
-    mapping, which is what let the mapping die everywhere.
+    their dims, any such tree answers without a name-to-dims mapping, which
+    is what let the mapping die everywhere.
     """
     b = Defined(ParameterReference('load', dims=('snapshot',)))
 
     assert Mask(Not(CAPACITY_POSITIVE)).dims == ('generator',), 'negation keeps the dims it negates'
-    assert (Mask(CAPACITY_POSITIVE) & Mask(b)).dims == ('generator', 'snapshot'), 'conjunction unions both sides'
-    assert (Mask(CAPACITY_POSITIVE) & Mask(b)).root == And(CAPACITY_POSITIVE, b), (
-        'the conjunction joins the roots under one AND'
-    )
+    assert And(CAPACITY_POSITIVE, b).dims == ('generator', 'snapshot'), 'conjunction unions both sides'
 
 
 def test_mask_construction_folds_so_a_literal_stands_at_the_root_or_nowhere():
@@ -353,15 +351,21 @@ def test_mask_construction_folds_so_a_literal_stands_at_the_root_or_nowhere():
     assert Mask(Not(Constant(True))) == empty, 'NOT over a literal flips at the door'
     assert Mask(Not(Not(x))) == Mask(x), 'a double negation cancels at the door'
 
-    assert ~Mask(x) == Mask(Not(x)), 'a plain condition negated gains one NOT'
-    assert ~Mask(Not(x)) == Mask(x), '`not (not x)` cancels rather than stacking, so no consumer evaluates it twice'
-    assert ~empty == every, 'the empty mask negated admits every row, with no NOT stacked'
-    assert ~every == empty, 'and back again'
-    assert empty & Mask(x) == empty, 'a False root dominates the conjunction'
-    assert Mask(x) & empty == empty, 'from either side'
-    assert every & Mask(x) == Mask(x), 'a True root is the other side'
-    assert Mask(x) | empty == Mask(x), 'a False root is the other side of an OR'
-    assert Mask(x) | every == every, 'a True root dominates the OR'
+
+def test_fold_decides_every_connective_a_literal_or_a_double_negation_decides():
+    """What a consumer that negates or joins conditions relies on: no NOT stacked, no literal buried."""
+    x = ParameterReference('committable', dims=('g',), dtype='bool')
+    true, false = Constant(True), Constant(False)
+
+    assert fold(Not(x)) == Not(x), 'a plain condition negated gains one NOT'
+    assert fold(Not(Not(x))) == x, '`not (not x)` cancels rather than stacking, so no consumer evaluates it twice'
+    assert fold(Not(false)) == true, 'the empty condition negated admits every row, with no NOT stacked'
+    assert fold(Not(true)) == false, 'and back again'
+    assert fold(And(false, x)) == false, 'a False side dominates the conjunction'
+    assert fold(And(x, false)) == false, 'from either side'
+    assert fold(And(true, x)) == x, 'a True side is the other side'
+    assert fold(Or(x, false)) == x, 'a False side is the other side of an OR'
+    assert fold(Or(x, true)) == true, 'a True side dominates the OR'
 
 
 def test_a_held_leaf_walk_is_taken_after_the_fold_absorbed_a_branch():
@@ -820,6 +824,7 @@ def test_a_divisor_under_a_power_is_still_named():
 
 OUTER = Mask(ParameterReference('committable', dims=('g',), dtype='bool'))
 INNER = Mask(ParameterReference('flag', dims=('g',), dtype='bool'))
+NOT_OUTER, NOT_INNER = Mask(Not(OUTER.root)), Mask(Not(INNER.root))
 X, P, ZERO, Q = (
     VariableReference('x', dims=('g',)),
     VariableReference('p', dims=('g',)),
@@ -830,8 +835,8 @@ NESTED = Add(
     X,
     Cases(
         (
-            Region(OUTER, Cases((Region(INNER, P), Region(~INNER, ZERO)))),
-            Region(~OUTER, Q),
+            Region(OUTER, Cases((Region(INNER, P), Region(NOT_INNER, ZERO)))),
+            Region(NOT_OUTER, Q),
         ),
     ),
 )
@@ -846,8 +851,8 @@ def test_walk_regions_carries_the_regions_a_node_stands_under():
         (NESTED.right, ()),
         (NESTED.right.regions[0].value, (OUTER,)),
         (P, (OUTER, INNER)),
-        (ZERO, (OUTER, ~INNER)),
-        (Q, (~OUTER,)),
+        (ZERO, (OUTER, NOT_INNER)),
+        (Q, (NOT_OUTER,)),
     ], (
         'parents first; a node outside any `cases:` carries nothing; a `Cases` carries only the regions '
         'above it; a value under two `cases:` carries both, the outer one first'

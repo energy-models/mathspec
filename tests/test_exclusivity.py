@@ -30,7 +30,6 @@ from mathspec.program import (
     ExpressionReference,
     Join,
     Label,
-    Mask,
     Not,
     Or,
     ParameterReference,
@@ -456,7 +455,7 @@ class TestSoundness:
             if list(overlapping({'a': first, 'b': second}, dtypes, defaults)):
                 continue
             proved += 1
-            cells = _Cells.of([Mask(first), Mask(second)], dtypes, defaults)
+            cells = _Cells.of([first, second], dtypes, defaults)
             points = {
                 name: [v for v in values if v is not Special.NULL] + self._no_row(defaults.get(name))
                 if name in self.READINGS
@@ -507,7 +506,7 @@ class TestSoundness:
             if list(overlapping({'a': first, 'b': second}, namespace.dtypes, namespace.defaults)):
                 continue
             proved += 1
-            cells = _Cells.of([Mask(first), Mask(second)], namespace.dtypes, namespace.defaults)
+            cells = _Cells.of([first, second], namespace.dtypes, namespace.defaults)
             for point in grid:
                 both = _holds_in(first, point, cells) and _holds_in(second, point, cells)
                 assert not both, f'both cases claim {point} — the cells hid a witness'

@@ -252,21 +252,22 @@ a node's `dims`. An entry that declares `dims: [snapshot, generator]` has
 `ExpressionReference` to it has the same `dims`.
 
 An `ExpressionReference` is also the node for a use of a `conditions:` entry.
-Its `body` is the root of `program.conditions[name].condition`, and the
+Its `body` is `program.conditions[name].condition`, and the
 reference is true where the body is true. `children()` steps into the body, so
 `.atoms`, `.names_read` and `.dims` include the body's. An engine that builds
 rows therefore needs nothing from `program.conditions`.
 
 Every `where` arrives as a `Mask`, and `Mask(condition)` builds one from any
-resolved condition. `~` negates a
-`Mask`, and `&` and `|` combine two of them into a new `Mask`. mathspec simplifies a `Mask` as it
-builds one, so a boolean literal is either its root or does not appear in it.
+resolved condition. A condition a consumer builds, such as the complement of a
+region, is a `Not`, an `And` or an `Or` of resolved conditions, and
+`fold(condition)` simplifies it. A `Mask` folds its root as it is built, so a
+boolean literal is either its root or does not appear in it.
 A `Region`'s `when` is a `Mask` too, and every `Mask` has five attributes:
 
 - `.root` is the resolved condition.
 
 - `.conjuncts` flattens the top-level chain of `AND`s, and stops at an `OR`
-  or a `NOT`.
+  or a `NOT`. `conjuncts(condition)` asks the same of any condition.
 - `.names_read` is the set of entries that the condition uses.
 - `.atoms` is the tuple of its leaves, without the connectives.
 - `.dims` is the tuple of dimensions that the condition is indexed over,

@@ -33,7 +33,6 @@ from mathspec.program import (
     ExpressionReference,
     Join,
     Label,
-    Mask,
     Negate,
     Not,
     Or,
@@ -41,6 +40,7 @@ from mathspec.program import (
     Position,
     Translate,
     VariableReference,
+    _atoms,
 )
 
 if TYPE_CHECKING:
@@ -87,10 +87,9 @@ def overlapping(
     """
     for (first, left), (second, right) in itertools.combinations(cases.items(), 2):
         try:
-            masks = (Mask(left), Mask(right))
-            grid = _Cells.of(masks, dtypes, defaults)
+            grid = _Cells.of((left, right), dtypes, defaults)
             _check_cell_count(grid)
-            cell = _first_cell(masks, grid)
+            cell = _first_cell((left, right), grid)
             witness = None if cell is None else grid.witness(cell)
         except Undecidable as exc:
             yield (f"cases '{first}' and '{second}' cannot be told apart before the data arrives: {exc}.")
@@ -123,10 +122,10 @@ def _check_cell_count(grid: _Cells) -> None:
     )
 
 
-def _first_cell(masks: tuple[Mask, Mask], grid: _Cells) -> dict[Subject, Cell] | None:
-    """The first cell in product order where both masks hold, or ``None``.
+def _first_cell(conditions: tuple[Expression, Expression], grid: _Cells) -> dict[Subject, Cell] | None:
+    """The first cell in product order where both conditions hold, or ``None``.
 
-    Fixes one subject at a time and drops a branch once either mask is false on
+    Fixes one subject at a time and drops a branch once either condition is false on
     the subjects fixed so far, since it is false in every cell below.
     """
     subjects = list(grid.domains)
@@ -138,7 +137,7 @@ def _first_cell(masks: tuple[Mask, Mask], grid: _Cells) -> dict[Subject, Cell] |
         subject = subjects[depth]
         for value in grid.domains[subject]:
             cell[subject] = value
-            if all(_holds_in(mask.root, cell, grid) is not False for mask in masks):
+            if all(_holds_in(condition, cell, grid) is not False for condition in conditions):
                 found = below(depth + 1)
                 if found is not None:
                     return found
@@ -233,7 +232,7 @@ class _Cells:
     """The cells to check, and what reading an atom on one of them needs.
 
     ``subjects`` is keyed by ``id(node)``, since condition nodes are unhashable,
-    with the rows read to reach the node; the memo is valid while the masks live.
+    with the rows read to reach the node; the memo is valid while the conditions live.
     """
 
     domains: dict[Subject, list[Cell]]
@@ -241,11 +240,13 @@ class _Cells:
     defaults: Mapping[str, Default]
 
     @classmethod
-    def of(cls, masks: Iterable[Mask], dtypes: Mapping[str, DeclaredDtype], defaults: Mapping[str, Default]) -> _Cells:
+    def of(
+        cls, conditions: Iterable[Expression], dtypes: Mapping[str, DeclaredDtype], defaults: Mapping[str, Default]
+    ) -> _Cells:
         values: dict[Subject, set[_Literal]] = {}
         subjects: dict[tuple[tuple[Lookup, ...], int], Subject] = {}
-        for mask in masks:
-            for node, through in _atoms(mask.atoms, ()):
+        for condition in conditions:
+            for node, through in _read_through(_atoms(condition), ()):
                 for table in _rows_read(node):
                     values.setdefault(Subject('table', table, through=through), set())
                 for label in _labels_read(node):
@@ -342,12 +343,14 @@ def _read_atom(node: Expression, subject: Subject, values: set[_Literal]) -> Non
             _check_expression_comparison(node)
 
 
-def _atoms(atoms: Iterable[Expression], through: tuple[Lookup, ...]) -> Iterator[tuple[Expression, tuple[Lookup, ...]]]:
+def _read_through(
+    atoms: Iterable[Expression], through: tuple[Lookup, ...]
+) -> Iterator[tuple[Expression, tuple[Lookup, ...]]]:
     """Every atom, and every atom a read through a dimension table holds, with the rows read to reach it."""
     for node in atoms:
         yield node, through
         if isinstance(node, Join):
-            yield from _atoms(Mask(node.operand).atoms, (*through, Lookup.of(node.columns)))
+            yield from _read_through(_atoms(node.operand), (*through, Lookup.of(node.columns)))
 
 
 def _rows_read(node: Expression) -> tuple[str, ...]:

@@ -57,7 +57,7 @@ def _expressions(program: Program) -> list[Expression]:
         trees.append(program.objective.expression)
     entries = (*program.constraints.values(), *program.variables.values(), *program.parameters.values())
     trees += [entry.where.root for entry in entries if entry.where is not None]
-    trees += [named.condition.root for named in program.conditions.values()]
+    trees += [named.condition for named in program.conditions.values()]
     trees += [mask.root for _, regions in walk_regions(*trees) for mask in regions]
     return trees
 

@@ -96,7 +96,7 @@ def _printed(program: Program) -> Iterator[Expression]:
         *program.roots,
         *(entry.expression for entry in program.expressions.values()),
         *(link.expression for curve in program.piecewise.values() for link in curve.links),
-        *(named.condition.root for named in program.conditions.values()),
+        *(named.condition for named in program.conditions.values()),
         *(assumption.holds.root for assumption in program.assumptions.values()),
         *(entry.where.root for entry in (*masked, *program.assumptions.values()) if entry.where is not None),
     ]

@@ -672,7 +672,7 @@ class Walk:
     def definition(self, name: str) -> Line:
         """The line defining one named expression, ``symbol = body``, or one named condition, ``symbol ⟺ condition``, over its frame."""
         if (condition := self.program.conditions.get(name)) is not None:
-            frame, relation, body = condition.dims, 'iff', condition.condition.root
+            frame, relation, body = condition.dims, 'iff', condition.condition
         else:
             entry = self.program.expressions[name]
             frame, relation, body = entry.dims, 'equal', entry.expression

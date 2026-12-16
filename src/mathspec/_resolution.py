@@ -26,6 +26,7 @@ from mathspec._resolver import Resolver
 from mathspec._syntax import AndNode, ComparisonNode, NameNode, NotNode, OrNode, nodes
 from mathspec.errors import DimensionError, LanguageError, SchemaError
 from mathspec.program import (
+    And,
     Cases,
     Constant,
     ConstraintSense,
@@ -33,7 +34,9 @@ from mathspec.program import (
     Expression,
     ExpressionReference,
     Mask,
+    Not,
     Region,
+    fold,
     variables_of,
 )
 from mathspec.spec import MissingBySpec
@@ -319,10 +322,10 @@ def mask_of(node: Expression | None) -> Mask | None:
 def remainder(masks: Iterable[Mask]) -> Mask:
     """The region left over, where not one of *masks* holds: the ``otherwise`` arm's mask."""
     first, *rest = masks
-    left = ~first
+    left = Not(first.root)
     for mask in rest:
-        left = left & ~mask
-    return left
+        left = And(left, Not(mask.root))
+    return Mask(left)
 
 
 # ---------------------------------------------------------------------------
@@ -338,7 +341,7 @@ def resolve_condition_text(
     self_variable: str | None = None,
     frame: Iterable[str] | None = None,
 ) -> Expression | None:
-    """Parse and resolve one condition over *frame*, folded as [`Mask`][] folds.
+    """Parse and resolve one condition over *frame*, folded ([`fold`][mathspec.program.fold]).
 
     Returns:
         The typed tree, a mask admitting every row or none as one
@@ -353,7 +356,7 @@ def resolve_condition_text(
         return None
     within = None if frame is None else frozenset(frame)
     resolved = Resolver(ns, context, errors, frame=within, self_variable=self_variable).read(node, 'bool')
-    return None if resolved is None else Mask(resolved).root
+    return None if resolved is None else fold(resolved)
 
 
 def resolve_expression_text(

@@ -76,7 +76,6 @@ from mathspec.program import (
     Join,
     JoinColumns,
     Label,
-    Mask,
     Multiply,
     Negate,
     Not,
@@ -91,6 +90,7 @@ from mathspec.program import (
     WindowSum,
     carries_variable,
     children,
+    fold,
     variables_of,
     walk,
 )
@@ -1024,7 +1024,7 @@ class Resolver:
                 f'It takes only {listed(keys)}.'
             )
             return None
-        return Mask(condition).root
+        return fold(condition)
 
     def _operand_frame(self, call: FunctionCallNode) -> frozenset[str] | None:
         """The frame of the condition *call* reads, or ``None`` where this walk has none.

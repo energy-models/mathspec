@@ -105,6 +105,8 @@ __all__ = [
     'assumption_message',
     'carries_variable',
     'children',
+    'conjuncts',
+    'fold',
     'is_quadratic',
     'parameters_of',
     'variables_of',
@@ -1271,7 +1273,8 @@ class NamedCondition:
     name up here.
     """
 
-    condition: Mask
+    condition: Expression
+    """The condition, folded: an [`Expression`][] of dtype ``bool``."""
     dims: tuple[str, ...]
     """The dimensions of the condition, sorted by name."""
     description: str | None = None
@@ -1785,34 +1788,39 @@ def _names(root: Expression) -> frozenset[str]:
     return frozenset(names)
 
 
-def _conjuncts(where: Expression) -> tuple[Expression, ...]:
-    """The flatten rule behind [`Mask.conjuncts`][]: the conjuncts of ``a AND (b OR c)`` are ``a`` and ``b OR c``."""
-    if isinstance(where, And):
-        return _conjuncts(where.left) + _conjuncts(where.right)
-    return (where,)
+def conjuncts(condition: Expression) -> tuple[Expression, ...]:
+    """The conditions *condition* joins with ``AND``: its ``AND`` spine flattened, stopping at an ``OR`` or a ``NOT``.
 
-
-def _fold(node: Expression) -> Expression:
-    """*node* with every connective a literal or a double negation decides evaluated away.
-
-    The invariant [`Mask`][] applies at construction. A named condition's
-    reference is left whole: its body was folded when the entry was read.
+    The conjuncts of ``a AND (b OR c)`` are ``a`` and ``b OR c``, and a
+    condition that is no ``AND`` is its own one conjunct.
     """
-    if isinstance(node, Not):
-        operand = _fold(node.operand)
+    if isinstance(condition, And):
+        return conjuncts(condition.left) + conjuncts(condition.right)
+    return (condition,)
+
+
+def fold(condition: Expression) -> Expression:
+    """*condition* with every connective that a literal or a double negation decides evaluated away.
+
+    A ``True`` or ``False`` [`Constant`][] stands at the root of the result or
+    nowhere in it. A named condition's reference is left whole: its body was
+    folded when the entry was read. A [`Mask`][] folds its root at construction.
+    """
+    if isinstance(condition, Not):
+        operand = fold(condition.operand)
         if isinstance(operand, Constant):
             return Constant(not operand.value)
         if isinstance(operand, Not):
             return operand.operand
         return Not(operand)
-    if isinstance(node, (And, Or)):
-        return _fold_connective(node)
-    return node
+    if isinstance(condition, (And, Or)):
+        return _fold_connective(condition)
+    return condition
 
 
 def _fold_connective(node: And | Or) -> Expression:
     """An ``AND`` or an ``OR`` with a literal side decided: the literal where it decides, else the other side."""
-    left, right = _fold(node.left), _fold(node.right)
+    left, right = fold(node.left), fold(node.right)
     decides = isinstance(node, Or)
     if isinstance(left, Constant):
         return left if left.value is decides else right
@@ -1837,7 +1845,7 @@ class Mask:
     root: Expression
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, 'root', _fold(self.root))
+        object.__setattr__(self, 'root', fold(self.root))
         _ = self.atoms
 
     @cached_property
@@ -1853,7 +1861,7 @@ class Mask:
     @property
     def conjuncts(self) -> tuple[Expression, ...]:
         """The conditions the mask joins with ``AND`` — its ``AND`` spine flattened, stopping at an ``OR`` or a ``NOT``."""
-        return _conjuncts(self.root)
+        return conjuncts(self.root)
 
     @cached_property
     def names_read(self) -> frozenset[str]:
@@ -1869,18 +1877,6 @@ class Mask:
         from resolved pieces answers exactly as an entry's own does.
         """
         return self.root.dims
-
-    def __invert__(self) -> Mask:
-        """The mask admitting exactly the rows this one refuses — construction folds a double negation or a literal flip."""
-        return Mask(Not(self.root))
-
-    def __and__(self, other: Mask) -> Mask:
-        """Both masks at once — construction absorbs a literal side rather than burying it."""
-        return Mask(And(self.root, other.root))
-
-    def __or__(self, other: Mask) -> Mask:
-        """Either mask — construction absorbs a literal side rather than burying it."""
-        return Mask(Or(self.root, other.root))
 
 
 # --------------------------------------------------------------------------

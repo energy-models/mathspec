@@ -20,7 +20,7 @@ import pytest
 from mathspec import advice, merge, override, to_spec, typeset, typeset_line
 from mathspec._typesetting import FORMATS
 from mathspec.errors import LanguageError
-from mathspec.program import Defined, ExpressionReference, Mask, ParameterReference, VariableReference
+from mathspec.program import Defined, ExpressionReference, ParameterReference, VariableReference, fold
 from tests.fixtures import SMALL_MODEL, varied
 
 #: A unit stands in a period between its build year and its retirement, and
@@ -61,9 +61,7 @@ def test_a_named_condition_stands_where_its_name_is_written_with_its_condition_u
     program = to_spec(CORE).program
     where = program.constraints['cap'].where
     assert where is not None and isinstance(where.root, ExpressionReference), 'the use keeps the name the file wrote'
-    assert where.root.body == program.conditions['stands'].condition.root, (
-        'and carries the condition the entry declares'
-    )
+    assert where.root.body == program.conditions['stands'].condition, 'and carries the condition the entry declares'
     assert program.conditions['stands'].dims == ('generator', 'period'), (
         'a named condition is indexed over the dims its condition reads, sorted by name'
     )
@@ -316,6 +314,5 @@ def test_the_fixtures_are_never_mutated():
 def test_a_named_condition_with_no_declared_frame_takes_the_dims_its_condition_reads():
     spec = to_spec(varied(SMALL_MODEL, **{'conditions.a': 'c > 0 AND flag'}))
     assert spec.program.conditions['a'].dims == ('g',)
-    assert spec.program.conditions['a'].condition == Mask(spec.program.conditions['a'].condition.root), (
-        'the condition is folded'
-    )
+    condition = spec.program.conditions['a'].condition
+    assert condition == fold(condition), 'the condition is folded'

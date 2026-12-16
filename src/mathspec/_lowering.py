@@ -72,6 +72,8 @@ from mathspec.program import (
     Sos,
     Variable,
     VariableReference,
+    _atoms,
+    _names,
     children,
     variables_of,
     walk,
@@ -182,8 +184,7 @@ def _named_conditions(spec: Spec, ns: Namespace, errors: list[str]) -> dict[str,
         named, refusals = ns.condition_entry(name)
         errors.extend(refusals)
         if named is not None:
-            body = Mask(named.body)
-            conditions[name] = NamedCondition(body, body.dims, entry.description)
+            conditions[name] = NamedCondition(named.body, named.body.dims, entry.description)
     return conditions
 
 
@@ -523,7 +524,7 @@ def _existence_tested(condition: Expression) -> list[str]:
     """The variables whose existence *condition* tests, through a named condition, in the order it tests them."""
     return [
         atom.operand.name
-        for atom in Mask(condition).atoms
+        for atom in _atoms(condition)
         if isinstance(atom, Defined) and isinstance(atom.operand, VariableReference)
     ]
 
@@ -539,12 +540,12 @@ def _assumed(
     tried: list[str] = []
     holds = resolve_condition_text(entry.holds, ns, context, tried)
     where = resolve_condition_text(entry.where, ns, f'{context}, where', tried)
-    masks = [Mask(read) for read in (holds, where) if read is not None]
+    reads = [read for read in (holds, where) if read is not None]
     dimensions = ns.spec.dimensions
-    if tried or not any(dimensions[name].members for mask in masks for name in mask.names_read & dimensions.keys()):
+    if tried or not any(dimensions[name].members for read in reads for name in _names(read) & dimensions.keys()):
         errors.extend(tried)
         return holds, where
-    frame = frozenset(dim for mask in masks for dim in mask.dims)
+    frame = frozenset(dim for read in reads for dim in read.dims)
     return (
         resolve_condition_text(entry.holds, ns, context, errors, frame=frame),
         resolve_condition_text(entry.where, ns, f'{context}, where', errors, frame=frame),
