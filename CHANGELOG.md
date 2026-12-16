@@ -13,6 +13,8 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 ## Upcoming version
 
 - feat(language)!: every missing: defaults to refused ([#1138](https://github.com/energy-models/mathspec/pull/1138))
+- fix(api): advice reads a named expression's sum ([#1135](https://github.com/energy-models/mathspec/pull/1135))
+- docs(examples): pypsa loads an infinite line reactance ([#1140](https://github.com/energy-models/mathspec/pull/1140))
 - fix(language): a shift within D[A] is refused ([#1132](https://github.com/energy-models/mathspec/pull/1132))
 - feat(language): an alias reads its dimension's mappings ([#1134](https://github.com/energy-models/mathspec/pull/1134))
 - fix(language): a refusal names the digits 0 to 9 ([#1130](https://github.com/energy-models/mathspec/pull/1130))
