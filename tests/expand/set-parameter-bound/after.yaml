@@ -29,7 +29,7 @@ constraints:
     expression: p >= floor * (pick_seg)
 
 assumptions:
-  pick_bounded:
+  pick_bounds_complete:
     holds: cap AND floor
     where: built
     description: >-
