@@ -77,8 +77,8 @@ from mathspec.program import (
 
 if TYPE_CHECKING:
     from mathspec._resolution import Namespace
-    from mathspec.program import DeclaredDtype, DimensionTable, JoinColumns
-    from mathspec.spec import ParameterSpec, Spec
+    from mathspec.program import DeclaredDtype, DimensionTable
+    from mathspec.spec import ParameterSpec
 
 GIVEN_IN_A_CONDITION = (
     'A given expression may hold a variable, and a condition is read before variables exist — it may test '
@@ -110,18 +110,6 @@ class _Plain(NamedTuple):
 def has_every_row(declared: ParameterSpec) -> bool:
     """Whether *declared* has a row at every coordinate, so its bare name drops none: ``missing:`` refuses every missing row, and no ``where:`` limits it."""
     return set(declared.readings) == {'refused'} and declared.where is None
-
-
-def _may_find_nothing(by: JoinColumns, spec: Spec) -> bool:
-    """Whether the lookup *by* may find no row, or no label, at a coordinate it is read at.
-
-    A spread finds nothing at a combination of member labels that the
-    dimension does not list, which only ``missing: absent`` on the dimension
-    allows.
-    """
-    if by.spreads:
-        return spec.dimensions[by.name].missing == 'absent'
-    return by.table.missing_at(by.dropped) == 'absent'
 
 
 def _any_tuple(name: str, members: tuple[str, ...], outside: list[str]) -> str:
@@ -253,19 +241,6 @@ class ConditionResolver:
             f'missing row, so the bare name is true at every coordinate. {rewrite}'
         )
 
-    def _looked_up(self, call: FunctionCallNode) -> ParameterDefined | None:
-        """The operand of ``at(<name>, by=...)`` where the name is a parameter with every row, or ``None``.
-
-        Read through a lookup that may find nothing, such as a mapping under
-        ``missing: absent``, the bare name is false where the lookup finds
-        nothing, so it tests something. [`_joined`][] refuses it once the
-        read is known to find a row everywhere.
-        """
-        operand = call.args[0] if call.name == 'at' and len(call.args) == 1 else None
-        if not isinstance(operand, NameNode) or self._always_true(operand.name) is None:
-            return None
-        return ParameterDefined(operand.name, self.ns.leaf_dims[operand.name])
-
     def _operand(self, call: FunctionCallNode) -> Mask | None:
         """The one condition *call* reads, held to the keywords [`CONDITION_CALLS`][] gives the operator over a condition.
 
@@ -282,7 +257,11 @@ class ConditionResolver:
                 f'{len(call.args)}. Write {usage}.'
             )
             return None
-        condition = self._looked_up(call) or self._within(self._operand_frame(call)).build(call.args[0])
+        operand = call.args[0]
+        if call.name == 'at' and isinstance(operand, NameNode) and self._always_true(operand.name):
+            condition: Condition | None = ParameterDefined(operand.name, self.ns.leaf_dims[operand.name])
+        else:
+            condition = self._within(self._operand_frame(call)).build(operand)
         if condition is None:
             return None
         keys = [f'{key}=' for key in required]
@@ -445,7 +424,9 @@ class ConditionResolver:
 
         The columns are read by the rules an expression's ``at`` is, so the one
         refusal a file meets for a bad read is the same in a ``where:`` and in
-        an expression.
+        an expression. A bare parameter with every row reaches here unrefused:
+        it is false where the read finds no label, so it is refused only where
+        the read finds one everywhere.
         """
         columns = self._expressions.columns_ref(node.kwargs['by'], 'at', 'by')
         by = None if columns is None else self._expressions.lookup(columns, frozenset(mask.dims))
@@ -458,7 +439,7 @@ class ConditionResolver:
             return None
         if (
             isinstance(mask.root, ParameterDefined)
-            and not _may_find_nothing(by, self.ns.spec)
+            and by.table.missing_at(by.dropped) == 'refused'
             and (always := self._always_true(mask.root.name)) is not None
         ):
             self.errors.append(always)
