@@ -909,13 +909,12 @@ each unit has, says `missing: absent`.
 With `missing: refused`, the legend prints the dimension with $`=`$ in place of
 $`\subseteq`$. mathspec refuses `missing:` on a dimension without `over:`.
 
-### The data contract
+### What the data holds
 
-With data attached, the labels of `connection` are the rows of the source
-named after it, which has one column per member, named after the member, and
-no column of its own name, because the tuple of its members is the label. Each
-mapping of `connection` has [its own source](mappings.md#the-data-contract).
-A tool requires three things of the tuples:
+With data attached, the labels of `connection` are tuples of member labels,
+and the tuple is the label. How the data lays out the tuples and the
+[mappings of `connection`](mappings.md#what-the-data-holds) is the tool's
+choice. A tool requires three things of the tuples:
 
 - Each tuple appears once.
 - Every member is a label of its dimension.
