@@ -199,7 +199,6 @@ def test_the_golden_model_calls_every_operator_in_the_language():
 #: `test_line.py` pins both.
 UNREACHABLE = {
     walk: {
-        'return self.format.cases(self._regions(node, ctx)), _ATOM',
         'assert_never(check)',
         "msg = f'{node!r} is read only inside a comparison or a definedness test'",
         'raise AssertionError(msg)',

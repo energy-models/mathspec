@@ -171,16 +171,11 @@ def _signed_operand(operand: Expression, op: BinaryOperator) -> tuple[Expression
 
 def _unsigned(node: Expression) -> Expression | None:
     """*node* without its leading minus — on the node, or on the first factor of a product it heads — else ``None``."""
-    if isinstance(node, Negate):
-        return node.operand
-    if isinstance(node, Multiply | Divide):
-        first, second = (node.left, node.right) if isinstance(node, Multiply) else (node.numerator, node.divisor)
-        if (head := _unsigned(first)) is not None:
-            return (
-                Multiply(head, second, dims=node.dims)
-                if isinstance(node, Multiply)
-                else Divide(head, second, dims=node.dims)
-            )
+    match node:
+        case Negate(operand=operand):
+            return operand
+        case Multiply(left=first) | Divide(numerator=first) if (head := _unsigned(first)) is not None:
+            return replace(node, left=head) if isinstance(node, Multiply) else replace(node, numerator=head)
     return None
 
 
@@ -619,7 +614,7 @@ class Walk:
         all rows to a solver, and the assumptions in the order a program carries them.
         """
         return [
-            ('Conditions', [self.condition(name) for name in self.program.conditions]),
+            ('Conditions', [self.definition(name) for name in self.program.conditions]),
             ('Variable domains', [self._variable(name) for name in self.program.variables]),
             ('Definitions', [self.definition(name) for name in self.defined()]),
             (
@@ -679,31 +674,18 @@ class Walk:
         ]
 
     def definition(self, name: str) -> Line:
-        """The line defining one named expression, ``symbol = body`` over its frame."""
-        entry = self.program.expressions[name]
-        frame = list(entry.dims)
-        ctx = _Context(self, bound=tuple(frame))
-        if isinstance(entry.expression, Cases):
-            rendered = self.format.cases(self._regions(entry.expression, ctx))
+        """The line defining one named expression, ``symbol = body``, or one named condition, ``symbol ⟺ condition``, over its frame."""
+        if (condition := self.program.conditions.get(name)) is not None:
+            frame, relation, body = condition.dims, 'iff', condition.condition.root
         else:
-            rendered = self._expression(entry.expression, ctx)
-        return Line(
-            label=name,
-            left=ctx.indexed(self.symbols.name[name], frame),
-            right=f'{self._op("equal")} {rendered}',
-            condition=self._for_all(frame, ''),
-        )
-
-    def condition(self, name: str) -> Line:
-        """The line defining one named condition, ``symbol ⟺ condition`` over its frame."""
-        entry = self.program.conditions[name]
-        frame = list(entry.dims)
+            entry = self.program.expressions[name]
+            frame, relation, body = entry.dims, 'equal', entry.expression
         ctx = _Context(self, bound=tuple(frame))
         return Line(
             label=name,
-            left=ctx.indexed(self.symbols.name[name], frame),
-            right=f'{self._op("iff")} {self._expression(entry.condition.root, ctx)}',
-            condition=self._for_all(frame, ''),
+            left=ctx.indexed(self.symbols.name[name], list(frame)),
+            right=f'{self._op(relation)} {self._expression(body, ctx)}',
+            condition=self._for_all(list(frame), ''),
         )
 
     def line(self, name: str) -> Line:
@@ -715,7 +697,7 @@ class Walk:
         program = self.program
         kinds = {
             'named expression': (program.expressions, self.definition),
-            'condition': (program.conditions, self.condition),
+            'condition': (program.conditions, self.definition),
             'constraint': (program.constraints, self._constraint),
             'special ordered set': (program.sos, self._sos),
             'curve': (program.piecewise, self._piecewise),
