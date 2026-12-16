@@ -12,6 +12,7 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 
 ## Upcoming version
 
+- docs(language): a tool chooses how its data is laid out ([#1137](https://github.com/energy-models/mathspec/pull/1137))
 - fix(language): a refusal names the digits 0 to 9 ([#1130](https://github.com/energy-models/mathspec/pull/1130))
 - fix(piecewise): an lp curve guards by what a row reads ([#1129](https://github.com/energy-models/mathspec/pull/1129))
 - fix(language): a cycle refusal names the same cycle ([#1128](https://github.com/energy-models/mathspec/pull/1128))
