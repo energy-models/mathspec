@@ -236,6 +236,14 @@ over. A `Join` under a sum through a dimension table has the dimensions of that 
 A `Join` also opens an index per dropped column (an `Axis`). An axis is not a dimension and is not in `dims`. An
 `ExpressionReference` has the dimensions of its body.
 
+`str()` of an expression node, a condition node or a `Mask` is the text that
+loads to it, such as `at(on, by=g[b])`. The text is printed from the tree, so it
+can differ from what the file wrote. `sum(p)` prints as
+`sum(p, over=[generator, snapshot])`, a whole number prints without a decimal
+point, and a bracket stands only where the text would otherwise read back as a
+different tree. A `Cases` prints as one line of flow YAML: the `dims:`, `cases:`
+and `otherwise:` of the entry that declares it.
+
 A `Join` whose `columns.spreads` is true is
 [`at` by the members of a dimension](language/operators.md#at-by-the-members-of-a-dimension).
 It joins on the dimension, groups by every member, and opens no axis. A tool
@@ -439,6 +447,14 @@ A dimension with members runs over each of its members. A variable over
 
 `spec.to_dict()` returns the spec as plain data, and `spec.to_yaml()` returns
 that data as a file. Both round-trip, so `to_spec(spec.to_dict()) == spec`.
+
+`program.to_dict()` writes a program back as the plain data that `to_spec`
+reads, so `to_spec(program.to_dict()).program == program`. It prints every
+expression and condition from its tree, as `str()` does, and leaves out every
+key at its default, except `version:`, which it always writes. A macro call
+comes back as the text it expands to. It leaves out what a `piecewise:` method
+assumes, which the curve states again. `to_spec(program.to_dict()).to_yaml(canonical=True)` writes the
+program as a file.
 
 `to_yaml()` writes the fields that the file sets, and no others. A default
 that the file states, such as `ordered: false`, is written back, and a default

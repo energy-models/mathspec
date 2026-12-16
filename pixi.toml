@@ -57,6 +57,7 @@ pytest-cov = ">=6"
 # `addopts`: `-x`, `--pdb` and readable single-test output all want one
 # process, and a run of one test file pays the worker startup for nothing.
 pytest-xdist = ">=3.8"
+hypothesis = ">=6"
 # Pinned exactly, because the gate's *output* is the contract: a new release
 # that reports one more thing turns a green branch red without a commit. Held
 # to the same version the lint feature pins ruff to.

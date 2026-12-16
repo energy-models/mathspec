@@ -568,7 +568,7 @@ def _named(name: str, entry: ExpressionSpec, ns: Namespace, errors: list[str]) -
             masks[case_name] = when
         value = resolve_expression_text(case.expression, ns, arm_context, errors, ceiling=None)
         if when is not None and value is not None:
-            regions.append(Region(Mask(when), value))
+            regions.append(Region(Mask(when), value, name=case_name))
     assert entry.otherwise is not None
     fallback = resolve_expression_text(entry.otherwise, ns, case_context(name, None), errors, ceiling=None)
     if len(errors) > found or fallback is None:
