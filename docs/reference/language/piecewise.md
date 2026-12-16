@@ -98,23 +98,25 @@ it an upper bound of `0`: it is then an element that is always zero, and
 `spec.expand('sos')` states the set as one binary variable per element. Under
 `type: 1`, the binary of an element admits that element. Under `type: 2`, it
 admits that element and the next, so it picks the segment between them. An element
-that the binaries do not admit is held at zero, from above and from below. For
-a set `s` over the variable `x` along `d`, let `admitted` be `s_seg` for
-`type: 1`. For `type: 2`, it is `sum_back(s_seg, along=d, window=2)`, and
-`s_seg + s_carry` where `x` has a `where:`. `s_carry` is the binary of the
-segment that ends at an element, carried through the elements the `where:`
-leaves out, so a segment spans them:
+that the binaries do not admit is held at zero, from above and from below.
+Every name the expansion writes starts with the name of the set. For
+`pick_one_size` above, let `admitted` be `pick_one_size_segment`. Under `type: 2`,
+it is `sum_back(pick_one_size_segment, along=size, window=2)`, and
+`pick_one_size_segment + pick_one_size_segment_ending` where `build` has a `where:`.
+`pick_one_size_segment_ending` is the binary of the segment that ends at an
+element, carried through the elements the `where:` leaves out, so a segment
+spans them:
 
-| Written out                                        | What it states                                                                                   |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `s_seg`                                            | a binary variable over the dimensions of `x`, with the `where:` of `x`                           |
-| `s_pick`                                           | `sum(s_seg, over=d) <= 1`: at most one is picked                                                 |
-| `s_nonzero` (`type: 1`), `s_adjacency` (`type: 2`) | `x <= upper * admitted`                                                                          |
-| the same name plus `_below`                        | `x >= lower * admitted`, written only where `lower` is not `0`                                   |
-| `s_bounds_complete`                                | an [assumption](assumptions.md#what-a-set-assumes), written only where a bound may have no value |
-| `s_carry`                                          | a variable over the dimensions of `x`, written only for `type: 2` where `x` has a `where:`       |
-| `s_carry_from`                                     | `s_carry == shift(s_seg, along=d, offset=1)`, where the element before exists                    |
-| `s_carry_through`                                  | `s_carry == shift(s_carry, along=d, offset=1, edge=0)`, where the element before is left out     |
+| Written out                                                                | What it states                                                                                                            |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `pick_one_size_segment`                                                    | a binary variable over the dimensions of `build`, with the `where:` of `build`                                            |
+| `pick_one_size_at_most_one`                                                | `sum(pick_one_size_segment, over=size) <= 1`: at most one is picked                                                       |
+| `pick_one_size_nonzero` (`type: 1`), `pick_one_size_adjacency` (`type: 2`) | `build <= upper * admitted`                                                                                               |
+| the same name plus `_below`                                                | `build >= lower * admitted`, written only where `lower` is not `0`                                                        |
+| `pick_one_size_bounds_complete`                                            | an [assumption](assumptions.md#what-a-set-assumes), written only where a bound may have no value                          |
+| `pick_one_size_segment_ending`                                             | a variable over the dimensions of `build`, written only for `type: 2` where `build` has a `where:`                        |
+| `pick_one_size_segment_ending_from`                                        | `pick_one_size_segment_ending == shift(pick_one_size_segment, along=size, offset=1)`, where the element before exists     |
+| `pick_one_size_segment_ending_through`                                     | `pick_one_size_segment_ending == shift(pick_one_size_segment_ending, along=size, offset=1, edge=0)`, where it is left out |
 
 Each command below prints the spec above with its set written out:
 
@@ -135,11 +137,11 @@ Each command below prints the spec above with its set written out:
 The output of each command contains these two rows:
 
 ```math
-\sum_{i \in \mathcal{I}} \mathit{pick\_one\_size\_seg}_{s,i} \le 1 \qquad \forall\, s \in \mathcal{S}
+\sum_{i \in \mathcal{I}} \mathit{pick\_one\_size\_segment}_{s,i} \le 1 \qquad \forall\, s \in \mathcal{S}
 ```
 
 ```math
-\mathit{build}_{s,i} \le \mathrm{max\_build}_{i} \cdot \mathit{pick\_one\_size\_seg}_{s,i} \qquad \forall\, s \in \mathcal{S},\ i \in \mathcal{I}
+\mathit{build}_{s,i} \le \mathrm{max\_build}_{i} \cdot \mathit{pick\_one\_size\_segment}_{s,i} \qquad \forall\, s \in \mathcal{S},\ i \in \mathcal{I}
 ```
 
 The lower bound of `build` is `0`, so the expansion writes no
@@ -169,13 +171,13 @@ With data attached, a tool refuses a `max_build` that has no row at an element
 of the set. Under the default `missing: refused`, every size already has a row,
 and the set adds no assumption.
 
-mathspec also refuses a name that the expansion writes when the file already declares it, such as a variable `pick_one_size_seg`:
+mathspec also refuses a name that the expansion writes when the file already declares it, such as a variable `pick_one_size_segment`:
 
 ```text
-Sos 'pick_one_size': its expansion writes variable 'pick_one_size_seg', which this file already declares under 'variables:'. Rename one of them.
+Sos 'pick_one_size': its expansion writes variable 'pick_one_size_segment', which this file already declares under 'variables:'. Rename one of them.
 ```
 
-`pick_one_size_seg` is the name of the binary variable that the expansion
+`pick_one_size_segment` is the name of the binary variable that the expansion
 writes.
 
 !!! info "See also"
@@ -227,7 +229,7 @@ Under the default `method`, the expansion writes a weight in [0, 1] per
 breakpoint and a row that makes the weights sum to one. It also writes one row
 per link, which ties the expression of the link to the weighted breakpoints.
 The weights get an [`sos:`](#sos) entry, written out as one binary per
-breakpoint in `chp_seg` and the rows `chp_pick` and `chp_adjacency`. Those rows
+breakpoint in `chp_segment` and the rows `chp_at_most_one` and `chp_adjacency`. Those rows
 require that only the weights of one segment are non-zero. Each other method
 writes other rows ([`method`](#method)).
 
@@ -536,7 +538,7 @@ Only a generator where `has_curve` is true has a curve. For any other
 generator, the expansion writes no weights and no row that ties `p` or
 `op_cost` to a curve. There `p` and `op_cost` are free, and `bp_x` and `bp_y`
 need no rows. Under `adjacency`, and under `sos2` once its set is written out,
-the row `cost_curve_pick` still exists there. At that generator it states that
+the row `cost_curve_at_most_one` still exists there. At that generator it states that
 a sum of no binaries is at most 1.
 
 A coordinate outside the `where:` has no curve. A coordinate with an

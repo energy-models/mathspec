@@ -12,7 +12,7 @@ ordered set of type 2).
 
 The two pages print the same math. They differ in what
 `spec.expand('piecewise')` writes. Here it writes the weights and an `sos:`
-entry over them, in place of the binary `cost_curve_seg` and its two rows.
+entry over them, in place of the binary `cost_curve_segment` and its two rows.
 
 <!-- gallery:begin -->
 ```yaml

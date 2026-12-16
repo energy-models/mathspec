@@ -56,23 +56,29 @@ class Emitted:
     share: type 2 admits an element in either half of one segment, and type 1
     admits it alone. ``below`` is the same row from underneath, written only
     where the element may be nonzero below zero, and ``bounds_complete`` is the
-    assumption, written only where a bound may have no value. ``carry`` and
-    its two rows are written only for type 2 over a variable with a
+    assumption, written only where a bound may have no value. ``segment_ending``
+    and its two rows are written only for type 2 over a variable with a
     ``where:``, where an element's neighbour is the element before it that
     exists.
     """
 
-    seg: str
-    pick: str
+    segment: str
+    at_most_one: str
     link: str
     bounds_complete: str
-    carry: str
+    segment_ending: str
 
     @classmethod
     def of(cls, name: str, sos_type: SosType) -> Emitted:
         """The names set *name* of *sos_type* writes."""
         admits = 'adjacency' if sos_type == 2 else 'nonzero'
-        return cls(f'{name}_seg', f'{name}_pick', f'{name}_{admits}', f'{name}_bounds_complete', f'{name}_carry')
+        return cls(
+            f'{name}_segment',
+            f'{name}_at_most_one',
+            f'{name}_{admits}',
+            f'{name}_bounds_complete',
+            f'{name}_segment_ending',
+        )
 
     @property
     def below(self) -> str:
@@ -80,21 +86,21 @@ class Emitted:
         return f'{self.link}_below'
 
     @property
-    def carry_from(self) -> str:
-        """The carry row where the element before exists."""
-        return f'{self.carry}_from'
+    def seg_ending_from(self) -> str:
+        """The ``segment_ending`` row where the element before exists."""
+        return f'{self.segment_ending}_from'
 
     @property
-    def carry_through(self) -> str:
-        """The carry row where the element before is left out."""
-        return f'{self.carry}_through'
+    def seg_ending_through(self) -> str:
+        """The ``segment_ending`` row where the element before is left out."""
+        return f'{self.segment_ending}_through'
 
     @property
     def by_kind(self) -> tuple[tuple[str, tuple[str, ...]], ...]:
         """Each name by the kind of entry it would collide with."""
         return (
-            ('variable', (self.seg, self.carry)),
-            ('constraint', (self.pick, self.link, self.below, self.carry_from, self.carry_through)),
+            ('variable', (self.segment, self.segment_ending)),
+            ('constraint', (self.at_most_one, self.link, self.below, self.seg_ending_from, self.seg_ending_through)),
             ('assumption', (self.bounds_complete,)),
         )
 
@@ -134,7 +140,7 @@ def emit(raw: dict[str, object], name: str) -> None:
     dims = list(declared.dims)
     emitted = Emitted.of(name, entry.type)
 
-    section(raw, 'variables')[emitted.seg] = {
+    section(raw, 'variables')[emitted.segment] = {
         'dims': dims,
         **({'where': declared.where} if declared.where else {}),
         'domain': 'binary',
@@ -142,15 +148,15 @@ def emit(raw: dict[str, object], name: str) -> None:
     }
     constraints = section(raw, 'constraints')
     if entry.type == 1:
-        admitted = emitted.seg
+        admitted = emitted.segment
     elif declared.where:
-        admitted = f'{emitted.seg} + {emitted.carry}'
-        _carry(raw, emitted, variable, over, dims)
+        admitted = f'{emitted.segment} + {emitted.segment_ending}'
+        _segment_ending(raw, emitted, variable, over, dims)
     else:
-        admitted = f'sum_back({emitted.seg}, along={over}, window=2)'
-    constraints[emitted.pick] = {
+        admitted = f'sum_back({emitted.segment}, along={over}, window=2)'
+    constraints[emitted.at_most_one] = {
         'dims': [d for d in dims if d != over],
-        'expression': f'sum({emitted.seg}, over={over}) <= 1',
+        'expression': f'sum({emitted.segment}, over={over}) <= 1',
     }
     below, above = _coefficients(declared)
     constraints[emitted.link] = {'dims': dims, 'expression': f'{variable} <= {_scaled(above, admitted)}'}
@@ -158,30 +164,30 @@ def emit(raw: dict[str, object], name: str) -> None:
         constraints[emitted.below] = {'dims': dims, 'expression': f'{variable} >= {_scaled(below, admitted)}'}
 
 
-def _carry(raw: dict[str, object], emitted: Emitted, variable: str, over: str, dims: list[str]) -> None:
+def _segment_ending(raw: dict[str, object], emitted: Emitted, variable: str, over: str, dims: list[str]) -> None:
     """Write, at each position, the binary of the segment that ends there, carried through the elements left out.
 
-    An element the ``where:`` of *variable* leaves out is not an element, so the
-    two either side of it are consecutive. ``shift`` reads the position
-    before, which may be left out, so the carry passes that position's own
-    carry on instead, and is 0 before the first element.
+    An element the ``where:`` of *variable* leaves out is not in the set, so
+    the two either side of it are consecutive. ``shift`` reads the position
+    before, which may be left out, so there the row passes that position's
+    own ``segment_ending`` on instead, and it is 0 before the first element.
     """
-    section(raw, 'variables')[emitted.carry] = {
+    section(raw, 'variables')[emitted.segment_ending] = {
         'dims': dims,
         'bounds': {'lower': 0, 'upper': 1},
         'description': 'the binary of the segment that ends at this element, carried through the elements left out',
     }
-    before = f'shift({variable}, along={over}, offset=1)'
+    exists_before = f'shift({variable}, along={over}, offset=1)'
     constraints = section(raw, 'constraints')
-    constraints[emitted.carry_from] = {
+    constraints[emitted.seg_ending_from] = {
         'dims': dims,
-        'where': before,
-        'expression': f'{emitted.carry} == shift({emitted.seg}, along={over}, offset=1)',
+        'where': exists_before,
+        'expression': f'{emitted.segment_ending} == shift({emitted.segment}, along={over}, offset=1)',
     }
-    constraints[emitted.carry_through] = {
+    constraints[emitted.seg_ending_through] = {
         'dims': dims,
-        'where': f'NOT {before}',
-        'expression': f'{emitted.carry} == shift({emitted.carry}, along={over}, offset=1, edge=0)',
+        'where': f'NOT {exists_before}',
+        'expression': f'{emitted.segment_ending} == shift({emitted.segment_ending}, along={over}, offset=1, edge=0)',
     }
 
 
@@ -203,19 +209,19 @@ def assumptions_of(name: str, spec: Spec, lowered: Variable) -> dict[str, Assump
     """
     variable = spec.sos[name].variable
     declared = spec.variables[variable]
-    whole = {parameter for parameter, entry in spec.parameters.items() if has_every_row(entry)}
+    everywhere = {parameter for parameter, entry in spec.parameters.items() if has_every_row(entry)}
     sides = ((declared.bounds.upper, lowered.upper), (declared.bounds.lower, lowered.lower))
-    held = {
-        text: found
+    conditions = {
+        text: needed
         for text, bound in sides
-        if isinstance(text, str) and bound is not None and (found := list(_defined(text, bound, whole)))
+        if isinstance(text, str) and bound is not None and (needed := list(_where_defined(text, bound, everywhere)))
     }
-    if not held:
+    if not conditions:
         return {}
-    quoted = ' and '.join(f"'{text}'" for text in held)
+    quoted = ' and '.join(f"'{text}'" for text in conditions)
     return {
         Emitted.of(name, spec.sos[name].type).bounds_complete: AssumptionSpec(
-            holds=' AND '.join(dict.fromkeys(c for conditions in held.values() for c in conditions)),
+            holds=' AND '.join(dict.fromkeys(c for needed in conditions.values() for c in needed)),
             where=declared.where,
             description=f"sos '{name}': each element of '{variable}' is linked to its binary through {quoted}, "
             'and where that has no value the set does not hold the element at zero. Attach a row at every '
@@ -224,10 +230,10 @@ def assumptions_of(name: str, spec: Spec, lowered: Variable) -> dict[str, Assump
     }
 
 
-def _defined(text: str, bound: Expression, whole: Collection[str]) -> Iterator[str]:
+def _where_defined(text: str, bound: Expression, everywhere: Collection[str]) -> Iterator[str]:
     """The conditions true where *bound*, written *text*, has a value, each one only where the data may give none.
 
-    A parameter in *whole* has a row everywhere, and a lookup with a fill has
+    A parameter in *everywhere* has a row everywhere, and a lookup with a fill has
     a value everywhere, so neither needs a condition. A lookup through a
     mapping that may give no label needs one condition for the label and one
     for the parameter it reads there.
@@ -236,10 +242,10 @@ def _defined(text: str, bound: Expression, whole: Collection[str]) -> Iterator[s
     if isinstance(bound, Join):
         if bound.fill is not None:
             return
-        if (found := labelled(bound.columns)) is not None:
-            yield found
+        if (label := labelled(bound.columns)) is not None:
+            yield label
         read = bound.operand
-    if isinstance(read, ParameterReference) and read.name not in whole:
+    if isinstance(read, ParameterReference) and read.name not in everywhere:
         yield text
 
 
@@ -247,7 +253,7 @@ def _scaled(factor: Coefficient, admitted: str) -> str:
     """The binaries an element is admitted by, times *factor*.
 
     A coefficient of 1 is left out. It is the common one — a weight and a binary
-    are both bounded by 1 — and ``x <= 1 * (seg)`` is a factor every reader of
+    are both bounded by 1 — and ``x <= 1 * (segment)`` is a factor every reader of
     the row has to work out means nothing.
     """
     return f'({admitted})' if factor == 1.0 else f'{factor} * ({admitted})'
