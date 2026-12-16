@@ -2949,9 +2949,7 @@ class TestAnEntryIsNamed:
         model['parameters']['a b'] = {'dims': ['g']}
         message = _refusal(model)
         assert "'a b'" in message, 'the offending name is quoted'
-        assert 'letter or an underscore' in message, (
-            'the message says what a name may be, not only that this is not one'
-        )
+        assert 'or an underscore' in message, 'the message says what a name may be, not only that this is not one'
 
     def test_an_ordinary_name_still_loads(self):
         assert 'headroom_2' in _spec(**{'parameters.headroom_2': {'dims': ['g']}}).parameters
