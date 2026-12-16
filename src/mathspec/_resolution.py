@@ -67,7 +67,8 @@ def dimension_tables_of(spec: Spec) -> dict[str, DimensionTable]:
 
     The key of a dimension table is the dimension itself. Its non-key columns
     are the [`fixed_columns`][mathspec._dimensions.fixed_columns], each named
-    after its dimension, and its mappings, each named as the file names it. A mapping under
+    after its dimension, and its mappings, each named as the file names it. An
+    alias has no mappings of its own, and reads those of its dimension. A mapping under
     ``missing: absent`` is [`partial`][mathspec.program.DimensionTable.partial]. A
     dimension with members also has the [`flat`][mathspec.program.DimensionTable.flat]
     view of the same dimension table, whose key is the members. A subject that is no
@@ -75,7 +76,7 @@ def dimension_tables_of(spec: Spec) -> dict[str, DimensionTable]:
     """
     tables: dict[str, DimensionTable] = {}
     for name, d in spec.dimensions.items():
-        mappings = spec.mappings.get(name, Frozen({}))
+        mappings = spec.mappings.get(d.alias or name, Frozen({}))
         fixed = tuple((c, c) for c in fixed_columns(name, spec))
         if not (fixed or mappings):
             continue
