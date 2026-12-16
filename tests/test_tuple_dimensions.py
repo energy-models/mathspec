@@ -143,7 +143,7 @@ def test_a_bound_reads_a_parameter_of_a_member():
 def test_a_condition_compares_a_member_label():
     spec = to_spec(varied(MODEL, **{'variables.flow.where': "connection[unit] == 'gas'"}))
     (atom,) = spec.program.variables['flow'].where.atoms
-    assert atom == Comparison(_label('unit', ('connection',)), '==', Constant('gas', dims=()))
+    assert atom == Comparison(_label('unit', ('connection',)), '==', Constant('gas'))
 
 
 #: A second tuple dimension that shares `unit` with `connection`, and an entry over each.
@@ -1532,7 +1532,7 @@ def test_a_dimension_with_members_has_a_view_keyed_by_its_members():
         ),
         pytest.param(
             "connection[bus] == 'north'",
-            Comparison(_label('bus', _OVER_PAIRS), '==', Constant('north', dims=())),
+            Comparison(_label('bus', _OVER_PAIRS), '==', Constant('north')),
             id='a-mapping-compared-with-a-label',
         ),
         pytest.param(

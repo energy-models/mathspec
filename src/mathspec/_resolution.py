@@ -18,7 +18,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Literal, cast, get_args
 
 from mathspec._degree import check_expression
-from mathspec._dimensions import sorted_dims
 from mathspec._exclusivity import overlapping
 from mathspec._frozen import Frozen
 from mathspec._grammar import NO_INFINITY, parse
@@ -219,7 +218,7 @@ class Namespace:
                     f'Delete it, or write the condition over the data.'
                 )
             elif body is not None:
-                node = ExpressionReference(name, body, dims=body.dims)
+                node = ExpressionReference(name, body)
             self._loading.pop()
             self._conditions[name, over] = (node, tuple(errors))
         return self._conditions[name, over]
@@ -467,7 +466,7 @@ def _named(name: str, entry: ExpressionSpec, ns: Namespace, errors: list[str]) -
     if not entry.cases:
         assert entry.expression is not None
         body = resolve_expression_text(entry.expression, ns, context, errors, ceiling=None)
-        return None if body is None else ExpressionReference(name, body, dims=body.dims)
+        return None if body is None else ExpressionReference(name, body)
 
     found = len(errors)
     regions, masks = _regions(name, entry, ns, errors)
@@ -479,9 +478,7 @@ def _named(name: str, entry: ExpressionSpec, ns: Namespace, errors: list[str]) -
     if len(errors) > found:
         return None
     left_over = Region(remainder(region.when for region in regions), fallback)
-    every = (*regions, left_over)
-    cases = Cases(every, dims=sorted_dims(*(r.value.dims for r in every), *(r.when.dims for r in every)))
-    return ExpressionReference(name, cases, dims=cases.dims)
+    return ExpressionReference(name, Cases((*regions, left_over)))
 
 
 def _regions(

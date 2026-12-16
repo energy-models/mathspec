@@ -68,9 +68,9 @@ def check_node(node: Sum | Join | Translate | WindowSum, spec: Spec, context: st
                     )
                 )
     elif isinstance(node, Join) and node.dtype == 'bool':
-        join_dims(node.columns, inner, context, 'the condition', spec)
+        join_dims(node, context, 'the condition', spec)
     elif isinstance(node, Join):
-        join_dims(node.columns, inner, context, 'the expression', spec, spelled(node.operand))
+        join_dims(node, context, 'the expression', spec, spelled(node.operand))
     else:
         verb = 'shift' if isinstance(node, Translate) else 'sum_back'
         if node.along not in inner:
@@ -118,10 +118,8 @@ def _sum_rewrite(summed: str, node: Sum, inner: frozenset[str], spec: Spec) -> s
     return None
 
 
-def join_dims(
-    columns: JoinColumns, inner: frozenset[str], context: str, operand: str, spec: Spec, read: str = '<operand>'
-) -> frozenset[str]:
-    """The dims *inner* has once *columns* joins it: the dims joined on go, and those grouped by arrive.
+def join_dims(join: Join, context: str, operand: str, spec: Spec, read: str = '<operand>') -> None:
+    """Hold *join* to the dims it joins on and the dims it leaves: those joined on go, and those grouped by arrive.
 
     The call a refusal quotes is ``at`` where each group is one row, and
     ``sum`` otherwise; *read* is the operand's text, which a rewrite wraps.
@@ -130,15 +128,15 @@ def join_dims(
         DimensionError: *operand* lacks a dim the call joins on, already
             carries one it adds, or would pair tuples that disagree on a member.
     """
+    columns, inner = join.columns, frozenset(join.operand.dims)
     named = columns.dropped if columns.one_row_per_group else columns.added
     call = f'{"at" if columns.one_row_per_group else "sum"}(by={columns.name}[{", ".join(named)}])'
     if (refusal := _join_refusal(columns, inner, context, operand, call, spec)) is not None:
         raise DimensionError(refusal)
     _check_joined(call, columns, inner, context)
-    result = joined(columns, inner)
+    result = frozenset(join.dims)
     if (refusal := _joined_overlaps(columns, inner, result, f'{context}: {call}', operand, spec, read)) is not None:
         raise DimensionError(refusal)
-    return result
 
 
 def _join_refusal(
@@ -293,11 +291,6 @@ def keyed(group: list[str], spec: Spec) -> str:
 def sorted_dims(*dims: Iterable[str]) -> tuple[str, ...]:
     """Every dim in *dims*, once, sorted by name: what a node states as ``dims``."""
     return tuple(sorted(set().union(*dims)))
-
-
-def joined(columns: JoinColumns, inner: Iterable[str]) -> frozenset[str]:
-    """The dims a join on *columns* leaves of *inner*: the dims joined on go, and the dims grouped by arrive."""
-    return (frozenset(inner) - set(columns.joined_dims)) | set(columns.grouped_dims)
 
 
 def _check_joined(call: str, use: JoinColumns | Partition, inner: frozenset[str], context: str) -> None:

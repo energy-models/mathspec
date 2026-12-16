@@ -22,7 +22,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Literal, NamedTuple, assert_never, cast
 
 from mathspec._degree import calls_dual, check_expression, zero_divisor_refusals
-from mathspec._dimensions import check_meeting, check_node, joined, operand_over, sorted_dims
+from mathspec._dimensions import check_meeting, check_node, operand_over, sorted_dims
 from mathspec._grammar import (
     AMOUNTS,
     BUILTINS,
@@ -212,16 +212,16 @@ class Resolver:
             case FunctionCallNode():
                 return self._condition_call(node) if boolean else self._call(node)
             case NumberNode() if not boolean:
-                return Constant(node.value, dims=())
+                return Constant(node.value)
             case UnaryOperatorNode() if not boolean:
                 operand = self.read(node.operand, 'float')
                 if operand is None:
                     return None
-                return Negate(operand, dims=operand.dims) if node.op == '-' else operand
+                return Negate(operand) if node.op == '-' else operand
             case BinaryOperatorNode() if not boolean:
                 return self._binary(node)
             case BooleanNode() if boolean:
-                return Constant(node.value, dims=())
+                return Constant(node.value)
             case ComparisonNode() if boolean:
                 return self._comparison(node)
             case ColumnsNode() if boolean:
@@ -236,18 +236,17 @@ class Resolver:
         left, right = self.read(node.left, 'float'), self.read(node.right, 'float')
         if left is None or right is None or self.met(left, right, str(node)):
             return None
-        dims = sorted_dims(left.dims, right.dims)
         match node.op:
             case '+':
-                return Add(left, right, dims=dims)
+                return Add(left, right)
             case '-':
-                return Add(left, Negate(right, dims=right.dims), dims=dims)
+                return Add(left, Negate(right))
             case '*':
-                return Multiply(left, right, dims=dims)
+                return Multiply(left, right)
             case '/':
-                return Divide(left, right, dims=dims)
+                return Divide(left, right)
             case '**':
-                return Power(left, right, dims=dims)
+                return Power(left, right)
             case _:
                 assert_never(node.op)
 
@@ -392,12 +391,11 @@ class Resolver:
 
     def _sum_node(self, operand: Expression, over: tuple[Axis, ...]) -> Sum | None:
         """A [`Sum`][mathspec.program.Sum] over *over*, which removes the dims its plain axes name; a join's axes are no dims."""
-        closed = {axis.dimension for axis in over if axis.column is None}
-        return self._checked(Sum(operand, over, dims=tuple(d for d in operand.dims if d not in closed)))
+        return self._checked(Sum(operand, over))
 
     def _joined(self, operand: Expression, columns: JoinColumns) -> Join | None:
         """A [`Join`][mathspec.program.Join] of *operand* on *columns*, over the dims the join leaves."""
-        return self._checked(Join(operand, columns, dims=sorted_dims(joined(columns, operand.dims))))
+        return self._checked(Join(operand, columns))
 
     def _checked[N: Sum | Join | Translate | WindowSum](self, node: N) -> N | None:
         """*node*, or ``None`` with its refusal appended where it breaks the dim rule of its operator."""
@@ -429,9 +427,7 @@ class Resolver:
             assert offset is not None
             if not self._check_edge(operand, offset, wrap=wrap, fill=fill):
                 return None
-            return self._checked(
-                Translate(operand, along, offset, wrap=wrap, fill=fill, partition=partition, dims=operand.dims)
-            )
+            return self._checked(Translate(operand, along, offset, wrap=wrap, fill=fill, partition=partition))
         if fill is not None:
             self.errors.append(
                 f"{self.context}: sum_back(edge=...) takes 'wrap' or nothing. To add a constant, "
@@ -440,7 +436,7 @@ class Resolver:
             return None
         width = amounts['window']
         assert width is not None
-        return self._checked(WindowSum(operand, along, width, wrap=wrap, partition=partition, dims=operand.dims))
+        return self._checked(WindowSum(operand, along, width, wrap=wrap, partition=partition))
 
     def _check_edge(self, operand: Expression, offset: int | str, *, wrap: bool, fill: float | None) -> bool:
         """What a ``shift``'s ``edge=`` may say, and where saying nothing is an answer, each rule decidable from the file.
@@ -1163,7 +1159,7 @@ class Resolver:
         if refusal := unordered(context, f'shift(<condition>, along={along.name})', along.name, self.ns.spec):
             self.errors.append(refusal)
             return None
-        return Translate(operand, along.name, int(offset.value), wrap=False, dims=operand.dims)
+        return Translate(operand, along.name, int(offset.value), wrap=False)
 
     def _looked_up(self, node: FunctionCallNode, operand: Expression) -> Join | None:
         """``at(<condition>, by=dimension[column])``, its columns read by the rules an expression's ``at`` is."""
@@ -1185,7 +1181,7 @@ class Resolver:
                 f'condition does not read. {rewrite}'
             )
             return None
-        return Comparison(Count(operand, over), node.op, Constant(value.value, dims=()))
+        return Comparison(Count(operand, over), node.op, Constant(value.value))
 
     def _count_dims(self, call: FunctionCallNode) -> tuple[str, ...] | None:
         """The dimensions a count runs ``over=``, sorted, each declared and named once."""
@@ -1381,7 +1377,7 @@ class Resolver:
             frame = self.frame or frozenset()
             if columns is None or (partition := self.partition(columns, 'position', dimension, frame)) is None:
                 return None
-        return Comparison(Position(dimension, partition), node.op, Constant(position, dims=()))
+        return Comparison(Position(dimension, partition), node.op, Constant(position))
 
     def _plain_comparison(self, plain: _Plain) -> Expression | None:
         """``name <op> literal``, or ``table <op> table``; a bare undeclared word on the right is the label it spells."""
@@ -1401,11 +1397,11 @@ class Resolver:
                 if typed is not None:
                     dtype = cast('ParameterDtype', ns.dtypes[left.name])
                     read = ParameterReference(left.name, dims=ns.leaf_dims[left.name], dtype=dtype)
-                    return Comparison(read, op, Constant(typed, dims=()))
+                    return Comparison(read, op, Constant(typed))
             case 'dimension':
                 if (typed := self._checked_value(left, op, value, ns.dtypes[left.name], left.name)) is not None:
                     label = Label(left.name, dims=(left.name,), dtype=cast('DimensionDtype', ns.dtypes[left.name]))
-                    return Comparison(label, op, Constant(typed, dims=()))
+                    return Comparison(label, op, Constant(typed))
             case 'table':
                 return self._table_comparison(left, op, value)
             case _ if left.name in ns.spec.given.expressions:
@@ -1513,7 +1509,7 @@ class Resolver:
         labelled = shape.dim(column)
         if (typed := self._checked_value(left, op, value, self.ns.dtypes[labelled], labelled)) is None:
             return None
-        return Comparison(self._label(left.name, shape, column), op, Constant(typed, dims=()))
+        return Comparison(self._label(left.name, shape, column), op, Constant(typed))
 
     def _typed_literal(
         self, left: _Entry, op: ComparisonOperator, value: float | str, dtype: DeclaredDtype

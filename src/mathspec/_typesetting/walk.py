@@ -346,9 +346,7 @@ class Walk:
         precedence = _PRECEDENCE[op]
         operand = self._substitute(node.right)
         if op == '+' and isinstance(operand, Add):
-            head = {*node.left.dims, *operand.left.dims}
-            joined = Add(node.left, operand.left, dims=tuple(d for d in node.dims if d in head))
-            return self._binary(Add(joined, operand.right, dims=node.dims), ctx)
+            return self._binary(Add(Add(node.left, operand.left), operand.right), ctx)
         left = self._expression(node.left, ctx, need=precedence)
         operand, op = _signed_operand(operand, op)
         negated_factor = op == '*' and isinstance(operand, Negate)

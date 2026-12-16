@@ -799,7 +799,7 @@ class TestPositionResolves:
         assert isinstance(node, Comparison)
         assert isinstance(node.left, Position)
         assert node.left.dimension == 'snapshot'
-        assert node.right == Constant(position, dims=())
+        assert node.right == Constant(position)
         assert (node.left.partition.name if node.left.partition is not None else None) == by
 
     @pytest.mark.parametrize(

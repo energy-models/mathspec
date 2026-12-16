@@ -206,7 +206,6 @@ class Constant:
     """
 
     value: float | str | bool | datetime.date
-    dims: tuple[str, ...] = field(kw_only=True)
 
     @property
     def dtype(self) -> DeclaredDtype:
@@ -222,6 +221,11 @@ class Constant:
                 return 'float'
             case _:
                 return 'datetime'
+
+    @cached_property
+    def dims(self) -> tuple[str, ...]:
+        """None: a literal is the same at every coordinate."""
+        return ()
 
 
 @dataclass(frozen=True)
@@ -267,16 +271,24 @@ class Dual:
 @dataclass(frozen=True)
 class Negate:
     operand: Expression
-    dims: tuple[str, ...] = field(kw_only=True)
     dtype: ClassVar[DeclaredDtype] = 'float'
+
+    @cached_property
+    def dims(self) -> tuple[str, ...]:
+        """The operand's dims."""
+        return self.operand.dims
 
 
 @dataclass(frozen=True)
 class Add:
     left: Expression
     right: Expression
-    dims: tuple[str, ...] = field(kw_only=True)
     dtype: ClassVar[DeclaredDtype] = 'float'
+
+    @cached_property
+    def dims(self) -> tuple[str, ...]:
+        """Every dim either operand carries, sorted by name."""
+        return _union(self.left, self.right)
 
 
 @dataclass(frozen=True)
@@ -289,8 +301,12 @@ class Multiply:
 
     left: Expression
     right: Expression
-    dims: tuple[str, ...] = field(kw_only=True)
     dtype: ClassVar[DeclaredDtype] = 'float'
+
+    @cached_property
+    def dims(self) -> tuple[str, ...]:
+        """Every dim either factor carries, sorted by name."""
+        return _union(self.left, self.right)
 
 
 @dataclass(frozen=True)
@@ -304,8 +320,12 @@ class Power:
 
     base: Expression
     exponent: Expression
-    dims: tuple[str, ...] = field(kw_only=True)
     dtype: ClassVar[DeclaredDtype] = 'float'
+
+    @cached_property
+    def dims(self) -> tuple[str, ...]:
+        """Every dim the base or the exponent carries, sorted by name."""
+        return _union(self.base, self.exponent)
 
 
 @dataclass(frozen=True)
@@ -314,8 +334,12 @@ class Divide:
 
     numerator: Expression
     divisor: Expression
-    dims: tuple[str, ...] = field(kw_only=True)
     dtype: ClassVar[DeclaredDtype] = 'float'
+
+    @cached_property
+    def dims(self) -> tuple[str, ...]:
+        """Every dim the numerator or the divisor carries, sorted by name."""
+        return _union(self.numerator, self.divisor)
 
 
 @dataclass(frozen=True)
@@ -361,8 +385,12 @@ class Sum:
 
     operand: Expression
     over: tuple[Axis, ...]
-    dims: tuple[str, ...] = field(kw_only=True)
     dtype: ClassVar[DeclaredDtype] = 'float'
+
+    @cached_property
+    def dims(self) -> tuple[str, ...]:
+        """The operand's dims less those its plain axes name; a join's axis is no dim."""
+        return tuple(d for d in self.operand.dims if d not in {a.dimension for a in self.over if a.column is None})
 
 
 @dataclass(frozen=True)
@@ -387,14 +415,13 @@ class Join:
     labels that is no label of the dimension, where the ``Sum`` over the same
     join is 0.
 
-    An axis is never a dim: a join that opens axes states the ``dims`` of the
+    An axis is never a dim: a join that opens axes has the ``dims`` of the
     sum that closes them, and that sum removes only the dims its plain axes
     name.
     """
 
     operand: Expression
     columns: JoinColumns
-    dims: tuple[str, ...] = field(kw_only=True)
     fill: float | None = field(default=None, kw_only=True)
     """What ``at(x, by=…, missing=)`` stands for where the bare ``Join`` is absent: where the dimension table has no row
     for the coordinate, where the row reads a coordinate the operand lacks, or where the operand is absent there.
@@ -406,6 +433,12 @@ class Join:
     def dtype(self) -> DeclaredDtype:
         """The operand's: a value read through the dimension table, or a condition read there."""
         return self.operand.dtype
+
+    @cached_property
+    def dims(self) -> tuple[str, ...]:
+        """The operand's dims less those joined on, and the dims grouped by, sorted by name."""
+        columns = self.columns
+        return tuple(sorted({*(d for d in self.operand.dims if d not in columns.joined_dims), *columns.grouped_dims}))
 
 
 @dataclass(frozen=True)
@@ -433,12 +466,16 @@ class Translate:
     wrap: bool
     fill: float | None = None
     partition: Partition | None = None
-    dims: tuple[str, ...] = field(kw_only=True)
 
     @property
     def dtype(self) -> DeclaredDtype:
         """The operand's: a value read back along the dimension, or a condition read there."""
         return self.operand.dtype
+
+    @cached_property
+    def dims(self) -> tuple[str, ...]:
+        """The operand's dims: a translation keeps the dimension it steps along."""
+        return self.operand.dims
 
 
 @dataclass(frozen=True)
@@ -467,8 +504,12 @@ class WindowSum:
     width: int | str
     wrap: bool
     partition: Partition | None = None
-    dims: tuple[str, ...] = field(kw_only=True)
     dtype: ClassVar[DeclaredDtype] = 'float'
+
+    @cached_property
+    def dims(self) -> tuple[str, ...]:
+        """The operand's dims: the window keeps the dimension it sums along."""
+        return self.operand.dims
 
 
 @dataclass(frozen=True)
@@ -493,8 +534,12 @@ class Cases:
     """
 
     regions: tuple[Region, ...]
-    dims: tuple[str, ...] = field(kw_only=True)
     dtype: ClassVar[DeclaredDtype] = 'float'
+
+    @cached_property
+    def dims(self) -> tuple[str, ...]:
+        """Every dim a region's value or its ``when`` carries, sorted by name."""
+        return tuple(sorted({d for r in self.regions for d in (*r.value.dims, *r.when.dims)}))
 
 
 @dataclass(frozen=True)
@@ -512,12 +557,16 @@ class ExpressionReference:
 
     name: str
     body: Expression
-    dims: tuple[str, ...] = field(kw_only=True)
 
     @property
     def dtype(self) -> DeclaredDtype:
         """The body's: ``bool`` for a named condition."""
         return self.body.dtype
+
+    @cached_property
+    def dims(self) -> tuple[str, ...]:
+        """The body's dims."""
+        return self.body.dims
 
 
 @dataclass(frozen=True)
@@ -563,7 +612,7 @@ class Position:
     partition: Partition | None = None
     dtype: ClassVar[DeclaredDtype] = 'int'
 
-    @property
+    @cached_property
     def dims(self) -> tuple[str, ...]:
         """The dimension, and the dimensions of the partition's joined columns, sorted by name."""
         joined = self.partition.joined_dims if self.partition is not None else ()
@@ -586,7 +635,7 @@ class Count:
     over: tuple[str, ...]
     dtype: ClassVar[DeclaredDtype] = 'int'
 
-    @property
+    @cached_property
     def dims(self) -> tuple[str, ...]:
         """The operand's dims less ``over``."""
         return tuple(d for d in self.operand.dims if d not in self.over)
@@ -612,7 +661,7 @@ class Comparison:
     right: Expression
     dtype: ClassVar[DeclaredDtype] = 'bool'
 
-    @property
+    @cached_property
     def dims(self) -> tuple[str, ...]:
         """Every dim either side carries, sorted by name."""
         return _union(self.left, self.right)
@@ -629,7 +678,7 @@ class Defined:
     operand: ParameterReference | VariableReference | Label
     dtype: ClassVar[DeclaredDtype] = 'bool'
 
-    @property
+    @cached_property
     def dims(self) -> tuple[str, ...]:
         """The operand's dims."""
         return self.operand.dims
@@ -640,7 +689,7 @@ class Not:
     operand: Expression
     dtype: ClassVar[DeclaredDtype] = 'bool'
 
-    @property
+    @cached_property
     def dims(self) -> tuple[str, ...]:
         return self.operand.dims
 
@@ -651,7 +700,7 @@ class And:
     right: Expression
     dtype: ClassVar[DeclaredDtype] = 'bool'
 
-    @property
+    @cached_property
     def dims(self) -> tuple[str, ...]:
         return _union(self.left, self.right)
 
@@ -662,7 +711,7 @@ class Or:
     right: Expression
     dtype: ClassVar[DeclaredDtype] = 'bool'
 
-    @property
+    @cached_property
     def dims(self) -> tuple[str, ...]:
         return _union(self.left, self.right)
 
@@ -699,7 +748,7 @@ Expression = (
 )
 """The union of every node, which a walk over an expression or a condition takes. The set is closed, so a walk can end
 in ``assert_never``. Every node has ``dims``, the dimensions it is indexed over, and ``dtype``, what its value is.
-Lowering sorts ``dims`` by name, and a node built by hand has the dims it was given; a condition's are its operands'.
+A leaf holds its ``dims``, and every other node derives its own from its operands.
 An [`ExpressionReference`][] has the ``dims`` of its body. A condition is a node of dtype ``bool``: a
 [`Comparison`][], a [`Defined`][], a ``bool`` [`ParameterReference`][], a [`Translate`][] or a [`Join`][] of a
 condition, [`Not`][], [`And`][], [`Or`][], or a reference to a named condition. The position decides which a node may
@@ -1714,7 +1763,7 @@ def _fold(node: Expression) -> Expression:
     if isinstance(node, Not):
         operand = _fold(node.operand)
         if isinstance(operand, Constant):
-            return Constant(not operand.value, dims=())
+            return Constant(not operand.value)
         if isinstance(operand, Not):
             return operand.operand
         return Not(operand)

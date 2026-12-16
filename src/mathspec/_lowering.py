@@ -293,9 +293,7 @@ def _variables(
             _bound(vdef.bounds.lower, ns, f'{context} bounds.lower', errors),
             _bound(vdef.bounds.upper, ns, f'{context} bounds.upper', errors),
         )
-        lower_bound, upper_bound = (
-            (Constant(0.0, dims=()), Constant(1.0, dims=())) if vdef.domain == 'binary' else declared[name]
-        )
+        lower_bound, upper_bound = (Constant(0.0), Constant(1.0)) if vdef.domain == 'binary' else declared[name]
         variables[name] = Variable(
             vdef.dims,
             where=mask_of(where),
@@ -449,7 +447,7 @@ def _bound(value: float | str | None, ns: Namespace, context: str, errors: list[
         return None
     if isinstance(value, str):
         return resolve_expression_text(value, ns, context, errors, ceiling=None)
-    return Constant(value, dims=())
+    return Constant(value)
 
 
 def _parameter_masks(spec: Spec, ns: Namespace, errors: list[str]) -> dict[str, Mask | None]:

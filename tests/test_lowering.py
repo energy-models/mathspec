@@ -66,7 +66,7 @@ from tests.fixtures import DISPATCH_MODEL, EXAMPLES, SMALL_MODEL, expanded, expr
 DISPATCH_YAML = EXAMPLES / 'dispatch.yaml'
 
 #: The mask `examples/dispatch.yaml` puts on `dispatch`, as the plan carries it.
-CAPACITY_POSITIVE = Comparison(ParameterReference('capacity', dims=('generator',)), '>', Constant(0.0, dims=()))
+CAPACITY_POSITIVE = Comparison(ParameterReference('capacity', dims=('generator',)), '>', Constant(0.0))
 
 #: One dimension, one parameter, one bounded variable and a scalar constraint:
 #: the smallest model that loads, for a claim about the plan's record rather
@@ -136,9 +136,7 @@ def test_program_structure(dispatch_program):
     ((cname, c),) = dispatch_program.constraints.items()
     assert cname == 'power_balance'
     assert c.dims == ('snapshot',), 'the frame is the dims, in the order the file wrote it'
-    assert c.lhs == Sum(
-        VariableReference('dispatch', dims=('generator', 'snapshot')), (Axis('generator'),), dims=('snapshot',)
-    )
+    assert c.lhs == Sum(VariableReference('dispatch', dims=('generator', 'snapshot')), (Axis('generator'),))
     assert c.sense == '==', "the comparison crosses as the file's own operator, untranslated"
     assert c.rhs == ParameterReference('load', dims=('snapshot',))
 
@@ -147,10 +145,8 @@ def test_program_structure(dispatch_program):
         Multiply(
             VariableReference('dispatch', dims=('generator', 'snapshot')),
             ParameterReference('cost', dims=('generator',)),
-            dims=('generator', 'snapshot'),
         ),
         (Axis('generator'), Axis('snapshot')),
-        dims=(),
     ), 'the objective carries the sum the file wrote, over the dims it named none of'
 
 
@@ -186,23 +182,23 @@ def test_a_literal_amount_resolves_to_one_signed_number():
         ),
         pytest.param(
             'snapshot > 5',
-            Comparison(Label('snapshot', dims=('snapshot',), dtype='int'), '>', Constant(5, dims=())),
+            Comparison(Label('snapshot', dims=('snapshot',), dtype='int'), '>', Constant(5)),
             id='a-dimension-coordinate-compares-like-a-parameter',
         ),
         pytest.param(
             'capacity > 0 AND NOT load == 0',
             And(
                 CAPACITY_POSITIVE,
-                Not(Comparison(ParameterReference('load', dims=('snapshot',)), '==', Constant(0.0, dims=()))),
+                Not(Comparison(ParameterReference('load', dims=('snapshot',)), '==', Constant(0.0))),
             ),
             id='a-compound-where-keeps-its-connectives',
         ),
-        pytest.param('False', Constant(False, dims=()), id='the-empty-entry-keeps-its-own-spelling'),
+        pytest.param('False', Constant(False), id='the-empty-entry-keeps-its-own-spelling'),
         pytest.param('capacity > 0 AND True', CAPACITY_POSITIVE, id='and-true-is-the-other-side'),
         pytest.param('capacity > 0 OR False', CAPACITY_POSITIVE, id='or-false-is-the-other-side'),
         pytest.param('capacity > 0 OR True', None, id='or-true-is-no-mask-at-all'),
-        pytest.param('capacity > 0 AND False', Constant(False, dims=()), id='and-false-is-the-empty-entry'),
-        pytest.param('NOT True', Constant(False, dims=()), id='not-true-is-false'),
+        pytest.param('capacity > 0 AND False', Constant(False), id='and-false-is-the-empty-entry'),
+        pytest.param('NOT True', Constant(False), id='not-true-is-false'),
         pytest.param('NOT False', None, id='not-false-is-no-mask'),
         pytest.param('NOT (capacity > 0 AND False)', None, id='a-branch-folded-away-folds-the-one-above-it'),
         pytest.param(
@@ -317,7 +313,7 @@ FLAG = ParameterReference('flag', dims=('generator',), dtype='bool')
         pytest.param(And(CAPACITY_POSITIVE, FLAG), (CAPACITY_POSITIVE, FLAG), id='an-and-carries-both-sides'),
         pytest.param(Or(CAPACITY_POSITIVE, FLAG), (CAPACITY_POSITIVE, FLAG), id='an-or-carries-both-sides'),
         pytest.param(FLAG, (), id='a-leaf-carries-nothing'),
-        pytest.param(Constant(False, dims=()), (), id='a-literal-carries-nothing'),
+        pytest.param(Constant(False), (), id='a-literal-carries-nothing'),
     ],
 )
 def test_children_is_the_one_walk_under_a_condition(where, under):
@@ -350,11 +346,11 @@ def test_a_synthetic_condition_answers_its_own_dims():
 def test_mask_construction_folds_so_a_literal_stands_at_the_root_or_nowhere():
     """The fold lives in the constructor, so the invariant holds however a mask is built."""
     x = ParameterReference('committable', dims=('g',), dtype='bool')
-    empty, every = Mask(Constant(False, dims=())), Mask(Constant(True, dims=()))
+    empty, every = Mask(Constant(False)), Mask(Constant(True))
 
-    assert Mask(Or(Constant(True, dims=()), x)) == every, 'a True side absorbs the OR at the door'
-    assert Mask(And(Constant(False, dims=()), x)) == empty, 'a False side dominates the AND at the door'
-    assert Mask(Not(Constant(True, dims=()))) == empty, 'NOT over a literal flips at the door'
+    assert Mask(Or(Constant(True), x)) == every, 'a True side absorbs the OR at the door'
+    assert Mask(And(Constant(False), x)) == empty, 'a False side dominates the AND at the door'
+    assert Mask(Not(Constant(True))) == empty, 'NOT over a literal flips at the door'
     assert Mask(Not(Not(x))) == Mask(x), 'a double negation cancels at the door'
 
     assert ~Mask(x) == Mask(Not(x)), 'a plain condition negated gains one NOT'
@@ -370,9 +366,9 @@ def test_mask_construction_folds_so_a_literal_stands_at_the_root_or_nowhere():
 
 def test_a_held_leaf_walk_is_taken_after_the_fold_absorbed_a_branch():
     """`atoms` is held from construction, and construction folds first — so the fold's losses are not in it."""
-    absorbed = Mask(And(Constant(False, dims=()), ParameterReference('committable', dims=('g',), dtype='bool')))
+    absorbed = Mask(And(Constant(False), ParameterReference('committable', dims=('g',), dtype='bool')))
 
-    assert absorbed.root == Constant(False, dims=())
+    assert absorbed.root == Constant(False)
     assert absorbed.atoms == (), 'the absorbed leaf is not among them'
     assert absorbed.names_read == frozenset(), 'nor named'
     assert absorbed.dims == (), 'nor read at any dim'
@@ -397,7 +393,7 @@ def test_a_constraint_where_is_a_mask_like_a_variable_s():
     lowered = to_spec(varied(DISPATCH_MODEL, **{'constraints.balance.where': 'load > 0'})).program
     (c,) = lowered.constraints.values()
 
-    assert c.where == Mask(Comparison(ParameterReference('load', dims=('snapshot',)), '>', Constant(0.0, dims=())))
+    assert c.where == Mask(Comparison(ParameterReference('load', dims=('snapshot',)), '>', Constant(0.0)))
 
 
 def test_a_comparison_of_expressions_lowers_to_program_expressions_on_both_sides():
@@ -421,7 +417,7 @@ def test_a_comparison_of_expressions_lowers_to_program_expressions_on_both_sides
     assert where.root == Comparison(
         ParameterReference('c', dims=('g',)),
         '<=',
-        Multiply(Constant(0.5, dims=()), ParameterReference('k', dims=()), dims=()),
+        Multiply(Constant(0.5), ParameterReference('k', dims=())),
     ), 'the sides are lowered as a constraint side is, and the dims are what either side carries'
     mask = program.constraints['w'].where
     assert mask is not None and isinstance(mask.root, Comparison)
@@ -444,7 +440,7 @@ def test_a_condition_a_leaf_carries_is_lowered_like_any_other_mask():
     assert mask.root.left.operand == Comparison(
         ParameterReference('c', dims=('g',)),
         '<=',
-        Multiply(Constant(0.5, dims=()), ParameterReference('k', dims=()), dims=()),
+        Multiply(Constant(0.5), ParameterReference('k', dims=())),
     ), 'the counted condition is rebuilt, not handed through with the resolved comparison still in it'
     assert mask.names_read == frozenset({'c', 'k'}), 'what the counted condition reads is data the consumer attaches'
 
@@ -489,7 +485,7 @@ def test_a_condition_read_through_a_mapping_is_lowered_and_keeps_the_table_in_re
     assert mask.root.operand == Comparison(
         ParameterReference('zcap', dims=('z',)),
         '<=',
-        Multiply(Constant(0.5, dims=()), ParameterReference('k', dims=()), dims=()),
+        Multiply(Constant(0.5), ParameterReference('k', dims=())),
     ), 'the read condition is rebuilt, not handed through with the resolved comparison still in it'
     assert mask.names_read == frozenset({'zcap', 'k', 'g'})
     assert sorted(mask.dims) == ['g'], 'z is read at g[z](g), so the mask is over g alone'
@@ -525,7 +521,7 @@ def test_an_assumption_lowers_both_of_its_masks():
             Comparison(
                 ParameterReference('c', dims=('g',)),
                 '<=',
-                Multiply(Constant(0.5, dims=()), ParameterReference('k', dims=()), dims=()),
+                Multiply(Constant(0.5), ParameterReference('k', dims=())),
             )
         ),
         Mask(ParameterReference('flag', dims=('g',), dtype='bool')),
@@ -589,46 +585,45 @@ def test_a_power_resolves_to_a_node_of_its_own(dispatch_spec):
     [
         pytest.param(
             'sum(q)',
-            Sum(VariableReference('q', dims=('g', 'h')), (Axis('g'), Axis('h')), dims=()),
+            Sum(VariableReference('q', dims=('g', 'h')), (Axis('g'), Axis('h'))),
             id='a-bare-sum-sums-away-every-dim-the-operand-carries',
         ),
         pytest.param(
             'sum(q, over=h)',
-            Sum(VariableReference('q', dims=('g', 'h')), (Axis('h'),), dims=('g',)),
+            Sum(VariableReference('q', dims=('g', 'h')), (Axis('h'),)),
             id='an-over-sums-away-the-dim-it-names',
         ),
         pytest.param(
             'sum(p, over=g, by=g[h])',
             Sum(
-                Join(VariableReference('p', dims=('g',)), G_JOIN, dims=('h',)),
+                Join(VariableReference('p', dims=('g',)), G_JOIN),
                 (Axis('g', Column('g', 'g')),),
-                dims=('h',),
             ),
             id='a-grouped-sum-is-a-sum-over-the-axis-its-join-opens',
         ),
         pytest.param(
             'at(r, by=g[h])',
-            Join(VariableReference('r', dims=('h',)), JoinColumns('g', G, ('h',), ('g',)), dims=('g',)),
+            Join(VariableReference('r', dims=('h',)), JoinColumns('g', G, ('h',), ('g',))),
             id='an-at-is-the-same-join-the-other-way-with-no-sum-over-it',
         ),
         pytest.param(
             "shift(p, along=g, offset=1, edge='wrap')",
-            Translate(VariableReference('p', dims=('g',)), 'g', offset=1, wrap=True, fill=None, dims=('g',)),
+            Translate(VariableReference('p', dims=('g',)), 'g', offset=1, wrap=True, fill=None),
             id='a-wrapping-translation-fills-nothing',
         ),
         pytest.param(
             'shift(p, along=g, offset=-2, edge=0)',
-            Translate(VariableReference('p', dims=('g',)), 'g', offset=-2, wrap=False, fill=0.0, dims=('g',)),
+            Translate(VariableReference('p', dims=('g',)), 'g', offset=-2, wrap=False, fill=0.0),
             id='a-lead-is-a-negative-offset-and-the-edge-is-what-it-fills-with',
         ),
         pytest.param(
             'shift(p, along=g, offset=lead, edge=0)',
-            Translate(VariableReference('p', dims=('g',)), 'g', offset='lead', wrap=False, fill=0.0, dims=('g',)),
+            Translate(VariableReference('p', dims=('g',)), 'g', offset='lead', wrap=False, fill=0.0),
             id='a-named-offset-crosses-as-the-parameter-name',
         ),
         pytest.param(
             "shift(p, along=g, offset=+lead, edge='wrap')",
-            Translate(VariableReference('p', dims=('g',)), 'g', offset='lead', wrap=True, fill=None, dims=('g',)),
+            Translate(VariableReference('p', dims=('g',)), 'g', offset='lead', wrap=True, fill=None),
             id='a-named-offset-written-with-a-plus-is-the-parameter',
         ),
         pytest.param(
@@ -640,18 +635,17 @@ def test_a_power_resolves_to_a_node_of_its_own(dispatch_spec):
                 wrap=False,
                 fill=0.0,
                 partition=Partition('g', G, 'g', ('h',), ()),
-                dims=('g',),
             ),
             id='a-translation-stops-at-the-edges-of-the-mapping-it-names',
         ),
         pytest.param(
             'sum_back(p, along=g, window=3)',
-            WindowSum(VariableReference('p', dims=('g',)), 'g', width=3, wrap=False, dims=('g',)),
+            WindowSum(VariableReference('p', dims=('g',)), 'g', width=3, wrap=False),
             id='a-window-is-one-node-rather-than-a-fold-of-translations',
         ),
         pytest.param(
             'sum_back(p, along=g, window=lead)',
-            WindowSum(VariableReference('p', dims=('g',)), 'g', width='lead', wrap=False, dims=('g',)),
+            WindowSum(VariableReference('p', dims=('g',)), 'g', width='lead', wrap=False),
             id='a-named-width-crosses-as-the-parameter-name',
         ),
         pytest.param(
@@ -662,7 +656,6 @@ def test_a_power_resolves_to_a_node_of_its_own(dispatch_spec):
                 width=2,
                 wrap=False,
                 partition=Partition('g', G, 'g', ('h',), ()),
-                dims=('g',),
             ),
             id='a-window-stops-at-the-edges-of-the-mapping-it-names',
         ),
@@ -753,9 +746,8 @@ def test_a_table_lowers_with_the_join_each_call_names():
     zonal = program.constraints['zonal'].lhs
     columns = JoinColumns('zone_of', flat, ('generator', 'snapshot'), ('snapshot', 'zone'))
     assert zonal == Sum(
-        Join(VariableReference('p', dims=('generator', 'snapshot')), columns, dims=('snapshot', 'zone')),
+        Join(VariableReference('p', dims=('generator', 'snapshot')), columns),
         (Axis('generator', Column('zone_of', 'generator')),),
-        dims=('snapshot', 'zone'),
     ), (
         'an operand over the members joins the flat view: the join names the column over the over= dim and the '
         'unnamed member as joined on, the by= column and that member as grouped by, and the sum stands over the '
@@ -774,16 +766,13 @@ def test_a_table_lowers_with_the_join_each_call_names():
         Join(
             VariableReference('p', dims=('generator', 'snapshot')),
             JoinColumns('zone_of', flat, ('generator', 'snapshot'), ('generator', 'zone')),
-            dims=('generator', 'zone'),
         ),
         (Axis('snapshot', Column('zone_of', 'snapshot')),),
-        dims=('generator', 'zone'),
     ), 'the same view joined on its other member'
     priced = program.constraints['priced'].rhs
     assert priced == Join(
         ParameterReference('price', dims=('snapshot', 'zone')),
         JoinColumns('zone_of', flat, ('snapshot', 'zone'), ('generator', 'snapshot')),
-        dims=('generator', 'snapshot'),
     ), 'an at of an operand over a member is the bare join of the flat view, grouped by the members'
     assert isinstance(priced, Join)
     assert (priced.columns.dropped_dims, priced.columns.added_dims, priced.columns.kept) == (
@@ -811,20 +800,19 @@ def test_a_divisor_under_a_join_is_still_named():
     quotient = Divide(
         VariableReference('x', dims=('component',)),
         ParameterReference('rate', dims=('component',)),
-        dims=('component',),
     )
     component_of = DimensionTable((('flow', 'flow'), ('component', 'component')), ('flow',))
-    looked_up = Join(quotient, JoinColumns('component_of', component_of, ('component',), ('flow',)), dims=('flow',))
+    looked_up = Join(quotient, JoinColumns('component_of', component_of, ('component',), ('flow',)))
 
     assert parameters_of(looked_up) == frozenset({'rate'}), 'the walk descends through `Join`'
-    assert parameters_of(Sum(looked_up, (Axis('flow'),), dims=())) == frozenset({'rate'}), 'and through a `Sum` over it'
+    assert parameters_of(Sum(looked_up, (Axis('flow'),))) == frozenset({'rate'}), 'and through a `Sum` over it'
 
 
 def test_a_divisor_under_a_power_is_still_named():
     """`children` had no branch for `Power`, so every walk stopped at it and a divisor written
     `d ** 2` was reported with no parameter at all (#403)."""
-    d, two = ParameterReference('d', dims=()), Constant(2.0, dims=())
-    quotient = Divide(VariableReference('x', dims=()), Power(d, two, dims=()), dims=())
+    d, two = ParameterReference('d', dims=()), Constant(2.0)
+    quotient = Divide(VariableReference('x', dims=()), Power(d, two))
 
     assert children(quotient.divisor) == (d, two), 'the base first, then the exponent'
     assert parameters_of(quotient) == frozenset({'d'}), 'the walk descends through `Power`'
@@ -835,19 +823,17 @@ INNER = Mask(ParameterReference('flag', dims=('g',), dtype='bool'))
 X, P, ZERO, Q = (
     VariableReference('x', dims=('g',)),
     VariableReference('p', dims=('g',)),
-    Constant(0.0, dims=()),
+    Constant(0.0),
     ParameterReference('q', dims=('g',)),
 )
 NESTED = Add(
     X,
     Cases(
         (
-            Region(OUTER, Cases((Region(INNER, P), Region(~INNER, ZERO)), dims=('g',))),
+            Region(OUTER, Cases((Region(INNER, P), Region(~INNER, ZERO)))),
             Region(~OUTER, Q),
         ),
-        dims=('g',),
     ),
-    dims=('g',),
 )
 
 

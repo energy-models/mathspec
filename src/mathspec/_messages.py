@@ -141,7 +141,7 @@ def spelled(node: Expression) -> str:
             return f'sum({spelled(node.operand)}, over=[{", ".join(axis.dimension for axis in node.over)}])'
         case Join(columns=columns):
             named = columns.grouped if columns.spreads else columns.dropped
-            missing = '' if node.fill is None else f', missing={spelled(Constant(node.fill, dims=()))}'
+            missing = '' if node.fill is None else f', missing={spelled(Constant(node.fill))}'
             return f'at({spelled(node.operand)}, by={columns.name}[{", ".join(named)}]{missing})'
         case Translate() | WindowSum():
             return _step_text(node)
@@ -160,7 +160,7 @@ def _operand(node: Expression) -> str:
 def _step_text(node: Translate | WindowSum) -> str:
     """A ``shift`` or a ``sum_back``, its edge and its ``within=`` where it has a partition."""
     if isinstance(node, Translate):
-        edge = "'wrap'" if node.wrap else None if node.fill is None else spelled(Constant(node.fill, dims=()))
+        edge = "'wrap'" if node.wrap else None if node.fill is None else spelled(Constant(node.fill))
         passed = ('shift', f'offset={node.offset}', *(() if edge is None else (f'edge={edge}',)))
     else:
         passed = ('sum_back', f'window={node.width}', *(("edge='wrap'",) if node.wrap else ()))
