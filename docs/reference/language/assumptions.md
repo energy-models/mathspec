@@ -217,9 +217,11 @@ by that bound, so an element with no bound has no row, and the set does not
 hold it at zero. A parameter under [`missing: absent`](absence.md#missing), or
 a [lookup](parameters-variables-constraints.md#a-bound-looked-up-through-a-mapping)
 through a mapping under `missing: absent`, may give no value. A number, or a
-parameter that refuses a missing row, has a value at every element and adds
+parameter that refuses or fills a missing row, has a value at every element and adds
 no assumption. The assumption has the `where:` of the variable, so a tool
-checks it only at the elements of the set.
+checks it only at the elements of the set. Where that `where:` names another
+variable, the assumption has that variable's own `where:` in its place,
+because an assumption tests only data.
 [`to_spec`](../api.md#mathspec.to_spec) derives it, and
 [`spec.expand('sos')`](../spec.md#mathspec.spec.Spec.expand) writes it out
 under the same name:
