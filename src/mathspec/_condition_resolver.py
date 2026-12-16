@@ -125,8 +125,8 @@ def _any_tuple(name: str, members: tuple[str, ...], outside: list[str]) -> str:
     return f'count({spelling}, over={shown(tuple(sorted(outside)))}) >= 1' if outside else spelling
 
 
-def _tested_everywhere(condition: Condition) -> Iterator[str]:
-    """The parameters *condition* tests by bare name at every coordinate it reads.
+def _bare_parameters(condition: Condition) -> Iterator[str]:
+    """The parameters *condition* names bare, less those under an ``at`` that may find no label.
 
     ``at(ch, by=g[h])`` tests ``ch`` only where ``g[h]`` has a label, so a
     mapping that may have none hides the name under it.
@@ -139,10 +139,10 @@ def _tested_everywhere(condition: Condition) -> Iterator[str]:
         ):
             return
         case JoinedCondition(operand=mask) | TranslatedCondition(operand=mask) | CountComparison(condition=mask):
-            yield from _tested_everywhere(mask.root)
+            yield from _bare_parameters(mask.root)
         case _:
             for child in condition_children(condition):
-                yield from _tested_everywhere(child)
+                yield from _bare_parameters(child)
 
 
 @dataclass(frozen=True)
@@ -195,7 +195,7 @@ class ConditionResolver:
         condition = self.build(node)
         if condition is None:
             return None
-        refusals = [refusal for name in _tested_everywhere(condition) if (refusal := self._always_true_refusal(name))]
+        refusals = [refusal for name in _bare_parameters(condition) if (refusal := self._always_true_refusal(name))]
         self.errors.extend(refusals)
         return None if refusals else condition
 
