@@ -4419,6 +4419,28 @@ def test_a_dump_that_leaves_ordered_out_still_writes_the_dimension(dump):
     assert spec.model_dump(**dump)['dimensions'] == {'t': {'dtype': 'int'}}
 
 
+@pytest.mark.parametrize(
+    ('dump', 'written'),
+    [
+        pytest.param({}, True, id='plain'),
+        pytest.param({'exclude': {'version'}}, False, id='exclude'),
+        pytest.param({'exclude': {'version': True}}, False, id='exclude-as-mapping'),
+        pytest.param({'include': {'dimensions'}}, False, id='include-without-version'),
+        pytest.param({'include': {'version', 'dimensions'}}, True, id='include-with-version'),
+    ],
+)
+def test_a_dump_writes_the_version_unless_the_caller_leaves_it_out(dump, written):
+    """The serializer always added `version`, so `model_dump(exclude={'version'})` still returned it (#922)."""
+    spec = to_spec({'version': 0, 'dimensions': {'t': {'dtype': 'int'}}})
+    assert ('version' in spec.model_dump(**dump)) is written
+
+
+def test_to_dict_and_to_yaml_write_the_version():
+    spec = to_spec({'dimensions': {'t': {'dtype': 'int'}}})
+    assert spec.to_dict()['version'] == 0
+    assert spec.to_yaml().startswith('version: 0\n')
+
+
 #: A row of ``examples/sos.yaml``, the spec every case below patches.
 _ROW = {'dims': ['snapshot'], 'expression': 'sum(dispatch, over=generator) >= load'}
 

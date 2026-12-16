@@ -25,6 +25,7 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
+    SerializationInfo,
     ValidationError,
     ValidationInfo,
     ValidatorFunctionWrapHandler,
@@ -1451,16 +1452,20 @@ class Spec(_StrictSpec):
         return data
 
     @model_serializer(mode='wrap')
-    def _drop_absence(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+    def _drop_absence(
+        self, handler: SerializerFunctionWrapHandler, info: SerializationInfo[object]
+    ) -> dict[str, object]:
         """Absence is not serialised: a null, an empty mapping, a section declaring nothing, each part dropping its own.
 
         An empty list stays, being a value rather than an absence (``dims:
         []`` is a scalar). On the serializer so that ``model_dump``,
         [`to_dict`][] and [`to_yaml`][] agree. ``version`` is written whether
         the file wrote it or not, so a written file states the language it is
-        read in.
+        read in; a caller's explicit ``exclude`` or ``include`` wins.
         """
-        return {'version': self.version, **_as_set(self, cast('dict[str, object]', handler(self)))}
+        body = _as_set(self, cast('dict[str, object]', handler(self)))
+        kept = 'version' not in (info.exclude or ()) and (info.include is None or 'version' in info.include)
+        return {'version': self.version, **body} if kept else body
 
     def to_dict(self) -> dict[str, object]:
         """The spec as plain data. ``to_spec(m.to_dict())`` reproduces it."""
