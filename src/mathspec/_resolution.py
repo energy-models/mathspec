@@ -63,7 +63,7 @@ def labels_of(spec: Spec, name: str) -> DimensionSpec:
 
 
 def dimension_tables_of(spec: Spec) -> dict[str, DimensionTable]:
-    """The dimension table of each dimension with members or mappings, each alias, and each dimension an alias names.
+    """The dimension table of each dimension with members or mappings, and of each alias and its dimension.
 
     The key of a dimension table is the dimension itself. Its non-key columns
     are the [`fixed_columns`][mathspec._dimensions.fixed_columns], each named

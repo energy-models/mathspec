@@ -1254,8 +1254,8 @@ class Program:
     """
     dimensions: Mapping[str, Dimension] = Frozen({})
     dimension_tables: Mapping[str, DimensionTable] = Frozen({})
-    """The dimension table of each dimension with members or mappings, each alias, and each dimension that an alias
-    names, under the name of the dimension and keyed by it. The data has a dimension table for a dimension with members
+    """The dimension table of each dimension with members or mappings, and of each alias and its dimension, under the
+    name of the dimension and keyed by it. The data has a dimension table for a dimension with members
     or mappings. A column between an alias and its dimension has no data: a tool builds it from the labels, each sent to
     itself. [`dimension_table`][] returns the view a condition reads.
     """

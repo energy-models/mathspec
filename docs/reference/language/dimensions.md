@@ -221,10 +221,9 @@ both.
 An alias has a [dimension table](mappings.md#the-dimension-table) of the same name,
 with no data. Its key is the alias, and its one other column is the dimension
 it aliases. It has a row for every label, and each row sends a label to the
-same label. The dimension table of `region` has the reverse column, one for each
-alias of `region`, so `region[from_region]` sends each
-region to the same label of `from_region`. A call reads both columns as it
-reads a mapping:
+same label. The dimension table of `region` has the reverse column, one for
+each alias of `region`: `region[from_region]` sends each region to the same
+label of `from_region`. A call reads both columns as it reads a mapping:
 
 | Written                                                | Result                                                          |
 | ------------------------------------------------------ | --------------------------------------------------------------- |
@@ -233,9 +232,8 @@ reads a mapping:
 | `sum(limit, over=from_region, by=from_region[region])` | `limit` added up to each `region`, one term each                |
 | `where: "from_region[region] == 'north'"`              | the label `north` of `from_region`                              |
 
-The second and third rows have the same result. The typesetter prints the
-`at` as a lookup, $`\mathrm{limit}_{r}`$, and the `sum` as a sum with one
-term for each region.
+`at(limit, by=region[from_region])` renames `limit` onto `region` and adds
+nothing up ([`at` by an alias](operators.md#at-by-an-alias)).
 
 The two columns are the only link between the alias and its dimension. mathspec
 aligns no operand over `region` with an entry over `from_region`. With
@@ -254,16 +252,16 @@ each generator one label of `from_region`. With a mapping under
 mappings: 'from_region' is an alias of 'region', and an alias has no mappings of its own. Declare them on the dimension it is an alias of: mappings: region:.
 ```
 
-`region[from_region]` is the column of the alias, so no mapping of `region`
-takes the name `from_region`. With
+`region[from_region]` is already the column of the alias, so mathspec refuses
+a mapping of `region` with the name `from_region`. With
 `mappings: { region: { from_region: { dim: from_region } } }`, mathspec
 prints:
 
 ```text
-Mapping 'region[from_region]' has the name of 'from_region', an alias of 'region', and region[from_region] already reads the alias. Rename the mapping after what it holds: region: {<name>: {dim: from_region}}.
+Mapping 'region[from_region]' has the name of 'from_region', an alias of 'region', and region[from_region] is already the column of that alias. Give the mapping another name: region: {<name>: {dim: from_region}}.
 ```
 
-A mapping of any other dimension can take the name of the alias, as
+A mapping of any other dimension can have the name of the alias, such as
 `mappings: { generator: { from_region: { dim: from_region } } }`.
 
 ## `over`

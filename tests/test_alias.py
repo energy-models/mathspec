@@ -216,8 +216,8 @@ def test_a_mapping_named_after_an_alias_of_its_subject_is_refused(dim: str):
     with pytest.raises(LanguageError) as caught:
         to_spec(varied(TWICE, **{'mappings.g.from_g': {'dim': dim}}))
     assert (
-        f"Mapping 'g[from_g]' has the name of 'from_g', an alias of 'g', and g[from_g] already reads the alias. "
-        f'Rename the mapping after what it holds: g: {{<name>: {{dim: {dim}}}}}.'
+        f"Mapping 'g[from_g]' has the name of 'from_g', an alias of 'g', and g[from_g] is already the column of "
+        f'that alias. Give the mapping another name: g: {{<name>: {{dim: {dim}}}}}.'
     ) in str(caught.value)
 
 
@@ -250,7 +250,7 @@ def test_a_mapping_named_after_an_alias_of_another_dimension_loads():
                 'variables.w': {'dims': ['from_g', 'g']},
                 'expressions.e': {'dims': ['g'], 'expression': 'at(w, by=from_g[g])'},
             },
-            "and the expression carries both 'from_g' and the dimension it is an alias of, ['g']",
+            "and the expression carries both 'from_g' and its dimension ['g']",
             id='the-alias-beside-its-dimension',
         ),
     ],

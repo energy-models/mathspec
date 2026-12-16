@@ -310,8 +310,8 @@ def _mappings(spec: Spec) -> Iterator[str]:
                 )
             elif name in spec.dimensions and spec.dimensions[name].alias == subject:
                 yield (
-                    f"{shown} has the name of '{name}', an alias of '{subject}', and {subject}[{name}] already reads "
-                    f'the alias. Rename the mapping after what it holds: {subject}: {{<name>: {{dim: {mapping.dim}}}}}.'
+                    f"{shown} has the name of '{name}', an alias of '{subject}', and {subject}[{name}] is already the "
+                    f'column of that alias. Give the mapping another name: {subject}: {{<name>: {{dim: {mapping.dim}}}}}.'
                 )
             elif name in spec.dimensions and name != mapping.dim:
                 yield (

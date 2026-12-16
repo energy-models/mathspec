@@ -171,8 +171,9 @@ names the label, and `otherwise` at every other coordinate. The program of
 `spec.expand(...)` has the same `missing` values.
 
 `program.dimension_tables` holds the [dimension table](language/mappings.md#the-dimension-table)
-of each dimension with members or mappings, each alias, and each dimension
-that an alias names, under the name of the dimension. A `DimensionTable` has its `columns`, its `key` and its `missing`. Its
+of each dimension with members or mappings, and of each alias and its
+dimension, under the name of the dimension. A `DimensionTable` has its
+`columns`, its `key` and its `missing`. Its
 `partial` lists the mappings under `missing: absent`, whose column may have no
 label in a row. Its `flat` is the same dimension table keyed by the members of the
 dimension, or `None` for a dimension without members.

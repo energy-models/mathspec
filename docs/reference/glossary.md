@@ -100,8 +100,9 @@ in data preparation anything that the mathspec language cannot state
 A dimension table has one row per label of a dimension, and a column for
 each of its [members](#member), the dimension it aliases, each of its
 [aliases](#alias), and its [mappings](#mapping). Each dimension with members
-or mappings, each alias, and each dimension that an alias names has one. An entry over the members of a dimension, and not over the dimension,
-reads the dimension table keyed by the members, which is its flat view
+or mappings, and each alias and its dimension, has one. An entry over the
+members of a dimension, and not over the dimension, reads the dimension table
+keyed by the members, which is its flat view
 ([the dimension table](language/mappings.md#the-dimension-table)).
 
 ## Entry
