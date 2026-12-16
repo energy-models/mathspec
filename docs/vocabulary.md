@@ -44,6 +44,7 @@ rows of one status.
 | a table held in memory | table | table, frame | frame | 🔴 | "frame" means something else in mathspec | | |
 | any software that reads the artefact | tool | | reader | 🔴 | "tool" means something else in datarecord | | |
 | software that builds the model from data | engine | engine | framework | 🔴 | datarecord says "engine" for DuckDB | | |
+| reading a value at the label a mapping gives, `at(x, by=subject[mapping])` | walk (`Link.walk`, "a link that walks a mapping"), lookup in the reference | join (`relation_join`) | | 🔴 | specsolve retires "walk" for "join" (`architecture.md`, Internal names); in the mathspec glossary "join" is an entry over the tuples of two dimensions; read from `main` at mathspec `c800209`, specsolve `6810737`; datarecord not checked | | |
 | a set of labels that things are indexed over | dimension | dimension | dimension | 🟢 | "dim" on datarecord `main` | | |
 | one member of that set | label | label | label | 🟢 | | | |
 | one position across all the dimensions of an entry | coordinate | coordinate | coordinate | 🟢 | "point" on datarecord `main` | | |
