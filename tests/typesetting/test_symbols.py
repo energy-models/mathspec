@@ -328,7 +328,9 @@ def test_a_derived_index_letter_leaves_the_letters_the_table_chose():
     about derived a letter the table chose for a later one, and two sets
     printed under one symbol.
     """
-    spec = to_spec(varied(DISPATCH_MODEL, **{'dimensions.generation': {'over': ['generator', 'snapshot']}}))
+    spec = to_spec(
+        varied(DISPATCH_MODEL, **{'dimensions.generation': {'over': ['generator', 'snapshot'], 'missing': 'absent'}})
+    )
     table = {'notation': 'latex', 'dimensions': {'generator': {'index': 'g'}}}
     symbols = typeset_symbols(spec, 'latex', symbols=table)
     assert symbols.index['generator'] == 'g'

@@ -47,11 +47,11 @@ _TUPLES = {
     'dimensions.region': {},
     'dimensions.plant': {},
     'dimensions.site': {},
-    'dimensions.supply': {'over': ['region', 'plant']},
-    'dimensions.demand': {'over': ['region', 'site']},
+    'dimensions.supply': {'over': ['region', 'plant'], 'missing': 'absent'},
+    'dimensions.demand': {'over': ['region', 'site'], 'missing': 'absent'},
     'dimensions.unit': {},
     'dimensions.port': {},
-    'dimensions.connection': {'over': ['unit', 'port']},
+    'dimensions.connection': {'over': ['unit', 'port'], 'missing': 'absent'},
 }
 
 _PAIRED_REGION = (
@@ -59,7 +59,7 @@ _PAIRED_REGION = (
 )
 _OWN_REGION = (
     'If every pair is meant, let supply list its own alias of the shared member: supply_region: {alias: region} and '
-    'supply: {over: [plant, supply_region]}.'
+    'supply: {over: [plant, supply_region], missing: absent}.'
 )
 _SHARED_REGION = (
     f"Variable 'x' lists 'demand' and 'supply' in dims:, which share 'region'. {_PAIRED_REGION.format('entry')} Write "
@@ -1707,7 +1707,7 @@ class TestRulesDecidedWithoutData:
                 id='mapping-named-after-its-subject',
             ),
             pytest.param(
-                {'dimensions.pair': {'over': ['g', 'h']}, 'mappings.pair.g': {'dim': 'h'}},
+                {'dimensions.pair': {'over': ['g', 'h'], 'missing': 'absent'}, 'mappings.pair.g': {'dim': 'h'}},
                 ("Mapping 'pair[g]' has the name of a member of 'pair'", 'Rename the mapping after what it holds.'),
                 id='mapping-named-after-a-member-of-its-subject',
             ),
@@ -1755,7 +1755,7 @@ class TestRulesDecidedWithoutData:
             pytest.param(
                 {
                     'dimensions.z': {},
-                    'dimensions.rel': {'over': ['g', 'z']},
+                    'dimensions.rel': {'over': ['g', 'z'], 'missing': 'absent'},
                     'objective': {'expression': 'sum(sum(r, over=h, by=rel[z]))'},
                 },
                 (
@@ -1883,7 +1883,7 @@ class TestRulesDecidedWithoutData:
                 id='where-compares-a-dimension-with-members',
             ),
             pytest.param(
-                {'dimensions.rel': {'over': ['g', 'h']}, 'variables.q.where': "rel[g] == 'x'"},
+                {'dimensions.rel': {'over': ['g', 'h'], 'missing': 'absent'}, 'variables.q.where': "rel[g] == 'x'"},
                 (
                     "'g' is a key column of 'rel' here, where the entry is over the members",
                     "Compare the coordinate itself, g == <label>, or compare a mapping of 'rel'.",
@@ -2244,7 +2244,7 @@ class TestRulesDecidedWithoutData:
             pytest.param(
                 {
                     **_TUPLES,
-                    'dimensions.depot': {'over': ['region', 'unit']},
+                    'dimensions.depot': {'over': ['region', 'unit'], 'missing': 'absent'},
                     'variables.x': {'dims': ['supply', 'demand', 'depot']},
                 },
                 (
@@ -2253,8 +2253,8 @@ class TestRulesDecidedWithoutData:
                     'whatever their region. Write the entry over the members, dims: [plant, region, site, unit], '
                     'with where: demand[region, site] AND depot[region, unit] AND supply[plant, region]. If every '
                     'pair is meant, let depot and supply list '
-                    'their own alias of the shared member: depot_region: {alias: region}, depot: {over: [depot_region, unit]}, supply_region: '
-                    '{alias: region} and supply: {over: [plant, supply_region]}.',
+                    'their own alias of the shared member: depot_region: {alias: region}, depot: {over: [depot_region, unit], missing: absent}, supply_region: '
+                    '{alias: region} and supply: {over: [plant, supply_region], missing: absent}.',
                 ),
                 id='dims-three-dimensions-that-share-a-member',
             ),
@@ -2262,8 +2262,8 @@ class TestRulesDecidedWithoutData:
                 {
                     **_TUPLES,
                     'dimensions.supply_region': {'alias': 'region'},
-                    'dimensions.supply': {'over': ['supply_region', 'plant']},
-                    'dimensions.demand': {'over': ['supply_region', 'site']},
+                    'dimensions.supply': {'over': ['supply_region', 'plant'], 'missing': 'absent'},
+                    'dimensions.demand': {'over': ['supply_region', 'site'], 'missing': 'absent'},
                     'variables.x': {'dims': ['supply', 'demand']},
                 },
                 (
@@ -2272,7 +2272,7 @@ class TestRulesDecidedWithoutData:
                     'supply_region. Write the entry over the members, dims: [plant, site, supply_region], with where: '
                     'demand[site, supply_region] AND supply[plant, supply_region]. If every pair '
                     'is meant, let supply list its own alias of the shared member: supply_supply_region: '
-                    '{alias: region} and supply: {over: [plant, supply_supply_region]}.',
+                    '{alias: region} and supply: {over: [plant, supply_supply_region], missing: absent}.',
                 ),
                 id='dims-two-dimensions-that-share-an-alias',
             ),
@@ -2308,7 +2308,7 @@ class TestRulesDecidedWithoutData:
                 {**_TUPLES, 'dimensions.c2': {'alias': 'connection'}},
                 (
                     "Dimension 'c2': alias: 'connection' is a dimension with members. Declare 'c2' with the same "
-                    'members instead: c2: {over: [port, unit]}.',
+                    'members instead: c2: {over: [port, unit], missing: absent}.',
                 ),
                 id='an-alias-of-a-dimension-with-members',
             ),
@@ -2374,7 +2374,7 @@ class TestRulesDecidedWithoutData:
         over it reads a member as `pair[g]`, and an entry over the members
         reads the coordinate `g`, so the refusal names the one that loads.
         """
-        patch = {'dimensions.pair': {'over': ['g', 'h']}}
+        patch = {'dimensions.pair': {'over': ['g', 'h'], 'missing': 'absent'}}
         message = _refusal(**patch, **{'variables.x': {'dims': dims, 'where': "pair == 'x'"}})
         named = re.search(r'Compare a member: (.+)\.$', message)
         assert named is not None, f'the refusal holds out no comparison to write instead: {message}'
@@ -3472,7 +3472,7 @@ def test_a_parameter_reads_a_missing_row_by_one_of_several_mappings():
         pytest.param(
             {
                 'dimensions.b': {'one_of': ['x', 'y']},
-                'dimensions.pair': {'over': ['g', 'b']},
+                'dimensions.pair': {'over': ['g', 'b'], 'missing': 'absent'},
                 'parameters.w': {'dims': ['pair'], 'missing': {'by': 'pair[b]', 'fill': {'x': 0}, 'otherwise': 1}},
             },
             MissingBy('pair', 'b', {'x': 0}, 1),
@@ -3598,7 +3598,7 @@ def test_a_fill_label_is_checked_against_the_labels_an_alias_reads():
         pytest.param(
             {
                 'dimensions.b': {'one_of': ['north', 'south']},
-                'dimensions.pair': {'over': ['h', 'b']},
+                'dimensions.pair': {'over': ['h', 'b'], 'missing': 'absent'},
                 'mappings.g.pair': {'dim': 'pair'},
                 'parameters.c.missing.by': 'g[pair]',
             },
@@ -3976,7 +3976,7 @@ def test_a_mapping_says_whether_every_label_of_its_subject_needs_a_label(declare
 @pytest.mark.parametrize(
     ('declared', 'read'),
     [
-        pytest.param({'over': ['g', 'h']}, 'absent', id='left-out-is-absent'),
+        pytest.param({'over': ['g', 'h']}, 'refused', id='left-out-is-refused'),
         pytest.param({'over': ['g', 'h'], 'missing': 'absent'}, 'absent', id='absent'),
         pytest.param({'over': ['g', 'h'], 'missing': 'refused'}, 'refused', id='refused'),
     ],
@@ -4653,8 +4653,8 @@ _TWO_SETS: dict[str, Any] = {
         'port': {},
         'period': {},
         'region': {},
-        'connection': {'over': ['unit', 'port']},
-        'assignment': {'over': ['unit', 'period']},
+        'connection': {'over': ['unit', 'port'], 'missing': 'absent'},
+        'assignment': {'over': ['unit', 'period'], 'missing': 'absent'},
     },
     'variables': {
         'sent': {'dims': ['connection']},
@@ -4787,7 +4787,7 @@ _PLACED: dict[str, Any] = {
         'period': {},
         'zone': {},
         'bus': {},
-        'placement': {'over': ['generator', 'period']},
+        'placement': {'over': ['generator', 'period'], 'missing': 'absent'},
     },
     'mappings': {'placement': {'zone': {'dim': 'zone'}}},
     'parameters': {'price': {'dims': ['zone', 'period']}, 'limit': {'dims': ['zone']}, 'size': {'dims': ['generator']}},
