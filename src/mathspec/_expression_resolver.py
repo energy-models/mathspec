@@ -706,8 +706,9 @@ class ExpressionResolver:
             else:
                 read = operand_over((operand,), (shape.dim(r) for r in from_roles), name)
                 rewrite = f'sum(at({read}, by={name}[{", ".join(from_roles)}]), over={name}, by={columns})'
+            kind = 'the dimension' if ns.spec.dimensions[name].alias else 'a member'
             self.errors.append(
-                f"{self.context}: {call}: over={shown(from_roles)} names a member of '{name}', which is one "
+                f"{self.context}: {call}: over={shown(from_roles)} names {kind} of '{name}', which is one "
                 f'dimension here. Write {rewrite}.'
             )
             return None

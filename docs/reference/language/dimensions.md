@@ -219,9 +219,10 @@ both.
 ### The dimension table of the alias
 
 An alias has a [dimension table](mappings.md#the-dimension-table) of the same name,
-with no data. Its key is the alias, and its one other column is the dimension
-it aliases. It has a row for every label, and each row sends a label to the
-same label. The dimension table of `region` has the reverse column, one for
+with no data of its own. Its key is the alias, and its other columns are the
+dimension it aliases and [each mapping of that dimension](#the-mappings-of-the-dimension).
+It has a row for every label, and the column of the dimension sends a label to
+the same label. The dimension table of `region` has the reverse column, one for
 each alias of `region`: `region[from_region]` sends each region to the same
 label of `from_region`. A call reads both columns as it reads a mapping:
 
@@ -242,6 +243,38 @@ aligns no operand over `region` with an entry over `from_region`. With
 ```text
 Constraint 'cap': the expression carries dims ['region'] that are not in its dims: ['from_region']. Add them to dims:, or sum them out.
 ```
+
+### The mappings of the dimension
+
+An alias reads every mapping of its dimension, under the same name. With a
+mapping `zone` of `region`, `from_region[zone]` reads the zone of each label
+of `from_region`, from the data of `region.zone`:
+
+```yaml
+dimensions:
+  region: { dtype: str }
+  zone: { dtype: str }
+  from_region: { alias: region }
+mappings:
+  region:
+    zone: { dim: zone }
+parameters:
+  cap: { dims: [zone] }
+variables:
+  export: { dims: [from_region] }
+constraints:
+  limit:
+    dims: [from_region]
+    expression: export <= at(cap, by=from_region[zone])
+```
+
+```math
+\mathit{export}_{r'} \le \mathrm{cap}_{\mathrm{zone}(r')} \qquad \forall\, r' \in \mathcal{R}
+```
+
+`at(cap, by=from_region[zone])` reads what
+`at(at(cap, by=region[zone]), by=from_region[region])` reads, in one step.
+Where the mapping is under `missing: absent`, the column of the alias is too.
 
 An alias takes no mappings of its own, but a mapping of another dimension can
 point to it: `mappings: { generator: { home: { dim: from_region } } }` gives
