@@ -11,6 +11,7 @@ methods exist, and which gates an entry will accept.
 
 from __future__ import annotations
 
+import copy
 import re
 from typing import get_args
 
@@ -132,6 +133,46 @@ def test_an_emitted_variable_may_not_take_any_name_the_file_declares(patch, writ
         SchemaError, match=f"writes variable '{written}', which this file already declares under '{declared}:'"
     ):
         spec_of(NONCONVEX_YAML, **patch)
+
+
+@pytest.mark.parametrize('method', ['sos2', 'adjacency'])
+@pytest.mark.parametrize(
+    ('declared', 'kind'),
+    [
+        pytest.param(
+            {'variables.cost_curve_seg_ending': {'dims': ['snapshot', 'generator', 'bp']}},
+            'variable',
+            id='the-ending-binary',
+        ),
+        pytest.param(
+            {'constraints.cost_curve_seg_ending_from': {'dims': ['snapshot', 'generator'], 'expression': 'p >= 0'}},
+            'constraint',
+            id='its-row-from-the-element-before',
+        ),
+        pytest.param(
+            {'constraints.cost_curve_seg_ending_through': {'dims': ['snapshot', 'generator'], 'expression': 'p >= 0'}},
+            'constraint',
+            id='its-row-through-a-left-out-element',
+        ),
+    ],
+)
+def test_a_masked_curve_reserves_what_its_set_writes_for_a_left_out_element(method, declared, kind):
+    """A masked curve's set writes `_seg_ending` and two rows, and the curve did not reserve them: `expand()` overwrote the file's entries under `adjacency`, and refused them late under `sos2`."""
+    name = next(iter(declared)).split('.')[1]
+    with pytest.raises(SchemaError, match=f"writes {kind} '{name}'"):
+        spec_of(MASKED, **{'piecewise.cost_curve.method': method, **declared})
+
+
+@pytest.mark.parametrize(
+    'link', [pytest.param('lam', id='the-weights'), pytest.param('seg_ending', id='the-ending-binary')]
+)
+def test_a_link_may_not_take_the_name_of_what_its_entry_writes(link):
+    """A link named `seg_ending` wrote a row under the name of the binary a masked curve's set writes, and loaded."""
+    raw = copy.deepcopy(MASKED)
+    links = raw['piecewise']['cost_curve']['links']
+    links[link] = links.pop('p')
+    with pytest.raises(SchemaError, match=f"link '{link}' has the row 'cost_curve_{link}'"):
+        spec_of(raw)
 
 
 def test_a_written_name_is_refused_once_the_rest_of_the_file_lowers():

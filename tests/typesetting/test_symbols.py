@@ -191,6 +191,17 @@ def test_a_misspelled_name_is_still_a_typo_where_a_formulation_could_have_emitte
         to_latex(CURVED, symbols={'notation': 'latex', 'names': {'curve_laam': 'x'}})
 
 
+def test_a_table_spells_what_a_masked_curve_writes_for_a_left_out_element():
+    """The set of a masked curve writes `_seg_ending`, and the table refused the name as not declared by the spec."""
+    spec = to_spec(
+        varied(CURVED, **{'parameters.flag': {'dims': ['generator'], 'dtype': 'bool'}, 'piecewise.curve.where': 'flag'})
+    )
+    table = {'notation': 'latex', 'names': {'curve_seg_ending': r'\zeta'}}
+
+    assert r'\zeta' not in to_latex(spec, symbols=table, legend=False), 'no ending binary stands where the curve prints'
+    assert r'\zeta' in to_latex(spec.expand(), symbols=table, legend=False), 'the ending binary prints under its symbol'
+
+
 def _names(spec: Spec) -> set[str]:
     return {*spec.parameters, *spec.variables, *spec.expressions, *spec.constraints}
 
