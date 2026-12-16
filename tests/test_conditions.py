@@ -13,6 +13,10 @@ data it is to that file, and `merge` folds the reading into the definition.
 from __future__ import annotations
 
 import copy
+import json
+import os
+import subprocess
+import sys
 from typing import Any
 
 import pytest
@@ -171,6 +175,42 @@ def test_variables_whose_where_name_each_other_in_a_cycle_are_refused(patch, cha
     first = chain.split()[0]
     with pytest.raises(LanguageError, match=rf"Variable '{first}': circular `where:` reference: {chain}\. Remove one"):
         to_spec(varied(CORE, **patch))
+
+
+TWO_CYCLES = {
+    'variables.a': {'dims': FRAME, 'where': 'x AND u'},
+    'variables.x': {'dims': FRAME, 'where': 'y'},
+    'variables.y': {'dims': FRAME, 'where': 'x'},
+    'variables.u': {'dims': FRAME, 'where': 'v'},
+    'variables.v': {'dims': FRAME, 'where': 'u'},
+}
+REFUSE = (
+    'import json, sys\n'
+    'from mathspec import to_spec\n'
+    'from mathspec.errors import LanguageError\n'
+    'try:\n'
+    '    to_spec(json.load(sys.stdin))\n'
+    'except LanguageError as e:\n'
+    '    print(e)\n'
+)
+
+
+def test_two_separate_where_cycles_are_named_the_same_under_every_hash_seed():
+    """With two cycles in one file the refusal named whichever the hash seed reached first."""
+    model = json.dumps(varied(CORE, **TWO_CYCLES))
+    messages = {
+        subprocess.run(
+            [sys.executable, '-c', REFUSE],
+            input=model,
+            env={**os.environ, 'PYTHONHASHSEED': str(seed)},
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        for seed in range(10)
+    }
+    assert len(messages) == 1, f'the cycle named changes with the hash seed: {messages}'
+    assert "Variable 'u': circular `where:` reference: u -> v -> u. Remove one reference." in messages.pop()
 
 
 def test_a_chain_of_variables_whose_where_name_the_next_loads():
