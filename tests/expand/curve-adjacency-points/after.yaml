@@ -39,7 +39,7 @@ constraints:
   curve_pick:
     dims: []
     expression: sum(curve_seg, over=bp) <= 1
-  curve_carry_seg:
+  curve_carry_from:
     dims: [bp]
     where: shift(curve_lam, along=bp, offset=1)
     expression: curve_carry == shift(curve_seg, along=bp, offset=1)

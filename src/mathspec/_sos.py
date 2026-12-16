@@ -79,9 +79,9 @@ class Emitted:
         return f'{self.link}_below'
 
     @property
-    def carry_seg(self) -> str:
+    def carry_from(self) -> str:
         """The carry row where the element before exists."""
-        return f'{self.carry}_seg'
+        return f'{self.carry}_from'
 
     @property
     def carry_through(self) -> str:
@@ -93,7 +93,7 @@ class Emitted:
         """Each name by the kind of entry it would collide with."""
         return (
             ('variable', (self.seg, self.carry)),
-            ('constraint', (self.pick, self.link, self.below, self.carry_seg, self.carry_through)),
+            ('constraint', (self.pick, self.link, self.below, self.carry_from, self.carry_through)),
             ('assumption', (self.bounds_complete,)),
         )
 
@@ -161,7 +161,7 @@ def emit(raw: dict[str, object], name: str) -> None:
 
 
 def _carry(raw: dict[str, object], emitted: Emitted, variable: str, over: str, dims: list[str]) -> None:
-    """Write the binary of the element before each element that exists, carried through the elements left out.
+    """Write, at each position, the binary of the segment that ends there, carried through the elements left out.
 
     An element the ``where:`` of *variable* leaves out is not an element, so the
     two either side of it are consecutive. ``shift`` reads the position
@@ -175,7 +175,7 @@ def _carry(raw: dict[str, object], emitted: Emitted, variable: str, over: str, d
     }
     before = f'shift({variable}, along={over}, offset=1)'
     constraints = section(raw, 'constraints')
-    constraints[emitted.carry_seg] = {
+    constraints[emitted.carry_from] = {
         'dims': dims,
         'where': before,
         'expression': f'{emitted.carry} == shift({emitted.seg}, along={over}, offset=1)',

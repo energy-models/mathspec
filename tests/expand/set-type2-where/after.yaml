@@ -23,7 +23,7 @@ constraints:
   pick_pick:
     dims: []
     expression: sum(pick_seg, over=g) <= 1
-  pick_carry_seg:
+  pick_carry_from:
     dims: [g]
     where: shift(p, along=g, offset=1)
     expression: pick_carry == shift(pick_seg, along=g, offset=1)
