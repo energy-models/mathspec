@@ -869,6 +869,34 @@ def test_a_segment_line_bounds_the_linked_expression_per_unit_of_it():
     assert '(op_cost) *' not in chord, f'no factor scales the bounded expression: {chord}'
 
 
+#: A label per breakpoint, so a ``missing: by:`` on the x values can read each label its own way.
+KIND = {'dimensions.kind': {'one_of': ['a', 'b']}, 'mappings.bp.kind': {'dim': 'kind', 'missing': 'absent'}}
+
+
+@pytest.mark.parametrize(
+    ('missing', 'guarded'),
+    [
+        pytest.param('refused', False, id='refused'),
+        pytest.param('absent', False, id='absent'),
+        pytest.param(0, True, id='a-number'),
+        pytest.param({'by': 'bp[kind]', 'fill': {'a': 'refused'}}, False, id='by-refused'),
+        pytest.param({'by': 'bp[kind]', 'fill': {'a': 'absent'}}, False, id='by-absent'),
+        pytest.param({'by': 'bp[kind]', 'fill': {'a': 0}}, True, id='by-a-number'),
+        pytest.param({'by': 'bp[kind]', 'fill': {'a': 'refused'}, 'otherwise': 0}, True, id='by-refused-and-a-number'),
+    ],
+)
+def test_a_segment_line_guards_its_run_where_a_missing_x_value_reads_as_a_number(missing, guarded):
+    """The guard was decided on the raw `missing:`, so a `by:` table that refuses every label was guarded too.
+
+    Its bare name is true at every coordinate, so the chord's `where:` was
+    refused and the curve did not expand.
+    """
+    where = expanded(LP, **KIND, **{'parameters.bp_x.missing': missing}).constraints['cost_curve_chord'].where
+    assert where.endswith('AND (bp_x)') == guarded, (
+        f'the chord is guarded by bp_x only where a row reads a number: {where}'
+    )
+
+
 @pytest.mark.parametrize(
     ('where', 'method'),
     [

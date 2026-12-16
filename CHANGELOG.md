@@ -12,6 +12,7 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 
 ## Upcoming version
 
+- fix(piecewise): an lp curve guards by what a row reads ([#1129](https://github.com/energy-models/mathspec/pull/1129))
 - fix(language): a cycle refusal names the same cycle ([#1128](https://github.com/energy-models/mathspec/pull/1128))
 - fix(piecewise): an lp curve's duals match linopy's ([#1032](https://github.com/energy-models/mathspec/pull/1032))
 - feat(language)!: at renames an alias onto its dimension ([#1124](https://github.com/energy-models/mathspec/pull/1124))
