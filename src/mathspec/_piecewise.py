@@ -1014,15 +1014,17 @@ class _Expansion:
         return (('', exists, read), (_UNGATED, f'NOT {_operand(exists)}', None))
 
     def _on_a_row(self, values: str) -> str | None:
-        """*values* as a guard where it reads a missing row as a number, so a run divided by never reads one.
+        """*values* as a guard where a missing row of it may read as a number, so a run divided by never reads one.
 
         A missing row read as ``0`` would make the run ``0``, and the divisor
         is refused at load where nothing in the row's ``where`` rules that out.
-        The curve's ``_complete`` assumption already asks for every row, so the
-        guard leaves the rows of a complete curve as they were.
+        Every reading of a ``missing: by:`` counts, so one label read as a
+        number is enough for the guard. The curve's ``_complete`` assumption
+        already asks for every row, so the guard leaves the rows of a complete
+        curve as they were.
         """
-        missing = self.spec.parameters[values].missing
-        return values if missing not in ('refused', 'absent') else None
+        readings = self.spec.parameters[values].readings
+        return values if any(not isinstance(r, str) for r in readings) else None
 
     def _segment_lines(self) -> None:
         """The segment-line form: a row per segment, and the two domain rows.
