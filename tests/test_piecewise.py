@@ -759,8 +759,8 @@ def test_the_row_the_set_states_needs_no_mask_of_its_own():
     and those carry the mask.
     """
     expanded = expand_piecewise(spec_of(MASKED))
-    assert expanded.constraints['cost_curve_pick'].expression == 'sum(cost_curve_seg, over=bp) <= 1'
-    assert expanded.constraints['cost_curve_pick'].where is None, 'the inequality holds off the mask on its own'
+    assert expanded.constraints['cost_curve_at_most_one'].expression == 'sum(cost_curve_seg, over=bp) <= 1'
+    assert expanded.constraints['cost_curve_at_most_one'].where is None, 'the inequality holds off the mask on its own'
 
 
 @pytest.mark.parametrize(

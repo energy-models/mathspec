@@ -11,7 +11,7 @@ variables:
     description: a binary per element, 1 where that element may be nonzero
 
 constraints:
-  pick_pick:
+  pick_at_most_one:
     dims: []
     expression: sum(pick_seg, over=g) <= 1
   pick_nonzero:

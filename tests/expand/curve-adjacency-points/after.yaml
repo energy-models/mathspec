@@ -36,7 +36,7 @@ constraints:
     dims: []
     where: count(x_bp, over=bp) > 0
     expression: (y) == sum(curve_lam * y_bp, over=bp)
-  curve_pick:
+  curve_at_most_one:
     dims: []
     expression: sum(curve_seg, over=bp) <= 1
   curve_seg_ending_from:

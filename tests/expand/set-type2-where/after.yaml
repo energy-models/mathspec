@@ -20,7 +20,7 @@ variables:
     description: the binary of the segment that ends at this element, carried through the elements left out
 
 constraints:
-  pick_pick:
+  pick_at_most_one:
     dims: []
     expression: sum(pick_seg, over=g) <= 1
   pick_seg_ending_from:

@@ -110,7 +110,7 @@ spans them:
 | Written out                                                                | What it states                                                                                                    |
 | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `pick_one_size_seg`                                                        | a binary variable over the dimensions of `build`, with the `where:` of `build`                                    |
-| `pick_one_size_pick`                                                       | `sum(pick_one_size_seg, over=size) <= 1`: at most one is picked                                                   |
+| `pick_one_size_at_most_one`                                                | `sum(pick_one_size_seg, over=size) <= 1`: at most one is picked                                                   |
 | `pick_one_size_nonzero` (`type: 1`), `pick_one_size_adjacency` (`type: 2`) | `build <= upper * admitted`                                                                                       |
 | the same name plus `_below`                                                | `build >= lower * admitted`, written only where `lower` is not `0`                                                |
 | `pick_one_size_bounds_complete`                                            | an [assumption](assumptions.md#what-a-set-assumes), written only where a bound may have no value                  |
@@ -229,7 +229,7 @@ Under the default `method`, the expansion writes a weight in [0, 1] per
 breakpoint and a row that makes the weights sum to one. It also writes one row
 per link, which ties the expression of the link to the weighted breakpoints.
 The weights get an [`sos:`](#sos) entry, written out as one binary per
-breakpoint in `chp_seg` and the rows `chp_pick` and `chp_adjacency`. Those rows
+breakpoint in `chp_seg` and the rows `chp_at_most_one` and `chp_adjacency`. Those rows
 require that only the weights of one segment are non-zero. Each other method
 writes other rows ([`method`](#method)).
 
@@ -538,7 +538,7 @@ Only a generator where `has_curve` is true has a curve. For any other
 generator, the expansion writes no weights and no row that ties `p` or
 `op_cost` to a curve. There `p` and `op_cost` are free, and `bp_x` and `bp_y`
 need no rows. Under `adjacency`, and under `sos2` once its set is written out,
-the row `cost_curve_pick` still exists there. At that generator it states that
+the row `cost_curve_at_most_one` still exists there. At that generator it states that
 a sum of no binaries is at most 1.
 
 A coordinate outside the `where:` has no curve. A coordinate with an

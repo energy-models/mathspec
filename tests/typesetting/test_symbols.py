@@ -226,7 +226,7 @@ def test_a_table_spells_the_names_the_expansion_declares_and_no_other(patch):
     reserved = {
         'curve',
         *(f'curve_{s}' for s in ('lam', 'convexity', 'convexity_ungated', 'chord', 'domain_lo', 'domain_hi')),
-        *(f'curve_{s}' for s in ('seg', 'pick', 'adjacency', 'adjacency_below', 'p', 'op_cost')),
+        *(f'curve_{s}' for s in ('seg', 'at_most_one', 'adjacency', 'adjacency_below', 'p', 'op_cost')),
         *(f'curve_{s}' for s in ('complete', 'increasing')),
     }
     assert written <= reserved, 'the reserved names cover every name the expansion writes'

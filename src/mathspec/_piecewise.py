@@ -421,7 +421,7 @@ class Emitted:
             order = (self.delta_bound, self.fill_order, self.binary_order)
             return (self.delta, self.order, *order, *((self.active_bound,) if gated else ()), *links)
         convexity = (self.convexity, self.ungated) if ungated else (self.convexity,)
-        restriction = (self.set.seg, self.set.pick, self.set.link) if method in ('sos2', 'adjacency') else ()
+        restriction = (self.set.seg, self.set.at_most_one, self.set.link) if method in ('sos2', 'adjacency') else ()
         return (self.lam, *convexity, *self.links, *restriction)
 
     @property
@@ -430,7 +430,7 @@ class Emitted:
         return (
             self.convexity,
             self.ungated,
-            self.set.pick,
+            self.set.at_most_one,
             self.set.link,
             self.set.below,
             self.chord,

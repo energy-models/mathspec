@@ -62,7 +62,7 @@ class Emitted:
     """
 
     seg: str
-    pick: str
+    at_most_one: str
     link: str
     bounds_complete: str
     seg_ending: str
@@ -71,7 +71,9 @@ class Emitted:
     def of(cls, name: str, order: SosType) -> Emitted:
         """The names set *name* of *order* writes."""
         admits = 'adjacency' if order == 2 else 'nonzero'
-        return cls(f'{name}_seg', f'{name}_pick', f'{name}_{admits}', f'{name}_bounds_complete', f'{name}_seg_ending')
+        return cls(
+            f'{name}_seg', f'{name}_at_most_one', f'{name}_{admits}', f'{name}_bounds_complete', f'{name}_seg_ending'
+        )
 
     @property
     def below(self) -> str:
@@ -93,7 +95,7 @@ class Emitted:
         """Each name by the kind of entry it would collide with."""
         return (
             ('variable', (self.seg, self.seg_ending)),
-            ('constraint', (self.pick, self.link, self.below, self.seg_ending_from, self.seg_ending_through)),
+            ('constraint', (self.at_most_one, self.link, self.below, self.seg_ending_from, self.seg_ending_through)),
             ('assumption', (self.bounds_complete,)),
         )
 
@@ -150,7 +152,7 @@ def emit(raw: dict[str, object], name: str) -> None:
         _seg_ending(raw, emitted, variable, over, dims)
     else:
         picked = f'sum_back({emitted.seg}, along={over}, window=2)'
-    constraints[emitted.pick] = {
+    constraints[emitted.at_most_one] = {
         'dims': [d for d in dims if d != over],
         'expression': f'sum({emitted.seg}, over={over}) <= 1',
     }
