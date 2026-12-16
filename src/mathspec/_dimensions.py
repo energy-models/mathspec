@@ -18,7 +18,6 @@ from itertools import combinations
 from typing import TYPE_CHECKING, assert_never
 
 from mathspec._messages import case_context, listed, tuples_of
-from mathspec._spelling import spelled
 from mathspec.errors import DimensionError
 from mathspec.program import (
     Cases,
@@ -68,7 +67,7 @@ def check_node(node: Sum | Join | Translate | WindowSum, spec: Spec, context: st
     if isinstance(node, Sum):
         _check_sum(node, inner, spec, context)
     elif isinstance(node, Join):
-        join_dims(node.columns, inner, context, 'the expression', spec, spelled(node.operand))
+        join_dims(node.columns, inner, context, 'the expression', spec, str(node.operand))
     else:
         _check_translation(node, inner, spec, context)
 
@@ -105,7 +104,7 @@ def _sum_through(summed: str, node: Sum, inner: frozenset[str], spec: Spec) -> s
     groups by the members the call does not sum away. A sum over a dimension
     whose members the operand carries is over the members.
     """
-    over, operand = {axis.dimension for axis in node.over}, spelled(node.operand)
+    over, operand = {axis.dimension for axis in node.over}, str(node.operand)
     members = spec.dimensions[summed].members if summed in spec.dimensions else ()
     if members and set(members) <= inner:
         rest = sorted((over - {summed}) | set(members))
@@ -488,14 +487,14 @@ def operand_over(operands: Iterable[Expression], over: Iterable[str], without: s
 
     A named expression is a name the file wrote, so the walk takes it before
     the body it stands for. Where no name is over them, the text is the
-    outermost operand that is, as [`spelled`][mathspec._spelling.spelled]
+    outermost operand that is, as ``str()`` of it
     writes it, so that a rewrite never prints a placeholder for an operand
     the file wrote.
     """
     wanted, named = set(over), ParameterReference | VariableReference | ExpressionReference
     over_them = [n for n in walk(*operands) if wanted <= set(n.dims) and without not in n.dims]
     names = (n.name for n in over_them if isinstance(n, named))
-    return next(names, spelled(over_them[0]) if over_them else '<operand>')
+    return next(names, str(over_them[0]) if over_them else '<operand>')
 
 
 def check_meeting(
@@ -521,7 +520,7 @@ def check_meeting(
             members = spec.dimensions[name].members
             if stray := sorted((set(members) & set(other.dims)) - set(one.dims)):
                 refusal = _meeting_refusal(
-                    context, name, stray, spelled(one), spelled(other), spec, frame or frozenset()
+                    context, name, stray, str(one), str(other), spec, frame or frozenset()
                 )
                 raise DimensionError(refusal)
     named = {*left.dims, *right.dims}
@@ -588,9 +587,9 @@ def check_spec(spec: Spec, program: Program, bounds: Mapping[str, tuple[Expressi
             _check_dims_are_indexed(ename, frame, indexed, 'the expression is not')
             continue
         indexed = frozenset[str]()
-        for region, label in zip(entry.expression.regions, [*declared.cases, None], strict=True):
-            context = case_context(ename, label)
-            if label is not None:
+        for region in entry.expression.regions:
+            context = case_context(ename, region.name)
+            if region.name is not None:
                 _check_condition_dims(region.when, frame, context, spec)
             indexed |= _check_value_dims(region.value, frame, context, spec, 'value') | frozenset(region.when.dims)
         _check_dims_are_indexed(ename, frame, indexed, 'no case value and no `when:` is')

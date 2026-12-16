@@ -21,16 +21,18 @@ one: ``docs/reference/reading.md``.
 
 from __future__ import annotations
 
+import datetime
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields, replace
 from functools import cached_property
 from typing import TYPE_CHECKING, Literal, assert_never
 
+import yaml
+
 from mathspec._frozen import Frozen
 from mathspec.errors import did_you_mean
 
 if TYPE_CHECKING:
-    import datetime
     from collections.abc import Iterable, Iterator
 
 
@@ -216,6 +218,9 @@ class Constant:
     value: float
     dims: tuple[str, ...] = field(kw_only=True)
 
+    def __str__(self) -> str:
+        return _number(self.value)
+
 
 @dataclass(frozen=True)
 class ParameterReference:
@@ -224,6 +229,9 @@ class ParameterReference:
     name: str
     dims: tuple[str, ...] = field(kw_only=True)
 
+    def __str__(self) -> str:
+        return self.name
+
 
 @dataclass(frozen=True)
 class VariableReference:
@@ -231,6 +239,9 @@ class VariableReference:
 
     name: str
     dims: tuple[str, ...] = field(kw_only=True)
+
+    def __str__(self) -> str:
+        return self.name
 
 
 @dataclass(frozen=True)
@@ -248,11 +259,17 @@ class Dual:
     constraint: str
     dims: tuple[str, ...] = field(kw_only=True)
 
+    def __str__(self) -> str:
+        return f'dual({self.constraint})'
+
 
 @dataclass(frozen=True)
 class Negate:
     operand: Expression
     dims: tuple[str, ...] = field(kw_only=True)
+
+    def __str__(self) -> str:
+        return f'-{_operand(self.operand)}'
 
 
 @dataclass(frozen=True)
@@ -260,6 +277,11 @@ class Add:
     left: Expression
     right: Expression
     dims: tuple[str, ...] = field(kw_only=True)
+
+    def __str__(self) -> str:
+        if isinstance(self.right, Negate):
+            return f'{_operand(self.left)} - {_operand(self.right.operand)}'
+        return f'{_operand(self.left)} + {_operand(self.right)}'
 
 
 @dataclass(frozen=True)
@@ -273,6 +295,9 @@ class Multiply:
     left: Expression
     right: Expression
     dims: tuple[str, ...] = field(kw_only=True)
+
+    def __str__(self) -> str:
+        return f'{_operand(self.left)} * {_operand(self.right)}'
 
 
 @dataclass(frozen=True)
@@ -288,6 +313,9 @@ class Power:
     exponent: Expression
     dims: tuple[str, ...] = field(kw_only=True)
 
+    def __str__(self) -> str:
+        return f'{_operand(self.base)} ** {_operand(self.exponent)}'
+
 
 @dataclass(frozen=True)
 class Divide:
@@ -296,6 +324,9 @@ class Divide:
     numerator: Expression
     divisor: Expression
     dims: tuple[str, ...] = field(kw_only=True)
+
+    def __str__(self) -> str:
+        return f'{_operand(self.numerator)} / {_operand(self.divisor)}'
 
 
 @dataclass(frozen=True)
@@ -343,6 +374,12 @@ class Sum:
     over: tuple[Axis, ...]
     dims: tuple[str, ...] = field(kw_only=True)
 
+    def __str__(self) -> str:
+        if isinstance(join := self.operand, Join) and not join.columns.one_row_per_group:
+            columns = join.columns
+            return f'sum({join.operand}, over=[{", ".join(columns.dropped)}], by={columns.name}[{", ".join(columns.added)}])'
+        return f'sum({self.operand}, over=[{", ".join(axis.dimension for axis in self.over)}])'
+
 
 @dataclass(frozen=True)
 class Join:
@@ -381,6 +418,10 @@ class Join:
     on a join that opens axes.
     """
 
+    def __str__(self) -> str:
+        missing = '' if self.fill is None else f', missing={_number(self.fill)}'
+        return f'at({self.operand}, by={_read(self.columns)}{missing})'
+
 
 @dataclass(frozen=True)
 class Translate:
@@ -408,6 +449,11 @@ class Translate:
     fill: float | None = None
     partition: Partition | None = None
     dims: tuple[str, ...] = field(kw_only=True)
+
+    def __str__(self) -> str:
+        edge = "'wrap'" if self.wrap else None if self.fill is None else _number(self.fill)
+        passed = (f'offset={self.offset}', *(() if edge is None else (f'edge={edge}',)))
+        return _stepped('shift', self, passed)
 
 
 @dataclass(frozen=True)
@@ -438,6 +484,9 @@ class WindowSum:
     partition: Partition | None = None
     dims: tuple[str, ...] = field(kw_only=True)
 
+    def __str__(self) -> str:
+        return _stepped('sum_back', self, (f'window={self.width}', *(("edge='wrap'",) if self.wrap else ())))
+
 
 @dataclass(frozen=True)
 class Region:
@@ -449,6 +498,8 @@ class Region:
 
     when: Mask
     value: Expression
+    name: str | None = field(default=None, kw_only=True)
+    """The name the file gave the case under ``cases:``, or ``None`` for ``otherwise:``."""
 
 
 @dataclass(frozen=True)
@@ -462,6 +513,15 @@ class Cases:
 
     regions: tuple[Region, ...]
     dims: tuple[str, ...] = field(kw_only=True)
+
+    def to_dict(self) -> dict[str, object]:
+        """The ``dims:``, ``cases:`` and ``otherwise:`` of the entry that writes this value, as ``to_spec`` reads them."""
+        named = {r.name: {'when': str(r.when), 'expression': str(r.value)} for r in self.regions if r.name is not None}
+        otherwise = next(str(r.value) for r in self.regions if r.name is None)
+        return {'dims': [*self.dims], 'cases': named, 'otherwise': otherwise}
+
+    def __str__(self) -> str:
+        return _flow(self.to_dict())
 
 
 @dataclass(frozen=True)
@@ -478,6 +538,9 @@ class ExpressionReference:
     name: str
     body: Expression
     dims: tuple[str, ...] = field(kw_only=True)
+
+    def __str__(self) -> str:
+        return self.name
 
 
 Expression = (
@@ -1485,6 +1548,9 @@ ComparisonOperator = Literal['<=', '>=', '==', '!=', '<', '>']
 class BooleanLiteral:
     value: bool
 
+    def __str__(self) -> str:
+        return str(self.value)
+
 
 @dataclass(frozen=True)
 class ParameterDefined:
@@ -1498,6 +1564,9 @@ class ParameterDefined:
     name: str
     dims: tuple[str, ...]
 
+    def __str__(self) -> str:
+        return self.name
+
 
 @dataclass(frozen=True)
 class VariableDefined:
@@ -1505,6 +1574,9 @@ class VariableDefined:
 
     name: str
     dims: tuple[str, ...]
+
+    def __str__(self) -> str:
+        return self.name
 
 
 @dataclass(frozen=True)
@@ -1515,6 +1587,9 @@ class ParameterComparison:
     op: ComparisonOperator
     value: float | str
     dims: tuple[str, ...]
+
+    def __str__(self) -> str:
+        return f'{self.name} {self.op} {_value(self.value)}'
 
 
 @dataclass(frozen=True)
@@ -1532,6 +1607,9 @@ class ExpressionComparison:
     right: Expression
     dims: tuple[str, ...]
 
+    def __str__(self) -> str:
+        return f'{self.left} {self.op} {self.right}'
+
 
 @dataclass(frozen=True)
 class DimensionComparison:
@@ -1540,6 +1618,9 @@ class DimensionComparison:
     name: str
     op: ComparisonOperator
     value: float | str | datetime.date
+
+    def __str__(self) -> str:
+        return f'{self.name} {self.op} {_value(self.value)}'
 
 
 @dataclass(frozen=True)
@@ -1555,6 +1636,9 @@ class DimensionPosition:
     op: ComparisonOperator
     position: int
     partition: Partition | None = None
+
+    def __str__(self) -> str:
+        return f'position({", ".join((self.name, *_within(self.partition)))}) {self.op} {self.position}'
 
 
 @dataclass(frozen=True)
@@ -1572,6 +1656,9 @@ class DimensionTableComparison:
     op: ComparisonOperator
     value: float | str | datetime.date
     dims: tuple[str, ...] = ()
+
+    def __str__(self) -> str:
+        return f'{self.name}[{self.column}] {self.op} {_value(self.value)}'
 
 
 @dataclass(frozen=True)
@@ -1591,6 +1678,9 @@ class DimensionTablePairComparison:
     op: ComparisonOperator
     dims: tuple[str, ...] = ()
 
+    def __str__(self) -> str:
+        return f'{self.name}[{self.column}] {self.op} {self.other}[{self.other_column}]'
+
 
 @dataclass(frozen=True)
 class DimensionTableDefined:
@@ -1606,6 +1696,9 @@ class DimensionTableDefined:
     name: str
     dims: tuple[str, ...] = ()
     column: str | None = None
+
+    def __str__(self) -> str:
+        return f'{self.name}[{self.column if self.column is not None else ", ".join(self.dims)}]'
 
 
 @dataclass(frozen=True)
@@ -1626,6 +1719,10 @@ class CountComparison:
     value: float
     dims: tuple[str, ...]
 
+    def __str__(self) -> str:
+        over = self.over[0] if len(self.over) == 1 else f'[{", ".join(self.over)}]'
+        return f'count({self.condition}, over={over}) {self.op} {_number(self.value)}'
+
 
 @dataclass(frozen=True)
 class TranslatedCondition:
@@ -1640,6 +1737,9 @@ class TranslatedCondition:
     along: str
     offset: int
     dims: tuple[str, ...]
+
+    def __str__(self) -> str:
+        return f'shift({self.operand}, along={self.along}, offset={self.offset})'
 
 
 @dataclass(frozen=True)
@@ -1658,10 +1758,16 @@ class JoinedCondition:
     columns: JoinColumns
     dims: tuple[str, ...]
 
+    def __str__(self) -> str:
+        return f'at({self.operand}, by={_read(self.columns)})'
+
 
 @dataclass(frozen=True)
 class Not:
     operand: Condition
+
+    def __str__(self) -> str:
+        return f'NOT {_bracketed(self.operand, And | Or | Not)}'
 
 
 @dataclass(frozen=True)
@@ -1669,11 +1775,17 @@ class And:
     left: Condition
     right: Condition
 
+    def __str__(self) -> str:
+        return f'{_bracketed(self.left, Or)} AND {_bracketed(self.right, And | Or)}'
+
 
 @dataclass(frozen=True)
 class Or:
     left: Condition
     right: Condition
+
+    def __str__(self) -> str:
+        return f'{self.left} OR {_bracketed(self.right, Or)}'
 
 
 @dataclass(frozen=True)
@@ -1688,6 +1800,9 @@ class ConditionReference:
 
     name: str
     body: Condition
+
+    def __str__(self) -> str:
+        return self.name
 
 
 TypedCondition = (
@@ -1952,6 +2067,9 @@ class Mask:
         """Either mask — construction absorbs a literal side rather than burying it."""
         return Mask(Or(self.root, other.root))
 
+    def __str__(self) -> str:
+        return str(self.root)
+
 
 # --------------------------------------------------------------------------
 # Advice
@@ -1982,3 +2100,52 @@ class Advice:
 
     def __str__(self) -> str:
         return self.text
+
+
+# --------------------------------------------------------------------------
+# The text a node prints as
+# --------------------------------------------------------------------------
+
+
+def _number(value: float) -> str:
+    return str(int(value)) if value.is_integer() else str(value)
+
+
+def _value(value: float | str | datetime.date) -> str:
+    """A literal as a comparison writes it: a number bare, a label or a date quoted."""
+    if isinstance(value, datetime.date):
+        value = value.isoformat()
+    if isinstance(value, str):
+        escaped = value.replace('\\', '\\\\').replace("'", "\\'").replace('\n', '\\n').replace('\r', '\\r')
+        return f"'{escaped}'"
+    return _number(value)
+
+
+def _operand(node: Expression) -> str:
+    """*node* as one operand of an operator, in brackets unless it is a name, a number or a call."""
+    return f'({node})' if isinstance(node, Negate | Add | Multiply | Divide | Power) else str(node)
+
+
+def _bracketed(node: Condition, kinds: type | tuple[type, ...]) -> str:
+    """One operand of a connective, in brackets where it is of a kind in *kinds*, so it reads back as the same tree."""
+    return f'({node})' if isinstance(node, kinds) else str(node)
+
+
+def _read(columns: JoinColumns) -> str:
+    """The ``by=`` of a lookup or a spread: the columns it reads at, or the members it spreads onto."""
+    named = columns.grouped if columns.spreads else columns.dropped
+    return f'{columns.name}[{", ".join(named)}]'
+
+
+def _stepped(operator: str, node: Translate | WindowSum, passed: tuple[str, ...]) -> str:
+    """A ``shift`` or a ``sum_back`` with the arguments *passed*, and its ``within=`` where it has a partition."""
+    return f'{operator}({", ".join((str(node.operand), f"along={node.along}", *passed, *_within(node.partition)))})'
+
+
+def _within(partition: Partition | None) -> tuple[str, ...]:
+    return () if partition is None else (f'within={partition.name}[{", ".join(partition.grouped)}]',)
+
+
+def _flow(data: dict[str, object]) -> str:
+    """*data* as one line of flow YAML."""
+    return yaml.safe_dump(data, default_flow_style=True, width=float('inf'), sort_keys=False).strip()

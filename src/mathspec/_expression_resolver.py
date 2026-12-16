@@ -28,7 +28,6 @@ from mathspec._operators import (
     edge_error,
     unknown_operator_message,
 )
-from mathspec._spelling import spelled
 from mathspec._syntax import (
     MAX_DEPTH,
     AndNode,
@@ -708,7 +707,7 @@ class ExpressionResolver:
             return None
         if shape.key == (name,) and _has_fixed_columns(ns, name) and name not in (*from_roles, *into_roles):
             if name in operand.dims:
-                rewrite = f'sum({spelled(operand)}, over={name}, by={columns})'
+                rewrite = f'sum({str(operand)}, over={name}, by={columns})'
             else:
                 read = operand_over((operand,), (shape.dim(r) for r in from_roles), name)
                 rewrite = f'sum(at({read}, by={name}[{", ".join(from_roles)}]), over={name}, by={columns})'
@@ -723,7 +722,7 @@ class ExpressionResolver:
             return None
         if shape.key != (name,) and (lacking := [r for r in join.kept if shape.dim(r) not in operand.dims]):
             held = [r for r in shape.key if shape.dim(r) in operand.dims]
-            through = f'sum(at({spelled(operand)}, by={name}[{", ".join(held)}]), over={name}, by={columns})'
+            through = f'sum(at({str(operand)}, by={name}[{", ".join(held)}]), over={name}, by={columns})'
             self.refuse_dims(
                 f'{self.context}: {call}: the operand is over {listed(held)} and not over {listed(lacking)}, '
                 f"and a label of '{name}' has one label of each. Read the operand at each label of '{name}' first: "
@@ -736,7 +735,7 @@ class ExpressionResolver:
             self.errors.append(
                 f'{self.context}: {call}: the columns this sum groups by, {list(join.grouped)}, hold the whole key '
                 f'{list(shape.key)}, so every group is one row and the sum adds nothing. Write '
-                f"{_lookup_rewrite(name, read, plain, spelled(operand))}, or group by another column of '{name}'."
+                f"{_lookup_rewrite(name, read, plain, str(operand))}, or group by another column of '{name}'."
             )
             return None
         return join, plain

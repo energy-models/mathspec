@@ -12,7 +12,6 @@ from typing import Any
 
 import pytest
 
-from mathspec._spelling import spelled
 from mathspec._validation import to_spec
 from mathspec.program import Cases
 from tests.fixtures import EXAMPLES, SMALL_MODEL, SPECS, raw_of, varied
@@ -29,7 +28,7 @@ def test_every_constraint_reads_back_from_its_spelling(path):
     for name, entry in raw.get('constraints', {}).items():
         row = program.constraints[name]
         if 'expression' in entry and not isinstance(row.lhs, Cases) and not isinstance(row.rhs, Cases):
-            respelled['constraints'][name]['expression'] = f'{spelled(row.lhs)} {row.sense} {spelled(row.rhs)}'
+            respelled['constraints'][name]['expression'] = f'{str(row.lhs)} {row.sense} {str(row.rhs)}'
             written.append(name)
     again = to_spec(respelled).program
     for name in written:
@@ -55,4 +54,4 @@ def test_every_constraint_reads_back_from_its_spelling(path):
 )
 def test_an_operand_is_spelled_as_a_file_writes_it(expression: str, text: str):
     model: dict[str, Any] = varied(SMALL_MODEL, **{'expressions.e': expression})
-    assert spelled(to_spec(model).program.expressions['e'].expression) == text
+    assert str(to_spec(model).program.expressions['e'].expression) == text
