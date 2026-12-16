@@ -283,10 +283,7 @@ def _variables(
     for name, vdef in spec.variables.items():
         context = f"Variable '{name}'"
         where = resolve_condition_text(vdef.where, ns, context, errors, name, vdef.dims)
-        if where is not None and any(
-            isinstance(atom, Defined) and isinstance(atom.operand, VariableReference) and atom.operand.name == name
-            for atom in Mask(where).atoms
-        ):
+        if where is not None and name in _existence_tested(where):
             errors.append(
                 f"{context}: variable '{name}' asks whether it exists in its own `where:`, through a named "
                 f'condition, which nothing can answer — its `where:` is what decides where it exists. Test a '
@@ -514,15 +511,23 @@ def _assumption(name: str, entry: AssumptionSpec, ns: Namespace, errors: list[st
         if mask is None or isinstance(mask, Constant):
             continue
         errors.extend(
-            f"{context}: variable '{atom.operand.name}' appears in '{key}:', and an assumption checks only data. "
+            f"{context}: variable '{variable}' appears in '{key}:', and an assumption checks only data. "
             f'Name a parameter, or state the rule as a constraint.'
-            for atom in Mask(mask).atoms
-            if isinstance(atom, Defined) and isinstance(atom.operand, VariableReference)
+            for variable in _existence_tested(mask)
         )
     if len(errors) > found:
         return None
     assert holds is not None, 'a condition that read to nothing appended an error'
     return Assumption(Mask(holds), mask_of(where), entry.description)
+
+
+def _existence_tested(condition: Expression) -> list[str]:
+    """The variables whose existence *condition* tests, through a named condition, in the order it tests them."""
+    return [
+        atom.operand.name
+        for atom in Mask(condition).atoms
+        if isinstance(atom, Defined) and isinstance(atom.operand, VariableReference)
+    ]
 
 
 def _assumed(
