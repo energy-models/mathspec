@@ -481,7 +481,7 @@ dimensions:
   entity: { dtype: str }
   bus: { dtype: str }
   snapshot: { dtype: int }
-  connection: { over: [entity, bus] }
+  connection: { over: [entity, bus], missing: absent }
 parameters:
   efficiency: { dims: [entity, bus, snapshot], where: "connection[bus, entity]", missing: 1 }
 variables:

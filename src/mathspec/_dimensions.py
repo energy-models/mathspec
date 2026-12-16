@@ -51,7 +51,7 @@ from mathspec.program import (
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-    from mathspec.program import Program
+    from mathspec.program import LabelMissing, Program
     from mathspec.spec import Spec
 
 
@@ -263,10 +263,16 @@ def _own_aliases(group: list[str], shared: list[str], spec: Spec) -> str:
     for name, aliases in sorted(renamed.items()):
         declared += [f'{a}: {{alias: {aliased(m, spec)}}}' for m, a in aliases.items()]
         over = sorted(aliases.get(m, m) for m in spec.dimensions[name].members)
-        declared.append(f'{name}: {{over: [{", ".join(over)}]}}')
+        declared.append(f'{name}: {members_declared(over, spec.dimensions[name].missing)}')
     whose = 'its' if len(renamed) == 1 else 'their'
     which = 'the shared member' if len(shared) == 1 else 'each shared member'
     return f'let {listed(sorted(renamed), quoted=False)} list {whose} own alias of {which}: {listed(declared, quoted=False)}'
+
+
+def members_declared(members: Iterable[str], missing: LabelMissing) -> str:
+    """A dimension with *members* as a file declares it, with its ``missing:`` where that is not the default."""
+    stated = ', missing: absent' if missing == 'absent' else ''
+    return f'{{over: [{", ".join(members)}]{stated}}}'
 
 
 def aliased(name: str, spec: Spec) -> str:
