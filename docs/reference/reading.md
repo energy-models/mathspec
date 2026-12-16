@@ -430,6 +430,11 @@ report has these attributes:
 A sum over the dimension in the objective ties nothing. The report does not
 state whether the windowed answer equals the whole-horizon answer.
 
+A dimension with members runs over each of its members. A variable over
+`unit`, with the members `plant` and `period`, is indexed by `period`. The sum
+`sum(x, over=unit, by=unit[plant])` in a constraint ties `period`, and
+`sum(x, over=unit, by=unit[period])` does not.
+
 ## `to_dict` and `to_yaml`
 
 `spec.to_dict()` returns the spec as plain data, and `spec.to_yaml()` returns
