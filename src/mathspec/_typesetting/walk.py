@@ -740,12 +740,12 @@ class Walk:
             left, right = symbol, f'{self._op("in")} {self._op("binary_set")}'
         else:
             if lower is not None and upper is not None:
-                left = f'{self._bound(ctx, lower)} {self._op("le")} {symbol}'
-                right = f'{self._op("le")} {self._bound(ctx, upper)}'
+                left = f'{self._expression(lower, ctx)} {self._op("le")} {symbol}'
+                right = f'{self._op("le")} {self._expression(upper, ctx)}'
             elif upper is not None:
-                left, right = symbol, f'{self._op("le")} {self._bound(ctx, upper)}'
+                left, right = symbol, f'{self._op("le")} {self._expression(upper, ctx)}'
             elif lower is not None:
-                left, right = symbol, f'{self._op("ge")} {self._bound(ctx, lower)}'
+                left, right = symbol, f'{self._op("ge")} {self._expression(lower, ctx)}'
             else:
                 domain = self._op('integers' if entry.domain == 'integer' else 'reals')
                 left, right = symbol, f'{self._op("in")} {domain}'
@@ -881,13 +881,6 @@ class Walk:
         return self.format.cases(
             [(symbol, f'{self.format.prose("if ")} {where}'), ('1', self.format.prose('otherwise'))]
         )
-
-    def _bound(self, ctx: _Context, value: Expression) -> str:
-        """A bound as the file wrote it: a number, or a parameter or a lookup of one, read at the variable's index."""
-        if isinstance(value, Constant):
-            assert isinstance(value.value, float | int), 'a bound is a number'
-            return number(value.value, self.format)
-        return self._expression(value, ctx)
 
 
 def _tuples_tested(node: Expression) -> str | None:
