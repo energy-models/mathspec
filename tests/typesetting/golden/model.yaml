@@ -21,7 +21,7 @@ dimensions:
   season: { dtype: str }
   technology: { dtype: str }
   bp: { dtype: int, ordered: true } # the breakpoints every curve below runs through
-  site: { over: [generator, bus] } # a dimension that lists its members: the legend prints it as a subset of their product
+  site: { over: [generator, bus], missing: absent } # a dimension that lists its members: the legend prints it as a subset of their product
   corridor: { over: [from_bus, bus], missing: refused } # one set twice as members, through its alias, and every combination required: the product itself
   zoning: { over: [generator, snapshot], missing: refused }
   wiring: { over: [generator, bus], missing: absent }

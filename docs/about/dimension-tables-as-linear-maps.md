@@ -19,7 +19,7 @@ dimensions:
   snapshot: { dtype: int }
   generator: { dtype: str }
   zone: { dtype: str }
-  placement: { over: [generator, snapshot] }
+  placement: { over: [generator, snapshot], missing: absent }
 mappings:
   placement:
     zone: { dim: zone }
@@ -70,8 +70,8 @@ The engine refuses a row with no label. Under
 [`missing: absent`](../reference/language/mappings.md#missing), the mapping
 has no value at a row with no label (it is partial).
 
-A dimension with members lists only the tuples that exist, so its key tuples
-are a subset of the product of its members. With $`\mathcal{G}`$,
+A dimension with members under `missing: absent` lists only the tuples that
+exist, so its key tuples are a subset of the product of its members. With $`\mathcal{G}`$,
 $`\mathcal{T}`$ and $`\mathcal{Z}`$ the sets of generators, snapshots and
 zones, `placement` is a subset
 $`\mathcal{L} \subseteq \mathcal{G} \times \mathcal{T}`$. Its mapping `zone` is total on $`\mathcal{L}`$, so it is the
