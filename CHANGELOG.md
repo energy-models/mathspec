@@ -12,6 +12,7 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 
 ## Upcoming version
 
+- feat(language)!: every missing: defaults to refused ([#1138](https://github.com/energy-models/mathspec/pull/1138))
 - fix(language): a refusal names the digits 0 to 9 ([#1130](https://github.com/energy-models/mathspec/pull/1130))
 - fix(piecewise): an lp curve guards by what a row reads ([#1129](https://github.com/energy-models/mathspec/pull/1129))
 - fix(language): a cycle refusal names the same cycle ([#1128](https://github.com/energy-models/mathspec/pull/1128))
