@@ -631,7 +631,7 @@ def where_cycle(reads: Mapping[str, Iterable[str]]) -> str | None:
     starts at its first name in sorted order, so one file gets one message.
     """
     try:
-        TopologicalSorter(reads).prepare()
+        TopologicalSorter({n: sorted(reads[n]) for n in sorted(reads)}).prepare()
     except CycleError as e:
         ring: list[str] = e.args[1][:0:-1]
         start = ring.index(min(ring))
