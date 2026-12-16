@@ -2141,6 +2141,11 @@ class TestRulesDecidedWithoutData:
                 id='where-a-bare-str-parameter-under-refused',
             ),
             pytest.param(
+                {'parameters.ch': {'dims': ['h']}, 'variables.p.where': 'at(ch, by=g[h])'},
+                ("'ch' is declared dtype: float, and missing: refuses every missing row",),
+                id='where-a-bare-parameter-through-a-total-mapping',
+            ),
+            pytest.param(
                 {'parameters.n': {'dims': ['g'], 'dtype': 'int'}, 'conditions.held': 'NOT n'},
                 ("'n' is declared dtype: int, and missing: refuses every missing row",),
                 id='a-mask-reading-a-bare-int-parameter-under-refused',
@@ -4850,3 +4855,21 @@ def test_a_mapping_compared_with_a_dimension_names_what_to_write():
     assert "'g[h] == h' compares the column 'g[h]' against dimension 'h'" in message
     assert 'write at(<operand>, by=g[h])' in message
     assert 'write sum(<operand>, over=g, by=g[h])' in message
+
+
+@pytest.mark.parametrize(
+    'where',
+    [
+        pytest.param('at(ch, by=g[h])', id='a-lookup'),
+        pytest.param('NOT at(ch, by=g[h])', id='its-negation'),
+    ],
+)
+def test_a_lookup_through_an_absent_mapping_tests_where_the_mapping_has_a_label(where):
+    """`at(ch, by=g[h])` was refused as true at every coordinate, though it is false where `g[h]` has no label (#1139)."""
+    model = varied(
+        SMALL_MODEL,
+        **{'mappings.g.h.missing': 'absent', 'parameters.ch': {'dims': ['h']}, 'variables.p.where': where},
+    )
+    mask = to_spec(model).program.variables['p'].where
+    assert mask is not None
+    assert [type(atom).__name__ for atom in mask.atoms] == ['JoinedCondition'], 'the one atom reads ch through g[h]'

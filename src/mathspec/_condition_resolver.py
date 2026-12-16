@@ -77,8 +77,8 @@ from mathspec.program import (
 
 if TYPE_CHECKING:
     from mathspec._resolution import Namespace
-    from mathspec.program import DeclaredDtype, DimensionTable
-    from mathspec.spec import ParameterSpec
+    from mathspec.program import DeclaredDtype, DimensionTable, JoinColumns
+    from mathspec.spec import ParameterSpec, Spec
 
 GIVEN_IN_A_CONDITION = (
     'A given expression may hold a variable, and a condition is read before variables exist — it may test '
@@ -110,6 +110,18 @@ class _Plain(NamedTuple):
 def has_every_row(declared: ParameterSpec) -> bool:
     """Whether *declared* has a row at every coordinate, so its bare name drops none: ``missing:`` refuses every missing row, and no ``where:`` limits it."""
     return set(declared.readings) == {'refused'} and declared.where is None
+
+
+def _may_find_nothing(by: JoinColumns, spec: Spec) -> bool:
+    """Whether the lookup *by* may find no row, or no label, at a coordinate it is read at.
+
+    A spread finds nothing at a combination of member labels that the
+    dimension does not list, which only ``missing: absent`` on the dimension
+    allows.
+    """
+    if by.spreads:
+        return spec.dimensions[by.name].missing == 'absent'
+    return by.table.missing_at(by.dropped) == 'absent'
 
 
 def _any_tuple(name: str, members: tuple[str, ...], outside: list[str]) -> str:
@@ -204,17 +216,8 @@ class ConditionResolver:
             case None:
                 self.errors.append(ns.unknown(node.name, context, allow_dims=True))
             case 'parameter':
-                declared = ns.spec.parameters.get(node.name)
-                if declared is not None and declared.dtype != 'bool' and has_every_row(declared):
-                    rewrite = (
-                        f'Declare `missing: absent`, or compare the label: where: "{node.name} == \'...\'".'
-                        if declared.dtype == 'str'
-                        else f'Declare `missing: absent` or a value, or compare the value: where: "{node.name} > 0".'
-                    )
-                    self.errors.append(
-                        f"{context}: '{node.name}' is declared dtype: {declared.dtype}, and missing: refuses every "
-                        f'missing row, so the bare name is true at every coordinate. {rewrite}'
-                    )
+                if (refusal := self._always_true(node.name)) is not None:
+                    self.errors.append(refusal)
                     return None
                 return ParameterDefined(node.name, ns.leaf_dims[node.name])
             case 'dimension':
@@ -235,6 +238,34 @@ class ConditionResolver:
                 return VariableDefined(node.name, ns.leaf_dims[node.name])
         return None
 
+    def _always_true(self, name: str) -> str | None:
+        """The refusal of the bare name of a parameter that is not ``bool`` and has every row, or ``None``."""
+        declared = self.ns.spec.parameters.get(name)
+        if declared is None or declared.dtype == 'bool' or not has_every_row(declared):
+            return None
+        rewrite = (
+            f'Declare `missing: absent`, or compare the label: where: "{name} == \'...\'".'
+            if declared.dtype == 'str'
+            else f'Declare `missing: absent` or a value, or compare the value: where: "{name} > 0".'
+        )
+        return (
+            f"{self.context}: '{name}' is declared dtype: {declared.dtype}, and missing: refuses every "
+            f'missing row, so the bare name is true at every coordinate. {rewrite}'
+        )
+
+    def _looked_up(self, call: FunctionCallNode) -> ParameterDefined | None:
+        """The operand of ``at(<name>, by=...)`` where the name is a parameter with every row, or ``None``.
+
+        Read through a lookup that may find nothing, such as a mapping under
+        ``missing: absent``, the bare name is false where the lookup finds
+        nothing, so it tests something. [`_joined`][] refuses it once the
+        read is known to find a row everywhere.
+        """
+        operand = call.args[0] if call.name == 'at' and len(call.args) == 1 else None
+        if not isinstance(operand, NameNode) or self._always_true(operand.name) is None:
+            return None
+        return ParameterDefined(operand.name, self.ns.leaf_dims[operand.name])
+
     def _operand(self, call: FunctionCallNode) -> Mask | None:
         """The one condition *call* reads, held to the keywords [`CONDITION_CALLS`][] gives the operator over a condition.
 
@@ -251,7 +282,8 @@ class ConditionResolver:
                 f'{len(call.args)}. Write {usage}.'
             )
             return None
-        if (condition := self._within(self._operand_frame(call)).build(call.args[0])) is None:
+        condition = self._looked_up(call) or self._within(self._operand_frame(call)).build(call.args[0])
+        if condition is None:
             return None
         keys = [f'{key}=' for key in required]
         if missing := [f'{key}=' for key in required if key not in call.kwargs]:
@@ -423,6 +455,13 @@ class ConditionResolver:
             dims = join_dims(by, frozenset(mask.dims), self.context, 'the condition', self.ns.spec)
         except DimensionError as refusal:
             self.errors.append(self.ns.refused_dims(refusal))
+            return None
+        if (
+            isinstance(mask.root, ParameterDefined)
+            and not _may_find_nothing(by, self.ns.spec)
+            and (always := self._always_true(mask.root.name)) is not None
+        ):
+            self.errors.append(always)
             return None
         return JoinedCondition(mask, by, sorted_dims(dims))
 
