@@ -234,7 +234,9 @@ label of `from_region`. A call reads both columns as it reads a mapping:
 | `where: "from_region[region] == 'north'"`              | the label `north` of `from_region`                              |
 
 `at(limit, by=region[from_region])` renames `limit` onto `region` and adds
-nothing up ([`at` by an alias](operators.md#at-by-an-alias)).
+nothing up ([`at` by an alias](operators.md#at-by-an-alias)). In `within=`,
+mathspec refuses either column, because each group has one label
+([partitions](mappings.md#partitions)).
 
 The two columns are the only link between the alias and its dimension. mathspec
 aligns no operand over `region` with an entry over `from_region`. With

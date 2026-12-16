@@ -385,6 +385,16 @@ Constraint 'd': shift(within=sp[period]): 'sp' has no mapping, so it makes no gr
 
 mathspec suggests the rewrite: a mapping that names the group.
 
+The column between a dimension and its [alias](dimensions.md#alias) sends each
+label to itself, so each of its groups has one label. With
+`from_region: { alias: region }`, mathspec refuses `within=region[from_region]`:
+
+```text
+Constraint 'd': shift(within=region[from_region]): region[from_region] sends each label to itself, so each group has one label and every shift lands at the edge. Delete within=, or group by a mapping of 'region'.
+```
+
+mathspec suggests the rewrite: no `within=`, or a mapping that names the group.
+
 ### Tests
 
 A condition tests a dimension table at the coordinates of its own entry. It compares a
