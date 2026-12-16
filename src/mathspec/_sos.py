@@ -54,20 +54,20 @@ class Emitted:
     The linking row is named after what it says, which the two orders do not
     share: order 2 admits an element in either half of one segment, and order 1
     admits it alone. ``below`` is the same row from underneath, written only
-    where the element may be nonzero below zero, and ``bounded`` is the
+    where the element may be nonzero below zero, and ``bounds_complete`` is the
     assumption, written only where a bound may have no value.
     """
 
     seg: str
     pick: str
     link: str
-    bounded: str
+    bounds_complete: str
 
     @classmethod
     def of(cls, name: str, order: SosType) -> Emitted:
         """The names set *name* of *order* writes."""
         admits = 'adjacency' if order == 2 else 'nonzero'
-        return cls(f'{name}_seg', f'{name}_pick', f'{name}_{admits}', f'{name}_bounded')
+        return cls(f'{name}_seg', f'{name}_pick', f'{name}_{admits}', f'{name}_bounds_complete')
 
     @property
     def below(self) -> str:
@@ -80,7 +80,7 @@ class Emitted:
         return (
             ('variable', (self.seg,)),
             ('constraint', (self.pick, self.link, self.below)),
-            ('assumption', (self.bounded,)),
+            ('assumption', (self.bounds_complete,)),
         )
 
 
@@ -163,13 +163,13 @@ def assumptions_of(name: str, spec: Spec, lowered: Variable) -> dict[str, Assump
     held = {
         text: found
         for text, bound in sides
-        if isinstance(text, str) and bound is not None and (found := list(_valued(text, bound, whole)))
+        if isinstance(text, str) and bound is not None and (found := list(_defined(text, bound, whole)))
     }
     if not held:
         return {}
     quoted = ' and '.join(f"'{text}'" for text in held)
     return {
-        Emitted.of(name, spec.sos[name].type).bounded: AssumptionSpec(
+        Emitted.of(name, spec.sos[name].type).bounds_complete: AssumptionSpec(
             holds=' AND '.join(dict.fromkeys(c for conditions in held.values() for c in conditions)),
             where=declared.where,
             description=f"sos '{name}': each element of '{variable}' is linked to its binary through {quoted}, "
@@ -179,7 +179,7 @@ def assumptions_of(name: str, spec: Spec, lowered: Variable) -> dict[str, Assump
     }
 
 
-def _valued(text: str, bound: Expression, whole: Collection[str]) -> Iterator[str]:
+def _defined(text: str, bound: Expression, whole: Collection[str]) -> Iterator[str]:
     """The conditions true where *bound*, written *text*, has a value, each one only where the data may give none.
 
     A parameter in *whole* has a row everywhere, and a lookup with a fill has
