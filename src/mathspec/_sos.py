@@ -20,17 +20,18 @@ from typing import TYPE_CHECKING
 
 from mathspec._condition_resolver import has_every_row, labelled
 from mathspec.program import Join, ParameterReference
-from mathspec.spec import AssumptionSpec, Spec
+from mathspec.spec import AssumptionSpec, SosSpec, Spec, VariableSpec
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterator
 
     from mathspec.program import Expression, SosType, Variable
 
-Coefficients = tuple[float | str | None, float | str | None]
+Coefficient = float | str
+Coefficients = tuple[Coefficient | None, Coefficient | None]
 
 
-def coefficients(domain: str, lower: float | str | None, upper: float | str | None) -> Coefficients:
+def coefficients(domain: str, lower: Coefficient | None, upper: Coefficient | None) -> Coefficients:
     """What an element's two linking rows multiply its binary by, ``None`` on a side the spec leaves open.
 
     The 0 and 1 a binary's domain fixes, which no ``bounds:`` carries;
@@ -127,37 +128,34 @@ def emit(raw: dict[str, object], name: str) -> None:
             it runs over.
         name: Which set to lower.
     """
-    sets = section(raw, 'sos')
-    entry = sets.pop(name)
-    assert isinstance(entry, dict), 'a validated spec carries each set as a mapping'
-    variable, over, sos_type = entry['variable'], entry['along'], entry['type']
-    declared = section(raw, 'variables')[variable]
-    assert isinstance(declared, dict), 'a validated spec carries each variable as a mapping'
-    dims = list(declared['dims'])
-    emitted = Emitted.of(name, sos_type)
+    entry = SosSpec.model_validate(section(raw, 'sos').pop(name))
+    variable, over = entry.variable, entry.along
+    declared = VariableSpec.model_validate(section(raw, 'variables')[variable])
+    dims = list(declared.dims)
+    emitted = Emitted.of(name, entry.type)
 
     section(raw, 'variables')[emitted.seg] = {
         'dims': dims,
-        **({'where': declared['where']} if declared.get('where') else {}),
+        **({'where': declared.where} if declared.where else {}),
         'domain': 'binary',
-        'description': _SEGMENTS[sos_type],
+        'description': _SEGMENTS[entry.type],
     }
     constraints = section(raw, 'constraints')
-    if sos_type == 1:
-        picked = emitted.seg
-    elif declared.get('where'):
-        picked = f'{emitted.seg} + {emitted.carry}'
+    if entry.type == 1:
+        admitted = emitted.seg
+    elif declared.where:
+        admitted = f'{emitted.seg} + {emitted.carry}'
         _carry(raw, emitted, variable, over, dims)
     else:
-        picked = f'sum_back({emitted.seg}, along={over}, window=2)'
+        admitted = f'sum_back({emitted.seg}, along={over}, window=2)'
     constraints[emitted.pick] = {
         'dims': [d for d in dims if d != over],
         'expression': f'sum({emitted.seg}, over={over}) <= 1',
     }
     below, above = _coefficients(declared)
-    constraints[emitted.link] = {'dims': dims, 'expression': f'{variable} <= {_scaled(above, picked)}'}
+    constraints[emitted.link] = {'dims': dims, 'expression': f'{variable} <= {_scaled(above, admitted)}'}
     if below != 0.0:
-        constraints[emitted.below] = {'dims': dims, 'expression': f'{variable} >= {_scaled(below, picked)}'}
+        constraints[emitted.below] = {'dims': dims, 'expression': f'{variable} >= {_scaled(below, admitted)}'}
 
 
 def _carry(raw: dict[str, object], emitted: Emitted, variable: str, over: str, dims: list[str]) -> None:
@@ -245,25 +243,19 @@ def _defined(text: str, bound: Expression, whole: Collection[str]) -> Iterator[s
         yield text
 
 
-def _scaled(factor: float | str, picked: str) -> str:
+def _scaled(factor: Coefficient, admitted: str) -> str:
     """The binaries an element is admitted by, times *factor*.
 
     A coefficient of 1 is left out. It is the common one — a weight and a binary
     are both bounded by 1 — and ``x <= 1 * (seg)`` is a factor every reader of
     the row has to work out means nothing.
     """
-    return f'({picked})' if factor == 1.0 else f'{factor} * ({picked})'
+    return f'({admitted})' if factor == 1.0 else f'{factor} * ({admitted})'
 
 
-def _coefficients(declared: dict[str, object]) -> tuple[float | str, float | str]:
+def _coefficients(declared: VariableSpec) -> tuple[Coefficient, Coefficient]:
     """The two coefficients as an expression writes them, read off the variable's declaration."""
-    bounds = declared.get('bounds')
-    assert bounds is None or isinstance(bounds, dict), 'a validated spec carries `bounds:` as a mapping'
-    lower, upper = (bounds.get('lower'), bounds.get('upper')) if bounds else (None, None)
-    assert isinstance(lower, float | str | None) and isinstance(upper, float | str | None), (
-        'a bound is a number, a parameter or its lookup, or open'
-    )
-    below, above = coefficients(str(declared.get('domain', 'continuous')), lower, upper)
+    below, above = coefficients(declared.domain, declared.bounds.lower, declared.bounds.upper)
     assert below is not None and above is not None, 'a set with a side left open is refused at load'
     return below, above
 
