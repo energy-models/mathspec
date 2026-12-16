@@ -12,6 +12,7 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 
 ## Upcoming version
 
+- fix(language): a lookup through an absent mapping loads ([#1142](https://github.com/energy-models/mathspec/pull/1142))
 - fix(language): a shift within D[A] is refused ([#1132](https://github.com/energy-models/mathspec/pull/1132))
 - feat(language): an alias reads its dimension's mappings ([#1134](https://github.com/energy-models/mathspec/pull/1134))
 - fix(language): a refusal names the digits 0 to 9 ([#1130](https://github.com/energy-models/mathspec/pull/1130))
