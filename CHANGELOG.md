@@ -13,6 +13,7 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 ## Upcoming version
 
 - fix(sos): a set needs a bound at every element ([#1066](https://github.com/energy-models/mathspec/pull/1066))
+- docs(language): a tool chooses how its data is laid out ([#1137](https://github.com/energy-models/mathspec/pull/1137))
 - fix(language): a chained by= says to nest two calls ([#1145](https://github.com/energy-models/mathspec/pull/1145))
 - feat(language)!: every missing: defaults to refused ([#1138](https://github.com/energy-models/mathspec/pull/1138))
 - fix(api): advice reads a named expression's sum ([#1135](https://github.com/energy-models/mathspec/pull/1135))
