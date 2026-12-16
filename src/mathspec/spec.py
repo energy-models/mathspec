@@ -115,8 +115,8 @@ _ByName = Annotated[Frozen[str, _T], AfterValidator(_by_name)]
 def is_name(text: str) -> bool:
     """Whether `to_spec` accepts *text* as an entry's name in every section.
 
-    A name starts with a letter or an underscore, and contains only letters,
-    digits and underscores after it. It is not a reserved word (``AND``,
+    A name starts with a letter (``a`` to ``z``, either case) or an underscore,
+    and contains only those letters, the digits ``0`` to ``9`` and underscores after it. It is not a reserved word (``AND``,
     ``OR``, ``NOT``, ``True`` or ``False``) in any case. It is also not the name of an
     operator, such as ``sum``, ``count`` or ``position``. Operators are
     spelled in lower case, so ``Sum`` is a name.
@@ -1230,8 +1230,8 @@ class PiecewiseSpec(_StrictSpec):
         if unnamed := [key for key in v if not re.fullmatch(NAME, key)]:
             msg = (
                 f'links: {unnamed} {"is" if len(unnamed) == 1 else "are"} not a name. The name of a link is part of '
-                f'the name of its row, <entry>_<link>, so it starts with a letter or an underscore, followed by '
-                f'letters, digits or underscores.'
+                f'the name of its row, <entry>_<link>, so it starts with a letter (a to z, either case) or an underscore, '
+                f'followed by those letters, the digits 0 to 9 or underscores.'
             )
             raise ValueError(msg)
         if len(v) < 2 and not any(link.walks for link in v.values()):

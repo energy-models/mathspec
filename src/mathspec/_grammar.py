@@ -59,7 +59,8 @@ RESERVED_WORDS = f'one of {", ".join(RESERVED[:-1])} and {RESERVED[-1]}, which t
 """How a refusal says a word is reserved."""
 
 NAME_RULE = (
-    f'Start it with a letter or an underscore, then use only letters, digits or underscores. It may not be '
+    f'Start it with a letter (a to z, either case) or an underscore, then use only those letters, the digits 0 to 9 '
+    f'or underscores. It may not be '
     f'{RESERVED_WORDS}.'
 )
 """What a refusal of a name tells the file to write instead."""

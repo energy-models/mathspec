@@ -320,10 +320,10 @@ one `NAME` of the grammar. So it is none of `and`, `or`, `not`, `true` and
 `true`, mathspec prints:
 
 ```text
-parameters: 'true' is not a name. Start it with a letter or an underscore, then use only letters, digits or underscores. It may not be one of AND, OR, NOT, True and False, which the language reserves in any case.
+parameters: 'true' is not a name. Start it with a letter (a to z, either case) or an underscore, then use only those letters, the digits 0 to 9 or underscores. It may not be one of AND, OR, NOT, True and False, which the language reserves in any case.
 ```
 
-mathspec suggests the rewrite: a name of letters, digits and underscores that
+mathspec suggests the rewrite: a name of the letters a to z, the digits 0 to 9 and underscores that
 is none of the five.
 
 The place of a name in a string sets which kinds of name it may be:
@@ -670,7 +670,7 @@ An undeclared bare name on the right of a comparison is a label, so `generator =
 name on the right is refused at load.
 
 A label must be quoted when it is not a [`NAME`](#the-grammar) of
-letters, digits and underscores, such as `'combined-cycle'`. mathspec never
+the letters a to z, the digits 0 to 9 and underscores, such as `'combined-cycle'`. mathspec never
 reads a quoted word as an entry. With `where: generator == combined-cycle` on
 `p` in the spec under [`count`](#count), mathspec parses the right side as
 arithmetic, `combined` minus `cycle`, and prints three refusals:

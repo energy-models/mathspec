@@ -437,6 +437,20 @@ class TestDimensionKwargs:
             _spec(**{'dimensions.g': {'dtype': dtype}, 'variables.p.where': where})
 
     @pytest.mark.parametrize(
+        ('text', 'hint'),
+        [
+            pytest.param('3', 'Drop the quotes if it is a number.', id='an-ascii-number'),
+            pytest.param('-2.5', 'Drop the quotes if it is a number.', id='an-ascii-decimal'),
+            pytest.param('\u0663', 'A number is written with the digits 0 to 9, without quotes.', id='arabic-indic'),
+            pytest.param('x', '', id='a-word'),
+        ],
+    )
+    def test_a_quoted_number_on_an_int_dimension_is_hinted_only_if_dropping_the_quotes_works(self, text, hint):
+        """`t == '\u0663'` was told to drop the quotes, and `t == \u0663` does not parse."""
+        message = _refusal(**{'dimensions.g': {'dtype': 'int'}, 'variables.p.where': f"g == '{text}'"})
+        assert message.endswith(f'matches nothing. {hint}'.rstrip()), 'the hint is what the file can write'
+
+    @pytest.mark.parametrize(
         ('patch', 'fragments'),
         [
             pytest.param(
@@ -2875,6 +2889,14 @@ class TestAnEntryIsNamed:
         with pytest.raises(LanguageError, match='is not a name'):
             to_spec(self._named(section, name))
 
+    def test_the_rule_for_a_name_says_the_digits_0_to_9(self):
+        """The refusal said "letters, digits or underscores", yet an Arabic-Indic digit is one and is refused."""
+        message = _refusal(self._named('parameters', 'cost\u0663'))
+        assert 'then use only those letters, the digits 0 to 9 or underscores' in message, 'the rule is exact'
+
+    def test_a_name_with_the_digits_0_to_9_loads(self):
+        assert 'cost3x' in to_spec(self._named('parameters', 'cost3x')).parameters
+
     @pytest.mark.parametrize('name', ['and', 'OR', 'Not', 'true', 'False'])
     @pytest.mark.parametrize('section', SECTIONS)
     def test_a_word_of_the_language_is_no_name(self, section: str, name: str):
@@ -2916,7 +2938,7 @@ class TestAnEntryIsNamed:
         """
         message = _refusal(**patch)
         assert f'{refused} is not a name.' in message, 'what was named, and how the file wrote it'
-        assert 'Start it with a letter or an underscore' in message, 'and what to write instead'
+        assert 'Start it with a letter (a to z, either case) or an underscore' in message, 'and what to write instead'
 
     @pytest.mark.parametrize('name', ['android', 'not_before', 'x_or_y', 'true_flag', 'inflow', 'Inf', 'falsetto'])
     def test_a_name_that_only_contains_a_word_loads(self, name: str):

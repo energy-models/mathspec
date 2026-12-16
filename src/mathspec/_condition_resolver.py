@@ -826,16 +826,28 @@ class ConditionResolver:
             )
             return None
         if dtype in ('int', 'float', 'bool') and isinstance(value, str):
-            rewrite = NO_INFINITY if value == 'inf' else 'Drop the quotes if it is a number.'
+            rewrite = NO_INFINITY if value == 'inf' else _number_hint(value)
             self.errors.append(
                 f"{context}: '{left}' has dtype '{dtype}', so comparing it to the string "
-                f'{value!r} matches nothing. {rewrite}'
+                f'{value!r} matches nothing. {rewrite}'.rstrip()
             )
             return None
         return value
 
 
 _HAS_TIME = re.compile(r'[T ]\d')
+
+_ASCII_NUMBER = re.compile(r'-?[0-9]+(\.[0-9]*)?([eE][+-]?[0-9]+)?')
+
+
+def _number_hint(text: str) -> str:
+    """The rewrite for a quoted number, which only a number written with the digits 0 to 9 can take."""
+    if _ASCII_NUMBER.fullmatch(text):
+        return 'Drop the quotes if it is a number.'
+    if any(char.isdecimal() and not char.isascii() for char in text):
+        return 'A number is written with the digits 0 to 9, without quotes.'
+    return ''
+
 
 _INEQUALITY_DTYPES: tuple[DeclaredDtype, ...] = ('float', 'int', 'datetime')
 
