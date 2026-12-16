@@ -11,7 +11,7 @@ variables:
     dims: [g]
     where: built
     bounds: { lower: floor, upper: cap }
-  pick_seg:
+  pick_segment:
     dims: [g]
     where: built
     domain: binary
@@ -20,13 +20,13 @@ variables:
 constraints:
   pick_at_most_one:
     dims: []
-    expression: sum(pick_seg, over=g) <= 1
+    expression: sum(pick_segment, over=g) <= 1
   pick_nonzero:
     dims: [g]
-    expression: p <= cap * (pick_seg)
+    expression: p <= cap * (pick_segment)
   pick_nonzero_below:
     dims: [g]
-    expression: p >= floor * (pick_seg)
+    expression: p >= floor * (pick_segment)
 
 assumptions:
   pick_bounds_complete:

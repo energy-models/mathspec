@@ -5,7 +5,7 @@ variables:
   p:
     dims: [g]
     bounds: { lower: 0, upper: 10 }
-  pick_seg:
+  pick_segment:
     dims: [g]
     domain: binary
     description: a binary per element, 1 where that element may be nonzero
@@ -13,7 +13,7 @@ variables:
 constraints:
   pick_at_most_one:
     dims: []
-    expression: sum(pick_seg, over=g) <= 1
+    expression: sum(pick_segment, over=g) <= 1
   pick_nonzero:
     dims: [g]
-    expression: p <= 10.0 * (pick_seg)
+    expression: p <= 10.0 * (pick_segment)

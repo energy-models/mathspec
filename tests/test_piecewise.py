@@ -115,9 +115,9 @@ def test_an_emitted_set_may_not_collide_with_a_declared_one():
         pytest.param(
             {
                 'sos.pick': {'variable': 'p', 'along': 'snapshot', 'type': 1},
-                'parameters.pick_seg': {'dims': ['snapshot']},
+                'parameters.pick_segment': {'dims': ['snapshot']},
             },
-            'pick_seg',
+            'pick_segment',
             'parameters',
             id='a-set-writes-a-variable-too',
         ),
@@ -759,12 +759,12 @@ def test_the_row_the_set_states_needs_no_mask_of_its_own():
     and those carry the mask.
     """
     expanded = expand_piecewise(spec_of(MASKED))
-    assert expanded.constraints['cost_curve_at_most_one'].expression == 'sum(cost_curve_seg, over=bp) <= 1'
+    assert expanded.constraints['cost_curve_at_most_one'].expression == 'sum(cost_curve_segment, over=bp) <= 1'
     assert expanded.constraints['cost_curve_at_most_one'].where is None, 'the inequality holds off the mask on its own'
 
 
 @pytest.mark.parametrize(
-    'emitted', [pytest.param('cost_curve_lam', id='lam'), pytest.param('cost_curve_seg', id='seg')]
+    'emitted', [pytest.param('cost_curve_lam', id='lam'), pytest.param('cost_curve_segment', id='segment')]
 )
 def test_a_where_reaches_the_weights(emitted):
     assert expand_piecewise(spec_of(MASKED)).variables[emitted].where == 'has_curve'
