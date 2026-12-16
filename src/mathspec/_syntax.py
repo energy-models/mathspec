@@ -13,8 +13,8 @@ vocabulary and refuses there what does not fit.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Literal, assert_never
+from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING, Literal
 
 from mathspec._frozen import Frozen
 
@@ -229,27 +229,16 @@ def nodes(*roots: ParsedNode) -> Iterator[ParsedNode]:
 
 def with_children(node: ParsedNode, recurse: Callable[[ParsedNode], ParsedNode]) -> ParsedNode:
     """*node* rebuilt with *recurse* applied to each of its [`children`][]; a leaf comes back as is."""
-    if isinstance(node, NumberNode | NameNode | BooleanNode | KeywordNode | NameListNode | ColumnsNode):
-        return node
-    if isinstance(node, UnaryOperatorNode):
-        return UnaryOperatorNode(node.op, recurse(node.operand))
-    if isinstance(node, BinaryOperatorNode):
-        return BinaryOperatorNode(node.op, recurse(node.left), recurse(node.right))
-    if isinstance(node, FunctionCallNode):
-        return FunctionCallNode(
-            node.name,
-            tuple(recurse(a) for a in node.args),
-            {k: recurse(v) for k, v in node.kwargs.items()},
-        )
-    if isinstance(node, ComparisonNode):
-        return ComparisonNode(node.op, recurse(node.left), recurse(node.right))
-    if isinstance(node, NotNode):
-        return NotNode(recurse(node.operand))
-    if isinstance(node, AndNode):
-        return AndNode(recurse(node.left), recurse(node.right))
-    if isinstance(node, OrNode):
-        return OrNode(recurse(node.left), recurse(node.right))
-    assert_never(node)
+    match node:
+        case UnaryOperatorNode() | NotNode():
+            return replace(node, operand=recurse(node.operand))
+        case BinaryOperatorNode() | ComparisonNode() | AndNode() | OrNode():
+            return replace(node, left=recurse(node.left), right=recurse(node.right))
+        case FunctionCallNode():
+            return replace(
+                node, args=tuple(map(recurse, node.args)), kwargs={k: recurse(v) for k, v in node.kwargs.items()}
+            )
+    return node
 
 
 def depth[T](node: T, child_of: Callable[[T], tuple[T, ...]]) -> int:
