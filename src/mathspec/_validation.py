@@ -23,7 +23,7 @@ from collections import Counter
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
-from mathspec._dimensions import aliased, keyed, overlaps, shared_refusal, spreads
+from mathspec._dimensions import aliased, keyed, members_declared, overlaps, shared_refusal, spreads
 from mathspec._expression_resolver import NUMERIC_DTYPES
 from mathspec._grammar import NAME, NAME_RULE, columns_of, is_lexical_name, parse
 from mathspec._messages import listed, unordered
@@ -335,7 +335,7 @@ def _aliases(spec: Spec) -> Iterator[str]:
         elif members := spec.dimensions[d.alias].members:
             yield (
                 f"{head} is a dimension with members. Declare '{name}' with the same members instead: "
-                f'{name}: {{over: [{", ".join(members)}]}}.'
+                f'{name}: {members_declared(members, spec.dimensions[d.alias].missing)}.'
             )
 
 

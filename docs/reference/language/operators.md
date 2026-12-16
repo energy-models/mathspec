@@ -197,7 +197,7 @@ dimension:
 dimensions:
   unit: { dtype: str }
   port: { dtype: str }
-  connection: { over: [unit, port] }
+  connection: { over: [unit, port], missing: absent }
 variables:
   flow: { dims: [connection], bounds: { lower: 0 } }
   metered: { dims: [unit, port], bounds: { lower: 0 } }
@@ -287,7 +287,7 @@ With `missing=0`, the constraint `meter` from
 dimensions:
   unit: { dtype: str }
   port: { dtype: str }
-  connection: { over: [unit, port] }
+  connection: { over: [unit, port], missing: absent }
 variables:
   flow: { dims: [connection], bounds: { lower: 0 } }
   metered: { dims: [unit, port], bounds: { lower: 0 } }
