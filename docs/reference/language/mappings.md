@@ -98,7 +98,8 @@ columns:
 - the column of the dimension itself, which is the key
 - one column per member, one column of the dimension that the alias aliases,
   or one column per alias of the dimension, each named after its dimension
-- one column per mapping, named after the mapping
+- one column per mapping, named after the mapping; an alias has one per
+  mapping of its dimension
 
 A call reads any column but the key as `subject[column]`. With
 `connection: { over: [unit, port] }` and a mapping `bus` of `connection`, the
@@ -124,6 +125,8 @@ With data attached, a piece of software that reads a spec
 sources of data. The source named after the dimension contains only its labels
 ([or its tuples](dimensions.md#the-data-contract)). An alias has no source, and
 a tool builds the column between an alias and its dimension from the labels.
+The column of an alias named after a mapping of its dimension reads the source
+of that mapping: `from_region[zone]` reads `region.zone`.
 Each mapping has its own source, named `subject.mapping`: its subject and its
 name, joined by a dot. Its columns are the key of the subject, which is the column of the
 dimension or one column per member, and one column named after the mapping.

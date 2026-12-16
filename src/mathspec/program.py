@@ -540,12 +540,15 @@ class DimensionTable:
     and [`values`][] the rest. [`Program.dimension_tables`][] holds the dimension table of a
     dimension under the name of the dimension, keyed by the dimension itself:
     its non-key columns are its members, the dimension it aliases or its
-    aliases, each named after its dimension, and its mappings.
+    aliases, each named after its dimension, and its mappings. An alias has
+    the mappings of the dimension it aliases.
 
     The data has one source per dimension, named after it, with its labels, or
     one column per member and one row per tuple. Each mapping has its own
     source, named ``subject.mapping``: the key of the subject and a column
-    named after the mapping, with one row per label at most. A label with no
+    named after the mapping, with one row per label at most. The column of an
+    alias named after a mapping of its dimension has no source of its own and
+    reads that one. A label with no
     row has no label, which a mapping in [`partial`][] allows. A tool refuses
     a null, and a value that is no label of its column's dimension, which
     keeps a mistyped label from silently dropping its terms in the join that
@@ -761,7 +764,8 @@ class Dimension:
     """The dimension whose labels this one has, or ``None``. A tool reads no labels for an alias: it has the labels,
     dtype and order of that dimension, which ``dtype``, ``one_of`` and ``ordered`` repeat. Its dimension table in
     [`Program.dimension_tables`][mathspec.program.Program.dimension_tables] sends each label to itself, and so does
-    the column named after the alias in the dimension table of that dimension.
+    the column named after the alias in the dimension table of that dimension. Each other column of its dimension table
+    is a mapping of that dimension, read from the source of the mapping.
     """
     description: str | None = None
     over: tuple[str, ...] = ()
@@ -1304,8 +1308,10 @@ class Program:
         if (table := self.dimension_tables.get(dimension)) is None:
             return ()
         entry = self.dimensions[dimension]
+        if entry.alias is not None:
+            return ()
         aliases = {name for name, d in self.dimensions.items() if d.alias == dimension}
-        return tuple(c for c in table.values if c not in {*entry.over, entry.alias, *aliases})
+        return tuple(c for c in table.values if c not in {*entry.over, *aliases})
 
     def dimension_table(self, name: str, dims: Iterable[str]) -> DimensionTable:
         """The view of dimension table *name* that a read at *dims* uses, where *dims* is the ``dims`` of a condition atom.
