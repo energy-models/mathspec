@@ -155,3 +155,9 @@ def test_a_macro_call_is_written_back_as_its_expansion():
         'the call site holds the expansion'
     )
     assert to_spec(written).program == program
+
+
+def test_a_written_program_states_its_language_version():
+    """A spec written without `version:` loads as version 0, so a later version would be read under version 0's rules."""
+    program = to_spec(SMALL_MODEL).program
+    assert program.to_dict()['version'] == program.version == 0

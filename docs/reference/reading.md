@@ -451,9 +451,9 @@ that data as a file. Both round-trip, so `to_spec(spec.to_dict()) == spec`.
 `program.to_dict()` writes a program back as the plain data that `to_spec`
 reads, so `to_spec(program.to_dict()).program == program`. It prints every
 expression and condition from its tree, as `str()` does, and leaves out every
-key at its default. A macro call comes back as the text it expands to. It also
-leaves out `version:` and what a `piecewise:` method assumes, which the curve
-states again. `to_spec(program.to_dict()).to_yaml(canonical=True)` writes the
+key at its default, except `version:`, which it always writes. A macro call
+comes back as the text it expands to. It leaves out what a `piecewise:` method
+assumes, which the curve states again. `to_spec(program.to_dict()).to_yaml(canonical=True)` writes the
 program as a file.
 
 `to_yaml()` writes the fields that the file sets, and no others. A default

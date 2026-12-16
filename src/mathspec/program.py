@@ -1493,6 +1493,8 @@ class Program:
     """What this program uses and does not build ([`GivenTargets`][]), for the host model to provide."""
     description: str | None = None
     """The ``description:`` of the file as a whole."""
+    version: int = 0
+    """The language version the file is written against, which [`to_dict`][] writes back."""
 
     def __post_init__(self) -> None:
         """Freeze every group, so a program handed out cannot be written to."""
@@ -1505,9 +1507,9 @@ class Program:
         """The spec this program is the program of, as plain data that [`to_spec`][mathspec.to_spec] reads.
 
         Loading it gives a program equal to this one. A key at its default is
-        left out, as is a section with no entries, ``version``, which the
-        program does not hold, and what a ``piecewise:`` method assumes,
-        which the curve states again. A macro the file called is written out
+        left out, as is a section with no entries and what a ``piecewise:``
+        method assumes, which the curve states again. ``version`` is always
+        written. A macro the file called is written out
         as the text it expanded to.
         """
         mappings: dict[str, dict[str, object]] = {}
@@ -1537,7 +1539,7 @@ class Program:
                 name: entry.to_dict() for name, entry in self.assumptions.items() if entry.piecewise is None
             },
         }
-        return {key: value for key, value in sections.items() if value}
+        return {'version': self.version, **{key: value for key, value in sections.items() if value}}
 
     def _by_position(self) -> Iterator[tuple[QuadraticPosition, tuple[Expression, ...]]]:
         """The row-building expressions, grouped by the position they stand in."""

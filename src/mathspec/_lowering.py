@@ -292,6 +292,7 @@ def lower(spec: Spec) -> Program:
             conditions={name: Given(g.dims, g.description) for name, g in spec.given.conditions.items()},
         ),
         description=spec.description,
+        version=spec.version,
     )
     if errors := [*emitted_name_errors(spec, program), *refused_under_where(program, spec)]:
         raise SchemaError('\n'.join(errors))
