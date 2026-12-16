@@ -46,7 +46,7 @@ from mathspec.errors import SchemaError
 from mathspec.program import ComparisonOperator
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
 NAME = r'[a-zA-Z_][a-zA-Z0-9_]*'
 
@@ -266,6 +266,31 @@ def _parser() -> Lark:
 def is_lexical_name(text: str) -> bool:
     """Whether the parser reads *text* as one name, answered without the parser, so a load can check every key."""
     return re.fullmatch(NAME, text) is not None and text.upper() not in _RESERVED_UPPER
+
+
+#: One token of expression or where text: a quoted label, a number, or a name.
+#: A number is matched before a name, so the exponent of ``1e6`` is not read as one.
+_TOKEN = re.compile(rf"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|(?:{REAL})|[0-9]+|(?P<name>{NAME})""")
+
+#: What follows a keyword's name in a call: ``over=``, and not the ``==`` of a comparison.
+_KEYWORD = re.compile(r'\s*=(?!=)')
+
+
+def names_in(text: str) -> set[str]:
+    """The name tokens of *text*, quoted labels and numbers left out."""
+    return {match['name'] for match in _TOKEN.finditer(text) if match['name']}
+
+
+def with_names(text: str, names: Mapping[str, str]) -> str:
+    """*text* with every whole name in *names* replaced, and the keyword of a call, such as ``over=``, kept."""
+
+    def token(match: re.Match[str]) -> str:
+        name = match['name']
+        if name is None or name not in names or _KEYWORD.match(text, match.end()):
+            return match[0]
+        return names[name]
+
+    return _TOKEN.sub(token, text)
 
 
 @lru_cache(maxsize=8192)
