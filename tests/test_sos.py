@@ -220,8 +220,8 @@ def test_the_emitted_binary_carries_the_members_own_mask():
 def test_a_member_whose_neighbour_is_left_out_keeps_its_adjacency_row():
     """An absent input to `shift` takes the row with it (#993), so a member after one
     left out had no row and could be nonzero beside any picked segment. The row
-    reads the carry, which exists at every position, and no binary through `shift`;
-    the carry passes the binary of the member before that exists (#1144)."""
+    reads `seg_ending`, which exists at every position, and no binary through `shift`;
+    `seg_ending` passes on the binary of the member before that exists (#1144)."""
     spec = spec_of(varied(PICKED, **{'variables.p.where': 'flag', 'sos.pick.type': 2}))
     written_out = spec.expand('sos')
     row = written_out.program.constraints['pick_adjacency']
@@ -229,10 +229,13 @@ def test_a_member_whose_neighbour_is_left_out_keeps_its_adjacency_row():
     assert not [node for node in walk(row.rhs) if isinstance(node, Translate | WindowSum)], (
         'no read of a binary along g in the row itself'
     )
-    assert {node.name for node in walk(row.rhs) if isinstance(node, VariableReference)} == {'pick_seg', 'pick_carry'}, (
-        'the row admits a member by its own segment and the one carried to it'
+    assert {node.name for node in walk(row.rhs) if isinstance(node, VariableReference)} == {
+        'pick_seg',
+        'pick_seg_ending',
+    }, 'the row admits a member by the segment starting there and the one ending there'
+    assert written_out.variables['pick_seg_ending'].where is None, (
+        'seg_ending passes through the members that are left out'
     )
-    assert written_out.variables['pick_carry'].where is None, 'the carry passes through the members that are left out'
 
 
 def test_a_set_emits_no_parameter_so_the_same_sources_bind_both():

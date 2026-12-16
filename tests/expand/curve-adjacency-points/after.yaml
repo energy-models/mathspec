@@ -18,7 +18,7 @@ variables:
     where: x_bp
     domain: binary
     description: a binary per segment, 1 where the two elements it spans may be nonzero
-  curve_carry:
+  curve_seg_ending:
     dims: [bp]
     bounds: { lower: 0, upper: 1 }
     description: the binary of the segment that ends at this element, carried through the elements left out
@@ -39,17 +39,17 @@ constraints:
   curve_pick:
     dims: []
     expression: sum(curve_seg, over=bp) <= 1
-  curve_carry_from:
+  curve_seg_ending_from:
     dims: [bp]
     where: shift(curve_lam, along=bp, offset=1)
-    expression: curve_carry == shift(curve_seg, along=bp, offset=1)
-  curve_carry_through:
+    expression: curve_seg_ending == shift(curve_seg, along=bp, offset=1)
+  curve_seg_ending_through:
     dims: [bp]
     where: NOT shift(curve_lam, along=bp, offset=1)
-    expression: curve_carry == shift(curve_carry, along=bp, offset=1, edge=0)
+    expression: curve_seg_ending == shift(curve_seg_ending, along=bp, offset=1, edge=0)
   curve_adjacency:
     dims: [bp]
-    expression: curve_lam <= (curve_seg + curve_carry)
+    expression: curve_lam <= (curve_seg + curve_seg_ending)
 
 assumptions:
   curve_complete:

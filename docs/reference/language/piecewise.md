@@ -98,23 +98,25 @@ it an upper bound of `0`: it is then an element that is always zero, and
 `spec.expand('sos')` states the set as one binary variable per element. Under
 `type: 1`, the binary of an element admits that element. Under `type: 2`, it
 admits that element and the next, so it picks the segment between them. An element
-that the binaries do not admit is held at zero, from above and from below. For
-a set `s` over the variable `x` along `d`, let `admitted` be `s_seg` for
-`type: 1`. For `type: 2`, it is `sum_back(s_seg, along=d, window=2)`, and
-`s_seg + s_carry` where `x` has a `where:`. `s_carry` is the binary of the
-segment that ends at an element, carried through the elements the `where:`
-leaves out, so a segment spans them:
+that the binaries do not admit is held at zero, from above and from below.
+Every name the expansion writes starts with the name of the set. For
+`pick_one_size` above, let `admitted` be `pick_one_size_seg`. Under `type: 2`,
+it is `sum_back(pick_one_size_seg, along=size, window=2)`, and
+`pick_one_size_seg + pick_one_size_seg_ending` where `build` has a `where:`.
+`pick_one_size_seg_ending` is the binary of the segment that ends at an
+element, carried through the elements the `where:` leaves out, so a segment
+spans them:
 
-| Written out                                        | What it states                                                                                   |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `s_seg`                                            | a binary variable over the dimensions of `x`, with the `where:` of `x`                           |
-| `s_pick`                                           | `sum(s_seg, over=d) <= 1`: at most one is picked                                                 |
-| `s_nonzero` (`type: 1`), `s_adjacency` (`type: 2`) | `x <= upper * admitted`                                                                          |
-| the same name plus `_below`                        | `x >= lower * admitted`, written only where `lower` is not `0`                                   |
-| `s_bounds_complete`                                | an [assumption](assumptions.md#what-a-set-assumes), written only where a bound may have no value |
-| `s_carry`                                          | a variable over the dimensions of `x`, written only for `type: 2` where `x` has a `where:`       |
-| `s_carry_from`                                     | `s_carry == shift(s_seg, along=d, offset=1)`, where the element before exists                    |
-| `s_carry_through`                                  | `s_carry == shift(s_carry, along=d, offset=1, edge=0)`, where the element before is left out     |
+| Written out                                                                | What it states                                                                                                    |
+| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `pick_one_size_seg`                                                        | a binary variable over the dimensions of `build`, with the `where:` of `build`                                    |
+| `pick_one_size_pick`                                                       | `sum(pick_one_size_seg, over=size) <= 1`: at most one is picked                                                   |
+| `pick_one_size_nonzero` (`type: 1`), `pick_one_size_adjacency` (`type: 2`) | `build <= upper * admitted`                                                                                       |
+| the same name plus `_below`                                                | `build >= lower * admitted`, written only where `lower` is not `0`                                                |
+| `pick_one_size_bounds_complete`                                            | an [assumption](assumptions.md#what-a-set-assumes), written only where a bound may have no value                  |
+| `pick_one_size_seg_ending`                                                 | a variable over the dimensions of `build`, written only for `type: 2` where `build` has a `where:`                |
+| `pick_one_size_seg_ending_from`                                            | `pick_one_size_seg_ending == shift(pick_one_size_seg, along=size, offset=1)`, where the element before exists     |
+| `pick_one_size_seg_ending_through`                                         | `pick_one_size_seg_ending == shift(pick_one_size_seg_ending, along=size, offset=1, edge=0)`, where it is left out |
 
 Each command below prints the spec above with its set written out:
 
