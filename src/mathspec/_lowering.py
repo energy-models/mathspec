@@ -360,12 +360,14 @@ def _terms(entries: Iterable[str], spec: Spec, ns: Namespace, errors: list[str])
     sums: dict[str, list[ExpressionReference]] = {}
     for target, entry in resolved.values():
         sums.setdefault(target, []).append(entry)
+    reads = {target: variables_of(*entries) for target, entries in sums.items()}
     terms = []
     for name, (target, entry) in resolved.items():
-        through = _cycle(target, entry, sums)
-        if through is None:
+        path = read_path({**reads, name: variables_of(entry)}, name, target)
+        if path is None:
             terms.append(entry)
             continue
+        through = path[1:-1]
         via = f', through {" -> ".join(repr(sum_) for sum_ in through)}' if through else ''
         errors.append(
             f"Named expression '{name}': it reads {target!r}, the sum it adds to{via}, so the sum would define "
@@ -401,21 +403,18 @@ def _term(name: str, target: str, spec: Spec, ns: Namespace, errors: list[str]) 
     return entry
 
 
-def _cycle(target: str, entry: ExpressionReference, sums: Mapping[str, list[ExpressionReference]]) -> list[str] | None:
-    """The sums *entry* reads *target* through, by the terms in *sums*, or ``None`` where it does not read it.
-
-    ``[]`` is a term that reads its own sum.
-    """
-    seen = {target}
-    stack: list[tuple[list[str], frozenset[str]]] = [([], variables_of(entry))]
-    while stack:
-        path, reads = stack.pop()
-        for read in sorted(reads):
-            if read == target:
-                return path
-            if read in sums and read not in seen:
-                seen.add(read)
-                stack.append(([*path, read], variables_of(*sums[read])))
+def read_path(reads: Mapping[str, frozenset[str]], start: str, end: str) -> list[str] | None:
+    """The names from *start* to *end* along what each name reads, both ends included, or ``None`` where none leads there."""
+    trail = {start: [start]}
+    frontier = [start]
+    while frontier:
+        at = frontier.pop()
+        for step in sorted(reads.get(at, ())):
+            if step == end:
+                return [*trail[at], end]
+            if step not in trail:
+                trail[step] = [*trail[at], step]
+                frontier.append(step)
     return None
 
 

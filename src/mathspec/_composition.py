@@ -23,6 +23,7 @@ from pydantic import BaseModel, ValidationError
 
 from mathspec._frozen import Frozen
 from mathspec._grammar import NAME, REAL
+from mathspec._lowering import read_path
 from mathspec._messages import listed, schema_error
 from mathspec._validation import to_spec
 from mathspec._yaml import read_spec
@@ -386,7 +387,7 @@ def _check_cycle(loaded: Mapping[str, Spec], terms: Mapping[str, list[tuple[str,
         reads[key] = reads.get(key, frozenset()) | {term for _, term in added}
     for key, added in terms.items():
         for fragment, term in added:
-            if (path := _cycle(reads, term, key)) is None:
+            if (path := read_path(reads, term, key)) is None:
                 continue
             through = ', '.join(
                 f"{step!r} of '{owner[step]}'" if step in owner else f'the sum {step!r}' for step in path[1:-1]
@@ -396,21 +397,6 @@ def _check_cycle(loaded: Mapping[str, Spec], terms: Mapping[str, list[tuple[str,
                 f'{through}, so the sum would define itself. Write {term!r} from something else, or define '
                 f'{path[-2]!r} without {key!r}.'
             )
-
-
-def _cycle(reads: Mapping[str, frozenset[str]], start: str, end: str) -> list[str] | None:
-    """The names from *start* to *end* along what each name reads, both ends included, or ``None`` where none leads there."""
-    trail = {start: [start]}
-    frontier = [start]
-    while frontier:
-        at = frontier.pop()
-        for step in sorted(reads.get(at, ())):
-            if step == end:
-                return [*trail[at], end]
-            if step not in trail:
-                trail[step] = [*trail[at], step]
-                frontier.append(step)
-    return None
 
 
 def _check_read(loaded: Mapping[str, Spec], key: str, fragments: list[str]) -> None:
