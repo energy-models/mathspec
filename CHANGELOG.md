@@ -20,6 +20,8 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
     which are removed with `Condition`, `TypedCondition`, `Connective` and `condition_children`. A boolean
     literal is a `Constant`, a condition read at a neighbour or through a mapping is a `Translate` or a `Join`, and
     a use of a named condition is an `ExpressionReference`.
+  - A `+` before a parameter in a condition reads as the parameter, so cases split on `+p > 10` and `p <= 10`
+    are told apart rather than refused.
 - fix(language)!: COUNT is refused as an unknown operator ([#1121](https://github.com/energy-models/mathspec/pull/1121))
 - fix(language)!: only the digits 0 to 9 make a number ([#1122](https://github.com/energy-models/mathspec/pull/1122))
 - refactor(api)!: errors and spec export only `__all__` ([#1110](https://github.com/energy-models/mathspec/pull/1110))
