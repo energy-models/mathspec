@@ -20,9 +20,8 @@ The **language version** numbers the file format. A file states a
 specification of an optimisation model ([a spec](../reference/glossary.md#spec))
 and declares its language version in the top-level
 [`version:` key](../reference/language/file.md#version). The language version
-changes only when what the language accepts changes. Language version `0`
-has no compatibility promise, and every file is version `0` until a later
-language version exists. No date is set for language version 1.
+changes only when what the language accepts changes. Every file is version
+`0` until mathspec 1.0, which releases language version 1.
 
 ## Why not one number
 
@@ -41,75 +40,41 @@ installed release does not read.
 
 ## What a release may break
 
-Before 1.0, mathspec makes no compatibility promise. Any release may rename,
-move or remove a key, an operator or a name in the
-[public API](what-counts-as-public-api.md), with no deprecation cycle. So
-an environment that loads a spec pins one exact release, and you read the
-[changelog](../reference/changelog.md) before you upgrade it.
+A release that breaks the [public API](what-counts-as-public-api.md) raises
+the minor version, such as `0.5.0` to `0.6.0`, and its changelog lists each
+break. So a patch release never breaks the public API, and you can pin the
+minor version. Before 1.0, a break comes with no deprecation cycle.
 
-The package version still signals whether a release breaks anything. A
-release that breaks something raises the minor version, such as `0.5.0` to
-`0.6.0`, and its changelog lists each break. Every other release raises the
-patch version, new constructs included. A release breaks something when it
-does one of these:
+A release breaks the public API when it does one of these:
 
-- It refuses a spec file that loaded before, or makes a tool refuse data that
-  it took before.
-- It renames or removes a name in the public API, or changes what the name
-  does.
+- It refuses a spec file that loaded before.
+- It makes a tool refuse data that the tool accepted before.
+- It renames or removes a public name, or changes what the reference says
+  the name does or which error it raises.
+- It changes what `Spec.to_yaml` writes for a spec.
 
-The signal describes how mathspec numbers its releases, and is not a
-guarantee. A tool can rely on it to
-[pin the minor version](../howto/installation.md#pin-the-version) and take
-every patch release.
+Where a break changes what a file means, mathspec refuses the file at load,
+or a tool must refuse its data. A file never loads with a new meaning
+silently.
 
-A pre-release, such as `0.5.0a1`, has no signal. It may break anything
-against the pre-release before it and against the release it leads to.
+A patch release may add a construct, a public name, or a node, field or
+table entry of [the program](../reference/program.md). It may report new
+advice, drop a version of Python, or raise the lowest version of a
+dependency. A fix that makes mathspec do what the reference says is a patch
+too, and its changelog line says what changed.
 
-A dependency is outside the signal too. Any release, a patch release
-included, may drop a version of Python or raise the lowest version of a
-dependency that mathspec accepts.
-
-## How a break shows
-
-One rule holds before 1.0 without exception: a release never gives a file
-a new meaning silently. Where a release changes what a file means, either
-mathspec refuses the file at load, or a tool must refuse data that it
-accepted before. So a file that loads in two releases, with data that a tool
-accepts in both, means the same in both.
-
-## Additions to the program
-
-A tool reads what a file means from the compiled spec
-([the program](../reference/program.md)). Any release, a patch release
-included, may add a node class, a field on a node, or an entry in one of the
-program's tables. The program of a file that loaded before keeps every node
-and field it had, with the same meaning. A new node class appears only in a file that uses a new construct.
-So a tool that matches every node class needs a case for a class it does not
-know, such as a refusal.
-
-## What no version covers
-
-No version number covers these, before 1.0 or after:
-
-- the wording of an error, a refusal or advice. The class of an error is part
-  of the public API.
-- the text that the [typesetter](../reference/typeset.md) prints in LaTeX,
-  Markdown and Typst. The math it prints is what the file means, which the
-  rule above covers.
-- the text of
-  [`schema/mathspec.schema.json`](https://github.com/energy-models/mathspec/blob/v{{ mathspec.release }}/schema/mathspec.schema.json),
-  apart from the files it accepts
-- a module whose name starts with an underscore, and a name outside the
-  `__all__` of a public module
+No version covers the wording of a message, the text that the
+[typesetter](../reference/typeset.md) prints, the text of the schema, or a
+name outside the `__all__` of a public module. A pre-release, such as
+`0.5.0a1`, may break anything.
 
 You can now judge why a file declares the language version, what an upgrade
-can break, and which version number to pin.
+can break, and why you pin the minor version.
 
 !!! info "See also"
 
     - [pin the version](../howto/installation.md#pin-the-version), for how a spec
-      file, an environment and a tool each pin a number
+      file and an environment each pin a number
     - [`version`](../reference/language/file.md#version), for what the key
       accepts and the message for a version that a release does not read
     - [the changelog](../reference/changelog.md), for what each release changed

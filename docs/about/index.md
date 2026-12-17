@@ -23,7 +23,7 @@ understand a rule before you rely on it.
     added to the language, and which requests mathspec refuses and why.
 - **[Versions](versions.md)** describes how the version of the package and the
     version of the language relate, why there are two, and what a release may
-    break before 1.0.
+    break.
 - **[Dimension tables as linear maps](dimension-tables-as-linear-maps.md)** describes a
     sum through a dimension table
     ([a mapping](../reference/language/mappings.md)) as the product of a matrix and a vector.

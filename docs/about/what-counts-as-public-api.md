@@ -9,20 +9,12 @@ The public application programming interface (API) of mathspec is what its
 [version numbers](versions.md#what-a-release-may-break) cover. It has two
 parts, for two readers:
 
-- The language and the Spec API are for whoever writes a spec. The
-  [language](../reference/language/index.md) defines what a spec file may
-  contain. The Spec API is the file in Python. It is the functions in
-  `mathspec`, such as [`to_spec`](../reference/api.md#mathspec.to_spec), the
-  [`Spec`](../reference/spec.md) in `mathspec.spec`, and the errors in
-  `mathspec.errors`.
-- The [Program API](../reference/program.md) is for software that reads a
-  spec ([a tool](../reference/glossary.md#tool)). `mathspec.program` contains
-  what a file means, with names resolved and shapes fixed.
-
-The Spec API changes with the language, because `mathspec.spec` has a class
-for each section of the file. The Program API is separate because a tool
-reads what a key means, not how the file spells it. Its node classes can
-therefore stay in place when a key is renamed.
+- The [language](../reference/language/index.md) and the Spec API are for
+  whoever writes a spec. The Spec API is the file in Python: `mathspec`,
+  [`mathspec.spec`](../reference/spec.md) and `mathspec.errors`.
+- The [Program API](../reference/program.md), `mathspec.program`, is for
+  software that reads a spec ([a tool](../reference/glossary.md#tool)). It
+  contains what a file means, with names resolved and shapes fixed.
 
 A function joins the public API when both of these are true:
 

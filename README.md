@@ -254,13 +254,13 @@ For more information see our
 
 <!--- --8<-- [start:status] -->
 
-mathspec is alpha software and makes no compatibility promise before 1.0.
-**Breaking changes land without a deprecation cycle.** If you depend on
-mathspec, pin its version, and read the
+mathspec is alpha software.
+**Breaking changes land without a deprecation cycle**, and only in a release
+that raises the minor version. If you depend on mathspec, pin the minor
+version, and read the
 [changelog](https://github.com/energy-models/mathspec/blob/main/CHANGELOG.md)
-before you upgrade. A release that breaks something raises the minor version,
-and a file never loads with a new meaning silently:
-[versions](https://mathspec.readthedocs.io/en/latest/about/versions/#what-a-release-may-break)
+before you upgrade it.
+[Versions](https://mathspec.readthedocs.io/en/latest/about/versions/#what-a-release-may-break)
 lists what a release may break. The test suite passes every construct through the schema,
 the parsers and all three typeset formats, and compiles the LaTeX.
 

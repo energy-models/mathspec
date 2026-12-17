@@ -1289,7 +1289,8 @@ class SosSpec(_StrictSpec):
 
 SUPPORTED_VERSIONS: tuple[int, ...] = (0,)
 """The language versions this release of mathspec loads. A language version changes only when the YAML the language accepts
-changes, so it is separate from the package version. Version ``0`` is unstable and has no compatibility promise.
+changes, so it is separate from the package version. Version ``0`` is the language before mathspec 1.0, and only a release
+that raises the minor version breaks it.
 """
 
 
@@ -1317,8 +1318,8 @@ class Spec(_StrictSpec):
     _label: ClassVar[str] = 'the top level of the file'
 
     version: int = 0
-    """The language version the file is written against. A file without it is version 0, which is unstable, so the YAML it
-    accepts may change in any release. A later mathspec refuses a file whose version it cannot load.
+    """The language version the file is written against. A file without it is version 0, the language before mathspec 1.0, so
+    the YAML it accepts may change in any release that raises the minor version. A later mathspec refuses a file whose version it cannot load.
     """
     description: str | None = None
     """What the file as a whole is, in plain prose like the ``description:`` of an entry. mathspec prints it at the top of
