@@ -5,11 +5,26 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # What counts as public API
 
-The public application programming interface (API) of mathspec is the set of
-names you import from it, such as
-[`to_spec`](../reference/api.md#mathspec.to_spec) and
-[`to_latex`](../reference/typeset.md). A function joins it when both of these
-are true:
+The public application programming interface (API) of mathspec is what its
+[version numbers](versions.md#what-a-release-may-break) cover. It has two
+parts, for two readers:
+
+- The language and the Spec API are for whoever writes a spec. The
+  [language](../reference/language/index.md) defines what a spec file may
+  contain. The Spec API is the file in Python. It is the functions in
+  `mathspec`, such as [`to_spec`](../reference/api.md#mathspec.to_spec), the
+  [`Spec`](../reference/spec.md) in `mathspec.spec`, and the errors in
+  `mathspec.errors`.
+- The [Program API](../reference/program.md) is for software that reads a
+  spec ([a tool](../reference/glossary.md#tool)). `mathspec.program` contains
+  what a file means, with names resolved and shapes fixed.
+
+The Spec API changes with the language, because `mathspec.spec` has a class
+for each section of the file. The Program API is separate because a tool
+reads what a key means, not how the file spells it. Its node classes can
+therefore stay in place when a key is renamed.
+
+A function joins the public API when both of these are true:
 
 1. The function returns the same result for the same specification of an
    optimisation model ([a spec](../reference/glossary.md#spec)).
@@ -24,7 +39,8 @@ are true:
    ([a tool](../reference/glossary.md#tool)) may be written in another programming language. Such a tool has only the pages to go by.
 
 The test file `tests/test_public_surface.py` lists the names that `mathspec`
-exports and the list of public modules. So a name joins or leaves the top
+exports and the four public modules: `mathspec`, `mathspec.spec`,
+`mathspec.program` and `mathspec.errors`. So a name joins or leaves the top
 level of the public API only with a change to that test. A public module, such
 as `mathspec.spec`, has a name without a leading underscore only if the name is
 in its `__all__`. The same test checks this, so the
@@ -46,11 +62,13 @@ dimensions of an expression. A tool that needs the
 dimensions of an expression instead reads the `dims` of a node in the compiled
 spec ([a `Program`](../reference/program.md)).
 
-You can now judge whether a function belongs in the public API, and whether a
-feature belongs in the file as a key.
+You can now judge which part of the public API a name is in, whether a
+function belongs in it, and whether a feature belongs in the file as a key.
 
 !!! info "See also"
 
+    - [versions](versions.md), for what a release may change in each part of
+      the public API
     - [the Python API](../reference/api.md), for the module of each public name
       and the [guarantees](../reference/api.md#guarantees) that every public
       function keeps

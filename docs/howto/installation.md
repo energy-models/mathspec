@@ -42,13 +42,24 @@ To work on mathspec itself from a clone, instead follow
 The current language version is {{ mathspec.language_version }}, and the current release is {{ mathspec.release }}.
 To pin what a spec file means, set its
 [`version:` key](../reference/language/file.md#version) to the language
-version you wrote it for. If you build software that reads a spec
-([a tool](../reference/glossary.md#tool)) on the Python API, such as
-specsolve, pin one exact mathspec release:
+version you wrote it for. In an environment that loads a spec, such as a
+project's lockfile, pin one exact mathspec release:
 
 ```bash
 pip install mathspec=={{ mathspec.release }}
 ```
+
+If you build software that reads a spec
+([a tool](../reference/glossary.md#tool)) on the Python API, such as
+specsolve, pin the minor version instead:
+
+```bash
+pip install "mathspec~={{ mathspec.release }}"
+```
+
+With `~=`, pip installs any patch release of that minor version. mathspec
+raises the minor version for a release that
+[breaks something](../about/versions.md#what-a-release-may-break).
 
 ## Set up editor completion
 

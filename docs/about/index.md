@@ -22,7 +22,8 @@ understand a rule before you rely on it.
 - **[The limits of the language](limits.md)** describes which constructs can be
     added to the language, and which requests mathspec refuses and why.
 - **[Versions](versions.md)** describes how the version of the package and the
-    version of the language relate, and why there are two.
+    version of the language relate, why there are two, and what a release may
+    break before 1.0.
 - **[Dimension tables as linear maps](dimension-tables-as-linear-maps.md)** describes a
     sum through a dimension table
     ([a mapping](../reference/language/mappings.md)) as the product of a matrix and a vector.
@@ -32,9 +33,10 @@ understand a rule before you rely on it.
 - **[What counts as language](what-counts-as-language.md)** describes what the
     language defines for every piece of software that reads a spec
     ([a tool](../reference/glossary.md#tool)), and what each tool decides.
-- **[What counts as public API](what-counts-as-public-api.md)** describes when a
-    function joins the application programming interface (API) of mathspec, and
-    why the API stays small.
+- **[What counts as public API](what-counts-as-public-api.md)** describes the
+    two parts of the application programming interface (API) of mathspec, the
+    language with the Spec API and the Program API, when a function joins it,
+    and why it stays small.
 
 </div>
 
