@@ -167,7 +167,7 @@ def assumptions_of(name: str, curve: Piecewise, where: str | None, spec: Spec) -
     the shape it is checked with — exist only there; ``lp`` alone needs a
     segment to state a line for, and without a ragged ``where:`` every curve
     runs over every label of its dimension, so it counts positions; a ragged
-    ``where:`` must mark one run.
+    ``where:`` must mark one run, except under a set, which crosses a gap.
 
     Each condition is a where string over the parameters the file declared,
     so *where* is the entry's ``where:`` as the file wrote it — a typed mask
@@ -223,7 +223,7 @@ def assumptions_of(name: str, curve: Piecewise, where: str | None, spec: Spec) -
             description=f"piecewise '{name}': method: lp needs at least two breakpoints per curve. Use method: "
             f'adjacency, sos2 or convex, which hold the link to the points the curve does have.',
         )
-    if mask is not None:
+    if mask is not None and curve.method in _GAP:
         assumed[f'{name}_contiguous'] = AssumptionSpec(
             holds=f'count({_edge(d, mask, "first")}, over={d}) == 1',
             where=exists,
@@ -234,8 +234,6 @@ def assumptions_of(name: str, curve: Piecewise, where: str | None, spec: Spec) -
 
 
 _GAP: dict[PiecewiseMethod, str] = {
-    'adjacency': 'the weights are nonzero only on two neighbouring breakpoints, and a gap leaves no neighbour across it',
-    'sos2': 'the weights are nonzero only on two neighbouring breakpoints, and a gap leaves no neighbour across it',
     'convex': 'the checks on the shape compare a breakpoint with its neighbours, so a bend across a gap goes unchecked',
     'lp': "the chord row joins a breakpoint to the one before it, and the domain rows sit on the curve's own first "
     'and last',

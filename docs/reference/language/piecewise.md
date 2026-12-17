@@ -629,9 +629,11 @@ With data attached, the software that checks the `cost_curve_complete`
 `bp_x` has one.
 
 Where the length of each curve is its own data, the `where:` may instead be a
-boolean parameter over `dims:` and `along`. The breakpoints that it marks must
-form one consecutive run, which may start anywhere along the dimension. A
-tool checks this against the `<entry>_contiguous` assumption.
+boolean parameter over `dims:` and `along`. Under `sos2` and `adjacency`, the
+marked breakpoints may have gaps, and the curve runs straight from one marked
+breakpoint to the next. Under every other method, the marked breakpoints must
+form one consecutive run, which may start anywhere along the dimension. A tool
+checks this against the `<entry>_contiguous` assumption.
 
 A condition over `dims:` and one over `along` combine:
 `where: has_curve AND bp_x` sets which generators have a curve and how far
