@@ -12,6 +12,7 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 
 ## Upcoming version
 
+- feat(language)!: a dimension's labels are never floats ([#1156](https://github.com/energy-models/mathspec/pull/1156))
 - docs(language): a tool chooses how its data is laid out ([#1137](https://github.com/energy-models/mathspec/pull/1137))
 - fix(language): a chained by= says to nest two calls ([#1145](https://github.com/energy-models/mathspec/pull/1145))
 - feat(language)!: every missing: defaults to refused ([#1138](https://github.com/energy-models/mathspec/pull/1138))
