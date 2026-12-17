@@ -663,8 +663,6 @@ def test_a_file_supplied_mask_is_what_the_contiguity_condition_reads():
 @pytest.mark.parametrize(
     ('method', 'reason'),
     [
-        pytest.param('adjacency', 'nonzero only on two neighbouring breakpoints', id='adjacency'),
-        pytest.param('sos2', 'nonzero only on two neighbouring breakpoints', id='sos2'),
         pytest.param('convex', 'a bend across a gap goes unchecked', id='convex'),
         pytest.param('lp', 'the chord row joins a breakpoint to the one before it', id='lp'),
     ],
@@ -687,6 +685,16 @@ def test_a_gap_is_explained_by_the_rows_the_method_writes(method, reason):
     )
 
     assert reason in spec.expand().program.assumptions['cost_curve_contiguous'].description
+
+
+@pytest.mark.parametrize('method', ['sos2', 'adjacency'])
+def test_a_set_crosses_a_gap_so_its_curve_needs_no_consecutive_run(method):
+    """The set of a curve makes the breakpoints either side of a gap neighbours, and the curve still assumed there was no gap."""
+    spec = spec_of(
+        NONCONVEX_YAML, **RAGGED, **{'piecewise.cost_curve.method': method, 'piecewise.cost_curve.where': 'bp_x'}
+    )
+
+    assert 'cost_curve_contiguous' not in spec.expand().program.assumptions, 'a gap is crossed, not refused'
 
 
 def test_an_entry_assumes_of_its_data_what_the_method_implies():
