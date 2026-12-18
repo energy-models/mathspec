@@ -86,6 +86,164 @@ def test_an_unpicked_member_is_held_at_zero_from_the_sides_its_bounds_state(boun
     assert written == rows, 'the rows a set states, and no row that states nothing'
 
 
+ABSENT_C = {'parameters.c.missing': 'absent'}
+ABSENT_MAPPING = {'mappings.g.h.missing': 'absent'}
+ABSENT_CH = {'parameters.ch.missing': 'absent'}
+LOOKUP = {'variables.p.bounds': {'lower': 0, 'upper': 'at(ch, by=g[h])'}}
+OVER_Q = {'variables.q.dims': ['g'], 'variables.p.where': 'q'}
+
+
+@pytest.mark.parametrize(
+    ('patch', 'assumed'),
+    [
+        pytest.param({'variables.p.bounds': {'lower': 0, 'upper': 10}}, {}, id='a-number-has-a-value-everywhere'),
+        pytest.param({'variables.p.domain': 'binary'}, {}, id='a-binary-is-bounded-by-its-domain'),
+        pytest.param(
+            {'variables.p.bounds': {'lower': 0, 'upper': 'c'}},
+            {},
+            id='a-parameter-that-refuses-a-missing-row-needs-none',
+        ),
+        pytest.param(
+            {**ABSENT_C, 'variables.p.bounds': {'lower': 0, 'upper': 'c'}},
+            {'pick_bounds_complete': ('c', None)},
+            id='an-absent-parameter-above-is-assumed-to-have-a-row',
+        ),
+        pytest.param(
+            {**ABSENT_C, 'parameters.floor.missing': 'absent', 'variables.p.bounds': {'lower': 'floor', 'upper': 'c'}},
+            {'pick_bounds_complete': ('c AND floor', None)},
+            id='an-absent-parameter-on-each-side-is-assumed-on-each',
+        ),
+        pytest.param(
+            {**ABSENT_C, 'variables.p.bounds': {'lower': 'floor', 'upper': 'c'}},
+            {'pick_bounds_complete': ('c', None)},
+            id='only-the-side-that-may-lack-a-row-is-assumed',
+        ),
+        pytest.param(
+            {**ABSENT_C, 'variables.p.bounds': {'lower': 'c', 'upper': 'c'}},
+            {'pick_bounds_complete': ('c', None)},
+            id='one-parameter-on-both-sides-is-assumed-once',
+        ),
+        pytest.param(
+            {**ABSENT_C, 'variables.p.bounds': {'lower': 0, 'upper': 'c'}, 'variables.p.where': 'flag'},
+            {'pick_bounds_complete': ('c', 'flag')},
+            id='an-element-that-does-not-exist-needs-no-bound',
+        ),
+        pytest.param(
+            {'parameters.c.missing': 0, 'variables.p.bounds': {'lower': 0, 'upper': 'c'}},
+            {},
+            id='a-parameter-that-fills-a-missing-row-needs-none',
+        ),
+        pytest.param(
+            {**ABSENT_C, 'variables.p.bounds': {'lower': 0, 'upper': 'c'}, **OVER_Q, 'variables.q.where': 'flag'},
+            {},
+            id='a-where-that-names-a-variable-assumes-nothing',
+        ),
+        pytest.param(
+            {**ABSENT_C, 'variables.p.bounds': {'lower': 0, 'upper': 'c'}, **OVER_Q, 'variables.p.where': 'q AND flag'},
+            {},
+            id='a-where-that-reads-a-variable-and-data-assumes-nothing',
+        ),
+        pytest.param(
+            {
+                **ABSENT_C,
+                'variables.p.bounds': {'lower': 0, 'upper': 'c'},
+                **OVER_Q,
+                'variables.p.where': 'on',
+                'conditions.on': 'q',
+            },
+            {},
+            id='a-variable-named-through-a-condition-assumes-nothing',
+        ),
+        pytest.param(
+            {
+                **ABSENT_C,
+                'variables.p.bounds': {'lower': 0, 'upper': 'c'},
+                'variables.q.dims': ['g', 'h'],
+                'variables.p.where': 'count(q, over=h) >= 1',
+            },
+            {},
+            id='a-count-over-a-variable-assumes-nothing',
+        ),
+        pytest.param(
+            {
+                **ABSENT_C,
+                'variables.p.bounds': {'lower': 0, 'upper': 'c'},
+                'given.variables.built': {'dims': ['g']},
+                'variables.p.where': 'built',
+            },
+            {},
+            id='a-where-that-names-a-given-variable-assumes-nothing',
+        ),
+        pytest.param(
+            {'given.parameters.cap': {'dims': ['g']}, 'variables.p.bounds': {'lower': 0, 'upper': 'cap'}},
+            {},
+            id='a-given-parameter-is-left-to-the-file-that-declares-it',
+        ),
+        pytest.param(
+            {
+                **ABSENT_C,
+                'variables.p.bounds': {'lower': 0, 'upper': 'c'},
+                'variables.p.where': 'on',
+                'conditions.on': 'flag',
+            },
+            {'pick_bounds_complete': ('c', 'on')},
+            id='a-condition-that-reads-no-variable-is-kept-by-name',
+        ),
+        pytest.param(LOOKUP, {}, id='a-lookup-with-a-value-everywhere-needs-none'),
+        pytest.param({'parameters.ch.missing': 0, **LOOKUP}, {}, id='a-lookup-of-a-parameter-that-fills-needs-none'),
+        pytest.param(
+            {**ABSENT_MAPPING, **LOOKUP},
+            {'pick_bounds_complete': ('g[h]', None)},
+            id='a-lookup-through-an-absent-mapping-is-assumed-to-find-a-label',
+        ),
+        pytest.param(
+            {**ABSENT_CH, **LOOKUP},
+            {'pick_bounds_complete': ('at(ch, by=g[h])', None)},
+            id='a-lookup-of-an-absent-parameter-is-assumed-to-find-a-row',
+        ),
+        pytest.param(
+            {**ABSENT_MAPPING, **ABSENT_CH, **LOOKUP},
+            {'pick_bounds_complete': ('g[h] AND at(ch, by=g[h])', None)},
+            id='a-lookup-absent-twice-is-assumed-on-both',
+        ),
+        pytest.param(
+            {**ABSENT_MAPPING, **ABSENT_CH, 'variables.p.bounds': {'lower': 0, 'upper': 'at(ch, by=g[h], missing=0)'}},
+            {},
+            id='a-lookup-that-fills-has-a-value-everywhere',
+        ),
+    ],
+)
+def test_a_set_assumes_a_bound_that_may_lack_a_value_has_one(patch, assumed):
+    """The linking row multiplies a binary by the bound, so where the data gives it no value the row is absent, and nothing held the element at zero (#616)."""
+    spec = spec_of(varied(PICKED, **patch))
+
+    written_out = {name: (a.holds, a.where) for name, a in spec.expand('sos').assumptions.items()}
+    assert written_out == assumed, 'one assumption per set, over the bounds the data may give no value'
+    assert spec.program.assumptions.keys() == spec.expand('sos').program.assumptions.keys(), (
+        'the spec as loaded assumes what its expansion writes'
+    )
+
+
+def test_a_set_refuses_an_assumption_its_expansion_writes():
+    """The assumption is written under the set's name, so a file that already declares it is refused, not overwritten."""
+    with pytest.raises(SchemaError) as refused:
+        spec_of(
+            varied(
+                PICKED,
+                **{
+                    **ABSENT_C,
+                    'variables.p.bounds': {'lower': 0, 'upper': 'c'},
+                    'assumptions': {'pick_bounds_complete': 'c > 0'},
+                },
+            )
+        )
+
+    assert (
+        "Sos 'pick': its expansion writes assumption 'pick_bounds_complete', which this file already declares under "
+        "'assumptions:'. Rename one of them." in str(refused.value)
+    )
+
+
 def test_a_bound_looked_up_through_an_absent_mapping_is_absent_where_the_mapping_has_no_row():
     """`missing: absent` on `g[h]` leaves `at(ch, by=g[h])` with no value at a member `g[h]` has no row for.
 

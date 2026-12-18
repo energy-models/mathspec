@@ -1,0 +1,38 @@
+dimensions:
+  g: { dtype: str }
+
+parameters:
+  floor: { dims: [g], missing: absent }
+  cap: { dims: [g], missing: absent }
+  built: { dims: [g], dtype: bool }
+
+variables:
+  p:
+    dims: [g]
+    where: built
+    bounds: { lower: floor, upper: cap }
+  pick_seg:
+    dims: [g]
+    where: built
+    domain: binary
+    description: a binary per element, 1 where that element may be nonzero
+
+constraints:
+  pick_pick:
+    dims: []
+    expression: sum(pick_seg, over=g) <= 1
+  pick_nonzero:
+    dims: [g]
+    expression: p <= cap * (pick_seg)
+  pick_nonzero_below:
+    dims: [g]
+    expression: p >= floor * (pick_seg)
+
+assumptions:
+  pick_bounds_complete:
+    holds: cap AND floor
+    where: built
+    description: >-
+      sos 'pick': each element of 'p' is linked to its binary through 'cap' and 'floor', and where that has no
+      value the set does not hold the element at zero. Attach a row at every element, or leave the element out
+      with a where: on 'p'.

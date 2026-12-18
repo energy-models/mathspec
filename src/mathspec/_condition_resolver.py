@@ -77,7 +77,7 @@ from mathspec.program import (
 
 if TYPE_CHECKING:
     from mathspec._resolution import Namespace
-    from mathspec.program import DeclaredDtype, DimensionTable
+    from mathspec.program import DeclaredDtype, DimensionTable, JoinColumns
     from mathspec.spec import ParameterSpec
 
 GIVEN_IN_A_CONDITION = (
@@ -110,6 +110,15 @@ class _Plain(NamedTuple):
 def has_every_row(declared: ParameterSpec) -> bool:
     """Whether *declared* has a row at every coordinate, so its bare name drops none: ``missing:`` refuses every missing row, and no ``where:`` limits it."""
     return set(declared.readings) == {'refused'} and declared.where is None
+
+
+def labelled(columns: JoinColumns) -> str | None:
+    """The condition that a join on *columns* finds a label, ``subject[mapping]`` for each mapping it reads that may give none.
+
+    ``None`` where every mapping it reads is under ``missing: refused``.
+    """
+    partial = [role for role in columns.dropped if role in columns.table.partial]
+    return ' AND '.join(f'{columns.name}[{role}]' for role in partial) or None
 
 
 def _any_tuple(name: str, members: tuple[str, ...], outside: list[str]) -> str:

@@ -42,6 +42,7 @@ from mathspec._resolution import (
     resolve_expression_text,
     where_cycle,
 )
+from mathspec._sos import assumptions_of as set_assumptions_of
 from mathspec._validation import emitted_name_errors, reference_errors
 from mathspec.errors import SchemaError, did_you_mean
 from mathspec.program import (
@@ -235,6 +236,11 @@ def lower(spec: Spec) -> Program:
         for aname, assumed in assumptions_of(pname, piecewise[pname], spec.piecewise[pname].where, spec).items():
             assumption = _assumption(aname, assumed, ns, errors)
             assert assumption is not None and not errors, f'what a method assumes is stated in the language: {errors}'
+            assumptions[aname] = assumption
+    for sname, sdef in spec.sos.items():
+        for aname, assumed in set_assumptions_of(sname, spec, variables[sdef.variable]).items():
+            assumption = _assumption(aname, assumed, ns, errors)
+            assert assumption is not None and not errors, 'what a set assumes is stated in the language'
             assumptions[aname] = assumption
 
     program = Program(

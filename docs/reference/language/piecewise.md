@@ -23,8 +23,8 @@ an `adjacency` curve adds. The expansion has three properties:
   `chp_lam`, and its rows include `chp_convexity` and `chp_power`.
 - No formulation writes a parameter. The same data attaches to a spec and to
   its expansion, and has the same meaning in both.
-- The [assumptions of a curve](assumptions.md#what-a-curve-assumes) become
-  `assumptions:` entries.
+- The assumptions of a [curve](assumptions.md#what-a-curve-assumes) or a
+  [set](assumptions.md#what-a-set-assumes) become `assumptions:` entries.
 
 ## `sos`
 
@@ -96,12 +96,13 @@ a set `s` over the variable `x` along `d`, let `admitted` be `s_seg` for
 leaves out a binary that does not exist. So the first member along `d`, and a
 member after one that the `where:` of `x` leaves out, still have a row:
 
-| Written out                                        | What it states                                                         |
-| -------------------------------------------------- | ---------------------------------------------------------------------- |
-| `s_seg`                                            | a binary variable over the dimensions of `x`, with the `where:` of `x` |
-| `s_pick`                                           | `sum(s_seg, over=d) <= 1`: at most one is picked                       |
-| `s_nonzero` (`type: 1`), `s_adjacency` (`type: 2`) | `x <= upper * admitted`                                                |
-| the same name plus `_below`                        | `x >= lower * admitted`, written only where `lower` is not `0`         |
+| Written out                                        | What it states                                                                                   |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `s_seg`                                            | a binary variable over the dimensions of `x`, with the `where:` of `x`                           |
+| `s_pick`                                           | `sum(s_seg, over=d) <= 1`: at most one is picked                                                 |
+| `s_nonzero` (`type: 1`), `s_adjacency` (`type: 2`) | `x <= upper * admitted`                                                                          |
+| the same name plus `_below`                        | `x >= lower * admitted`, written only where `lower` is not `0`                                   |
+| `s_bounds_complete`                                | an [assumption](assumptions.md#what-a-set-assumes), written only where a bound may have no value |
 
 Each command below prints the spec above with its set written out:
 
@@ -141,6 +142,20 @@ Sos 'pick_one_size': variable 'build' has no lower bound, and the set expands to
 
 The `_below` row of the expansion needs a lower bound, so that an unpicked
 `build` is zero.
+
+The rows multiply by `max_build`. With `missing: absent` on `max_build`, a size
+with no row in the data has no row in the expansion either, and nothing holds
+its unpicked `build` at zero. So the set also assumes that `max_build` has a
+row at every element. The typesetter prints the assumption
+`pick_one_size_bounds_complete` as:
+
+```math
+\mathrm{max\_build}_{i} \text{ is defined} \qquad \forall\, i \in \mathcal{I}
+```
+
+With data attached, a tool refuses a `max_build` that has no row at an element
+of the set. Under the default `missing: refused`, every size already has a row,
+and the set adds no assumption.
 
 mathspec also refuses a name that the expansion writes when the file already declares it, such as a variable `pick_one_size_seg`:
 
