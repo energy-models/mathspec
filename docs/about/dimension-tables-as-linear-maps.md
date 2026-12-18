@@ -65,7 +65,7 @@ The bracket is $`1`$ where $`f(k) = v`$ and $`0`$ elsewhere.
 By default a mapping has a label at every row of the dimension table (it is total).
 With data attached, the tool that builds the model
 ([an engine](../reference/glossary.md#tool)) checks for
-[a label in every row](../reference/language/mappings.md#the-data-contract).
+[a label in every row](../reference/language/mappings.md#what-the-data-holds).
 The engine refuses a row with no label. Under
 [`missing: absent`](../reference/language/mappings.md#missing), the mapping
 has no value at a row with no label (it is partial).
