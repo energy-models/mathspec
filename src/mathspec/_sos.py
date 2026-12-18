@@ -20,17 +20,18 @@ from typing import TYPE_CHECKING
 
 from mathspec._condition_resolver import labelled
 from mathspec.program import Join, ParameterReference
-from mathspec.spec import AssumptionSpec, Spec
+from mathspec.spec import AssumptionSpec, SosSpec, Spec, VariableSpec
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterator
 
     from mathspec.program import Expression, SosType, Variable
 
-Coefficients = tuple[float | str | None, float | str | None]
+Coefficient = float | str
+Coefficients = tuple[Coefficient | None, Coefficient | None]
 
 
-def coefficients(domain: str, lower: float | str | None, upper: float | str | None) -> Coefficients:
+def coefficients(domain: str, lower: Coefficient | None, upper: Coefficient | None) -> Coefficients:
     """What an element's two linking rows multiply its binary by, ``None`` on a side the spec leaves open.
 
     The 0 and 1 a binary's domain fixes, which no ``bounds:`` carries;
@@ -51,12 +52,12 @@ def coefficients(domain: str, lower: float | str | None, upper: float | str | No
 class Emitted:
     """Every name one set's expansion writes, spelled once for the emitter and the collision check.
 
-    The linking row is named after what it says, which the two orders do not
-    share: order 2 admits an element in either half of one segment, and order 1
+    The linking row is named after what it says, which the two types do not
+    share: type 2 admits an element in either half of one segment, and type 1
     admits it alone. ``below`` is the same row from underneath, written only
     where the element may be nonzero below zero, and ``bounds_complete`` is the
     assumption, written only where a bound may have no value. ``segment_ending``
-    and its two rows are written only for order 2 over a variable with a
+    and its two rows are written only for type 2 over a variable with a
     ``where:``, where an element's neighbour is the element before it that
     exists.
     """
@@ -68,9 +69,9 @@ class Emitted:
     segment_ending: str
 
     @classmethod
-    def of(cls, name: str, order: SosType) -> Emitted:
-        """The names set *name* of *order* writes."""
-        admits = 'adjacency' if order == 2 else 'nonzero'
+    def of(cls, name: str, sos_type: SosType) -> Emitted:
+        """The names set *name* of *sos_type* writes."""
+        admits = 'adjacency' if sos_type == 2 else 'nonzero'
         return cls(
             f'{name}_segment',
             f'{name}_at_most_one',
@@ -136,37 +137,34 @@ def emit(raw: dict[str, object], name: str) -> None:
             it runs over.
         name: Which set to lower.
     """
-    sets = section(raw, 'sos')
-    entry = sets.pop(name)
-    assert isinstance(entry, dict), 'a validated spec carries each set as a mapping'
-    variable, over, order = entry['variable'], entry['along'], entry['type']
-    member = section(raw, 'variables')[variable]
-    assert isinstance(member, dict), 'a validated spec carries each variable as a mapping'
-    dims = list(member['dims'])
-    emitted = Emitted.of(name, order)
+    entry = SosSpec.model_validate(section(raw, 'sos').pop(name))
+    variable, over = entry.variable, entry.along
+    declared = VariableSpec.model_validate(section(raw, 'variables')[variable])
+    dims = list(declared.dims)
+    emitted = Emitted.of(name, entry.type)
 
     section(raw, 'variables')[emitted.segment] = {
         'dims': dims,
-        **({'where': member['where']} if member.get('where') else {}),
+        **({'where': declared.where} if declared.where else {}),
         'domain': 'binary',
-        'description': _SEGMENTS[order],
+        'description': _SEGMENTS[entry.type],
     }
     constraints = section(raw, 'constraints')
-    if order == 1:
-        picked = emitted.segment
-    elif member.get('where'):
-        picked = f'{emitted.segment} + {emitted.segment_ending}'
+    if entry.type == 1:
+        admitted = emitted.segment
+    elif declared.where:
+        admitted = f'{emitted.segment} + {emitted.segment_ending}'
         _segment_ending(raw, emitted, variable, over, dims)
     else:
-        picked = f'sum_back({emitted.segment}, along={over}, window=2)'
+        admitted = f'sum_back({emitted.segment}, along={over}, window=2)'
     constraints[emitted.at_most_one] = {
         'dims': [d for d in dims if d != over],
         'expression': f'sum({emitted.segment}, over={over}) <= 1',
     }
-    below, above = _coefficients(member)
-    constraints[emitted.link] = {'dims': dims, 'expression': f'{variable} <= {_scaled(above, picked)}'}
+    below, above = _coefficients(declared)
+    constraints[emitted.link] = {'dims': dims, 'expression': f'{variable} <= {_scaled(above, admitted)}'}
     if below != 0.0:
-        constraints[emitted.below] = {'dims': dims, 'expression': f'{variable} >= {_scaled(below, picked)}'}
+        constraints[emitted.below] = {'dims': dims, 'expression': f'{variable} >= {_scaled(below, admitted)}'}
 
 
 def _segment_ending(raw: dict[str, object], emitted: Emitted, variable: str, over: str, dims: list[str]) -> None:
@@ -266,25 +264,19 @@ def _where_defined(text: str, bound: Expression, partial: Collection[str]) -> It
         yield text
 
 
-def _scaled(factor: float | str, picked: str) -> str:
+def _scaled(factor: Coefficient, admitted: str) -> str:
     """The binaries an element is admitted by, times *factor*.
 
     A coefficient of 1 is left out. It is the common one — a weight and a binary
     are both bounded by 1 — and ``x <= 1 * (segment)`` is a factor every reader of
     the row has to work out means nothing.
     """
-    return f'({picked})' if factor == 1.0 else f'{factor} * ({picked})'
+    return f'({admitted})' if factor == 1.0 else f'{factor} * ({admitted})'
 
 
-def _coefficients(member: dict[str, object]) -> tuple[float | str, float | str]:
-    """The two coefficients as an expression writes them, read off the member."""
-    declared = member.get('bounds')
-    assert declared is None or isinstance(declared, dict), 'a validated spec carries `bounds:` as a mapping'
-    lower, upper = (declared.get('lower'), declared.get('upper')) if declared else (None, None)
-    assert isinstance(lower, float | str | None) and isinstance(upper, float | str | None), (
-        'a bound is a number, a parameter or its lookup, or open'
-    )
-    below, above = coefficients(str(member.get('domain', 'continuous')), lower, upper)
+def _coefficients(declared: VariableSpec) -> tuple[Coefficient, Coefficient]:
+    """The two coefficients as an expression writes them, read off the variable's declaration."""
+    below, above = coefficients(declared.domain, declared.bounds.lower, declared.bounds.upper)
     assert below is not None and above is not None, 'a set with a side left open is refused at load'
     return below, above
 
