@@ -170,7 +170,7 @@ def assumptions_of(name: str, curve: Piecewise, where: str | None, spec: Spec) -
     the shape it is checked with — exist only there; ``lp`` alone needs a
     segment to state a line for, and without a ragged ``where:`` every curve
     runs over every label of its dimension, so it counts positions; a ragged
-    ``where:`` must mark one run.
+    ``where:`` must mark one run, except under a set, which crosses a gap.
 
     Each condition is a where string over the parameters the file declared,
     so *where* is the entry's ``where:`` as the file wrote it — a typed mask
@@ -226,7 +226,7 @@ def assumptions_of(name: str, curve: Piecewise, where: str | None, spec: Spec) -
             description=f"piecewise '{name}': method: lp needs at least two breakpoints per curve. Use method: "
             f'adjacency, sos2 or convex, which hold the link to the points the curve does have.',
         )
-    if mask is not None:
+    if mask is not None and curve.method in _GAP:
         assumed[f'{name}_contiguous'] = AssumptionSpec(
             holds=f'count({_edge(d, mask, "first")}, over={d}) == 1',
             where=exists,
@@ -237,8 +237,6 @@ def assumptions_of(name: str, curve: Piecewise, where: str | None, spec: Spec) -
 
 
 _GAP: dict[PiecewiseMethod, str] = {
-    'adjacency': 'the weights are nonzero only on two neighbouring breakpoints, and a gap leaves no neighbour across it',
-    'sos2': 'the weights are nonzero only on two neighbouring breakpoints, and a gap leaves no neighbour across it',
     'convex': 'the checks on the shape compare a breakpoint with its neighbours, so a bend across a gap goes unchecked',
     'lp': "the chord row joins a breakpoint to the one before it, and the domain rows sit on the curve's own first "
     'and last',
@@ -409,13 +407,14 @@ class Emitted:
         """The second gate row, where the gate variable does not exist."""
         return self.convexity + _UNGATED
 
-    def written(self, method: PiecewiseMethod, *, gated: bool, ungated: bool) -> tuple[str, ...]:
+    def written(self, method: PiecewiseMethod, *, gated: bool, ungated: bool, masked: bool) -> tuple[str, ...]:
         """The variables and constraints [`expand`][mathspec.spec.Spec.expand] declares for an entry of *method*.
 
-        *gated* is whether the entry names an ``activity:``, and *ungated*
-        whether some curve does not read it, as [`leaves_ungated`][] says. The set a
-        ``sos2`` or ``adjacency`` entry states is written out too, since
-        ``expand()`` writes every set.
+        *gated* is whether the entry names an ``activity:``, *ungated*
+        whether some curve does not read it, as [`leaves_ungated`][] says, and
+        *masked* whether the entry has a ``where:``. The set a ``sos2`` or
+        ``adjacency`` entry states is written out too, since ``expand()``
+        writes every set, and under a ``where:`` it writes ``segment_ending``.
         """
         if method == 'lp':
             return (self.chord, self.domain_lo, self.domain_hi)
@@ -425,7 +424,8 @@ class Emitted:
             return (self.delta, self.order, *order, *((self.active_bound,) if gated else ()), *links)
         convexity = (self.convexity, self.ungated) if ungated else (self.convexity,)
         restriction = (self.set.segment, self.set.at_most_one, self.set.link) if method in ('sos2', 'adjacency') else ()
-        return (self.lam, *convexity, *self.links, *restriction)
+        ending = (self.set.segment_ending, self.set.segment_ending_from, self.set.segment_ending_through)
+        return (self.lam, *convexity, *self.links, *restriction, *(ending if restriction and masked else ()))
 
     @property
     def rows(self) -> tuple[str, ...]:
@@ -436,6 +436,8 @@ class Emitted:
             self.set.at_most_one,
             self.set.link,
             self.set.below,
+            self.set.segment_ending_from,
+            self.set.segment_ending_through,
             self.chord,
             self.domain_lo,
             self.domain_hi,
@@ -449,14 +451,22 @@ class Emitted:
     @property
     def reused(self) -> tuple[str, ...]:
         """Each link row whose name the entry's own rows, variables or assumptions already take."""
-        own = {self.lam, self.set.segment, self.delta, self.order, *self.rows, *self.assumptions}
+        own = {
+            self.lam,
+            self.set.segment,
+            self.set.segment_ending,
+            self.delta,
+            self.order,
+            *self.rows,
+            *self.assumptions,
+        }
         return tuple(row for row in self.links if row in own)
 
     @property
     def by_kind(self) -> tuple[tuple[str, tuple[str, ...]], ...]:
         """Each name by the kind of declaration it would collide with."""
         return (
-            ('variable', (self.lam, self.set.segment, self.delta, self.order)),
+            ('variable', (self.lam, self.set.segment, self.set.segment_ending, self.delta, self.order)),
             ('constraint', (*self.rows, *self.links)),
             ('sos', (self.name,)),
             ('assumption', self.assumptions),

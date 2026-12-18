@@ -978,3 +978,9 @@ def test_a_condition_on_a_table_states_its_key_dims_sorted_by_name(condition):
     assert [dims for _, dims in _dims_tuples(where.root)] == [('generator', 'snapshot')], (
         'the condition states the key dims of the flat view, sorted by name'
     )
+
+
+def test_a_dimension_takes_no_float_labels():
+    """A label is matched by equality, which a float computed two ways does not keep."""
+    with pytest.raises(SchemaError, match=r"dimensions\.snapshot\.dtype: Input should be 'int', 'str' or 'datetime'"):
+        _spec(**{'dimensions.snapshot.dtype': 'float'})

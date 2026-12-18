@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from mathspec._condition_resolver import has_every_row, labelled
+from mathspec._condition_resolver import labelled
 from mathspec.program import Join, ParameterReference
 from mathspec.spec import (
     AssumptionSpec,
@@ -216,23 +216,30 @@ def assumptions_of(name: str, spec: Spec, lowered: Variable) -> dict[str, Assump
     absent, and nothing holds an unpicked element at zero. Only the data
     says where that happens, so the set states the condition and the tool
     that attaches the data checks it. A bound that has a value at every
-    coordinate, a number or a parameter that refuses a missing row, needs
-    none: the condition would test nothing, and the loader refuses it. The
-    variable's own ``where:`` is the assumption's, so an element that does
-    not exist needs no bound. A spec that still declares the set derives the
-    same text at load, so the data is held to what the expansion needs on
-    either side of [`Spec.expand`][mathspec.spec.Spec.expand].
+    coordinate, a number or a parameter that refuses or fills a missing row,
+    needs none: the condition would hold everywhere. A ``given:`` parameter
+    needs none here either: the file that declares it states its ``missing:``,
+    and the spec they compose into derives the assumption. The variable's own
+    ``where:`` is the assumption's, so an element that does not exist needs no
+    bound. A ``where:`` that reads a variable is decided by the solve, not the
+    data, so the set assumes nothing there. A spec that still declares the set
+    derives the same text at load, so the data is held to what the expansion
+    needs on either side of [`Spec.expand`][mathspec.spec.Spec.expand].
     """
     variable = spec.sos[name].variable
     declared = spec.variables[variable]
-    everywhere = {parameter for parameter, entry in spec.parameters.items() if has_every_row(entry)}
+    partial = {
+        parameter
+        for parameter, entry in spec.parameters.items()
+        if entry.where is not None or 'absent' in entry.readings
+    }
     sides = ((declared.bounds.upper, lowered.upper), (declared.bounds.lower, lowered.lower))
     conditions = {
         text: needed
         for text, bound in sides
-        if isinstance(text, str) and bound is not None and (needed := list(_where_defined(text, bound, everywhere)))
+        if isinstance(text, str) and bound is not None and (needed := list(_where_defined(text, bound, partial)))
     }
-    if not conditions:
+    if not conditions or (lowered.where is not None and _reads_a_variable(lowered.where.names_read, spec)):
         return {}
     quoted = ' and '.join(f"'{text}'" for text in conditions)
     return {
@@ -246,11 +253,16 @@ def assumptions_of(name: str, spec: Spec, lowered: Variable) -> dict[str, Assump
     }
 
 
-def _where_defined(text: str, bound: Expression, everywhere: Collection[str]) -> Iterator[str]:
+def _reads_a_variable(names: Collection[str], spec: Spec) -> bool:
+    """Whether *names* include a variable *spec* declares or lists under ``given:``."""
+    return any(name in spec.variables or name in spec.given.variables for name in names)
+
+
+def _where_defined(text: str, bound: Expression, partial: Collection[str]) -> Iterator[str]:
     """The conditions true where *bound*, written *text*, has a value, each one only where the data may give none.
 
-    A parameter in *everywhere* has a row everywhere, and a lookup with a fill has
-    a value everywhere, so neither needs a condition. A lookup through a
+    Only a parameter in *partial* may lack a row. A lookup with a fill has a
+    value everywhere and needs no condition. A lookup through a
     mapping that may give no label needs one condition for the label and one
     for the parameter it reads there.
     """
@@ -261,7 +273,7 @@ def _where_defined(text: str, bound: Expression, everywhere: Collection[str]) ->
         if (label := labelled(bound.columns)) is not None:
             yield label
         read = bound.operand
-    if isinstance(read, ParameterReference) and read.name not in everywhere:
+    if isinstance(read, ParameterReference) and read.name in partial:
         yield text
 
 
