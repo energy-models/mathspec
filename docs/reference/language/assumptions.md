@@ -218,10 +218,12 @@ hold it at zero. A parameter under [`missing: absent`](absence.md#missing), or
 a [lookup](parameters-variables-constraints.md#a-bound-looked-up-through-a-mapping)
 through a mapping under `missing: absent`, may give no value. A number, or a
 parameter that refuses or fills a missing row, has a value at every element and adds
-no assumption. The assumption has the `where:` of the variable, so a tool
-checks it only at the elements of the set. Where that `where:` names another
-variable, the assumption has that variable's own `where:` in its place,
-because an assumption tests only data.
+no assumption. A parameter under `given:` adds none either: the file that
+declares it states its `missing:`, and the composed spec derives the
+assumption. The assumption has the `where:` of the variable, so a tool
+checks it only at the elements of the set. A `where:` that reads another
+variable is decided by the solve, not the data, so the set adds no assumption
+there.
 [`to_spec`](../api.md#mathspec.to_spec) derives it, and
 [`spec.expand('sos')`](../spec.md#mathspec.spec.Spec.expand) writes it out
 under the same name:
