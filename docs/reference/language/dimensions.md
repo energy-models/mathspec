@@ -41,7 +41,7 @@ $`\mathit{dispatch}_{g,t}`$, and the legend lists `generator` first.
 
 | Key           | What it sets                                                                | Default   |
 | ------------- | --------------------------------------------------------------------------- | --------- |
-| `dtype`       | the type of a label: `float`, `int`, `str` or `datetime`                    | `str`     |
+| `dtype`       | the type of a label: `int`, `str` or `datetime`                             | `str`     |
 | `one_of`      | [the labels a `str` dimension allows](#one_of)                              | `null`    |
 | `ordered`     | whether the order of the labels is part of the spec ([`ordered`](#ordered)) | `false`   |
 | `alias`       | [the dimension whose labels this one has](#alias)                           | `null`    |
