@@ -80,12 +80,11 @@ Sos 'again': variable 'build' already carries the set declared by 'pick_one_size
 mathspec suggests two rewrites: a second variable, or the other restriction
 written as a constraint.
 
-An element that the `where:` of the variable leaves out
-([absent](absence.md#where)) is not in the set. The elements follow the
-order of the `along` dimension, which is the order the data lists its labels
-in. Two elements are **consecutive** when they are next to each other in that
-order. For `type: 2`, that dimension must be declared
-[ordered](dimensions.md#ordered), because "consecutive" depends on its order.
+The elements follow the order of the `along` dimension, which is the order
+the data lists its labels in. Two elements are **consecutive** when they are
+next to each other in that order. For `type: 2`, that dimension must be
+declared [ordered](dimensions.md#ordered), because "consecutive" depends on
+its order.
 With `size` ordered as `small`, `medium`, `large`, a site may build:
 
 | Non-zero sizes    | `type: 1` | `type: 2` |
@@ -94,24 +93,38 @@ With `size` ordered as `small`, `medium`, `large`, a site may build:
 | `small`, `medium` | no        | yes       |
 | `small`, `large`  | no        | no        |
 
+An element that the `where:` of the variable leaves out
+([absent](absence.md#where)) is not in the set. Under `type: 2`, the two
+elements either side of it are consecutive. Take the spec above with
+`type: 2`. Where the `where:` of `build` leaves out `medium` at a site, that
+site may build `small` and `large` together. To keep the place of `medium`,
+leave it in `build` and give it an upper bound of `0`: it is then an element
+that is always zero, and `small` and `large` are not consecutive.
+
 ### What a set is written out as
 
 `spec.expand('sos')` states the set as one binary variable per element. Under
 `type: 1`, the binary of an element admits that element. Under `type: 2`, it
 admits that element and the next, so it picks the segment between them. An element
-that the binaries do not admit is held at zero, from above and from below. For
-a set `s` over the variable `x` along `d`, let `admitted` be `s_seg` for
-`type: 1`, and `sum_back(s_seg, along=d, window=2)` for `type: 2`. The window
-leaves out a binary that does not exist. So the first member along `d`, and a
-member after one that the `where:` of `x` leaves out, still have a row:
+that the binaries do not admit is held at zero, from above and from below.
+Every name the expansion writes starts with the name of the set. For
+`pick_one_size` above, let `admitted` be `pick_one_size_seg`. Under `type: 2`,
+it is `sum_back(pick_one_size_seg, along=size, window=2)`, and
+`pick_one_size_seg + pick_one_size_seg_ending` where `build` has a `where:`.
+`pick_one_size_seg_ending` is the binary of the segment that ends at an
+element, carried through the elements the `where:` leaves out, so a segment
+spans them:
 
-| Written out                                        | What it states                                                                                   |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `s_seg`                                            | a binary variable over the dimensions of `x`, with the `where:` of `x`                           |
-| `s_pick`                                           | `sum(s_seg, over=d) <= 1`: at most one is picked                                                 |
-| `s_nonzero` (`type: 1`), `s_adjacency` (`type: 2`) | `x <= upper * admitted`                                                                          |
-| the same name plus `_below`                        | `x >= lower * admitted`, written only where `lower` is not `0`                                   |
-| `s_bounds_complete`                                | an [assumption](assumptions.md#what-a-set-assumes), written only where a bound may have no value |
+| Written out                                                                | What it states                                                                                                    |
+| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `pick_one_size_seg`                                                        | a binary variable over the dimensions of `build`, with the `where:` of `build`                                    |
+| `pick_one_size_at_most_one`                                                | `sum(pick_one_size_seg, over=size) <= 1`: at most one is picked                                                   |
+| `pick_one_size_nonzero` (`type: 1`), `pick_one_size_adjacency` (`type: 2`) | `build <= upper * admitted`                                                                                       |
+| the same name plus `_below`                                                | `build >= lower * admitted`, written only where `lower` is not `0`                                                |
+| `pick_one_size_bounds_complete`                                            | an [assumption](assumptions.md#what-a-set-assumes), written only where a bound may have no value                  |
+| `pick_one_size_seg_ending`                                                 | a variable over the dimensions of `build`, written only for `type: 2` where `build` has a `where:`                |
+| `pick_one_size_seg_ending_from`                                            | `pick_one_size_seg_ending == shift(pick_one_size_seg, along=size, offset=1)`, where the element before exists     |
+| `pick_one_size_seg_ending_through`                                         | `pick_one_size_seg_ending == shift(pick_one_size_seg_ending, along=size, offset=1, edge=0)`, where it is left out |
 
 Each command below prints the spec above with its set written out:
 
@@ -224,7 +237,7 @@ Under the default `method`, the expansion writes a weight in [0, 1] per
 breakpoint and a row that makes the weights sum to one. It also writes one row
 per link, which ties the expression of the link to the weighted breakpoints.
 The weights get an [`sos:`](#sos) entry, written out as one binary per
-breakpoint in `chp_seg` and the rows `chp_pick` and `chp_adjacency`. Those rows
+breakpoint in `chp_seg` and the rows `chp_at_most_one` and `chp_adjacency`. Those rows
 require that only the weights of one segment are non-zero. Each other method
 writes other rows ([`method`](#method)).
 
@@ -533,7 +546,7 @@ Only a generator where `has_curve` is true has a curve. For any other
 generator, the expansion writes no weights and no row that ties `p` or
 `op_cost` to a curve. There `p` and `op_cost` are free, and `bp_x` and `bp_y`
 need no rows. Under `adjacency`, and under `sos2` once its set is written out,
-the row `cost_curve_pick` still exists there. At that generator it states that
+the row `cost_curve_at_most_one` still exists there. At that generator it states that
 a sum of no binaries is at most 1.
 
 A coordinate outside the `where:` has no curve. A coordinate with an
@@ -624,9 +637,11 @@ With data attached, the software that checks the `cost_curve_complete`
 `bp_x` has one.
 
 Where the length of each curve is its own data, the `where:` may instead be a
-boolean parameter over `dims:` and `along`. The breakpoints that it marks must
-form one consecutive run, which may start anywhere along the dimension. A
-tool checks this against the `<entry>_contiguous` assumption.
+boolean parameter over `dims:` and `along`. Under `sos2` and `adjacency`, the
+marked breakpoints may have gaps, and the curve runs straight from one marked
+breakpoint to the next. Under every other method, the marked breakpoints must
+form one consecutive run, which may start anywhere along the dimension. A tool
+checks this against the `<entry>_contiguous` assumption.
 
 A condition over `dims:` and one over `along` combine:
 `where: has_curve AND bp_x` sets which generators have a curve and how far

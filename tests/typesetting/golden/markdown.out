@@ -723,12 +723,6 @@ p_{g,t} \le \mathrm{zone\_cap}_{\mathrm{zone}(g,\ t)} \qquad \forall\, \left( g,
 \mathrm{bp\_x}_{b,g} \text{ is defined} \wedge \mathrm{bp\_y}_{b,g} \text{ is defined} \qquad \forall\, b \in \mathcal{B},\ g \in \mathcal{G} \,:\, \mathrm{bp\_run}_{b,g}
 ```
 
-**`cost_curve_contiguous`**
-
-```math
-\lvert \{ b \in \mathcal{B} \,:\, \mathrm{bp\_run}_{b,g} \wedge \neg \mathrm{bp\_run}_{b - 1,g} \} \rvert = 1 \qquad \forall\, g \in \mathcal{G} \,:\, \lvert \{ b \in \mathcal{B} \,:\, \mathrm{bp\_run}_{b,g} \} \rvert > 0
-```
-
 **`fuel_curve_complete`**
 
 ```math

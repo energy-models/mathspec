@@ -202,7 +202,7 @@ every `sos:` entry. Then write out both with `spec.expand()`:
           curve_y:
             dims: []
             expression: (y) == sum(curve_lam * y_bp, over=bp)
-          curve_pick:
+          curve_at_most_one:
             dims: []
             expression: sum(curve_seg, over=bp) <= 1
           curve_adjacency:
@@ -246,16 +246,16 @@ every `sos:` entry. Then write out both with `spec.expand()`:
         \mathit{curve\_lam}_{b} \le \sum_{b' \in \mathcal{B} \,:\, 0 \le b - b' < 2} \mathit{curve\_seg}_{b'} \qquad \forall\, b \in \mathcal{B}
         ```
 
+        **`curve_at_most_one`**
+
+        ```math
+        \sum_{b \in \mathcal{B}} \mathit{curve\_seg}_{b} \le 1
+        ```
+
         **`curve_convexity`**
 
         ```math
         \sum_{b \in \mathcal{B}} \mathit{curve\_lam}_{b} = 1
-        ```
-
-        **`curve_pick`**
-
-        ```math
-        \sum_{b \in \mathcal{B}} \mathit{curve\_seg}_{b} \le 1
         ```
 
         **`curve_x`**
@@ -366,7 +366,7 @@ requires at most one element of `p` to be non-zero:
             description: a binary per element, 1 where that element may be nonzero
 
         constraints:
-          pick_pick:
+          pick_at_most_one:
             dims: []
             expression: sum(pick_seg, over=g) <= 1
           pick_nonzero:
@@ -392,16 +392,16 @@ requires at most one element of `p` to be non-zero:
 
         _Subject to_
 
+        **`pick_at_most_one`**
+
+        ```math
+        \sum_{g \in \mathcal{G}} \mathit{pick\_seg}_{g} \le 1
+        ```
+
         **`pick_nonzero`**
 
         ```math
         p_{g} \le 10 \cdot \mathit{pick\_seg}_{g} \qquad \forall\, g \in \mathcal{G}
-        ```
-
-        **`pick_pick`**
-
-        ```math
-        \sum_{g \in \mathcal{G}} \mathit{pick\_seg}_{g} \le 1
         ```
 
 <!-- expansion:set:end -->

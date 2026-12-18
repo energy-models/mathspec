@@ -280,21 +280,24 @@ def test_the_emitted_binary_carries_the_members_own_mask():
     assert spec.expand('sos').variables['pick_seg'].where == 'flag'
 
 
-def test_a_member_whose_neighbour_is_masked_keeps_its_adjacency_row():
-    """The row read the binary of the segment before a member through `shift`, and
-    an absent input to `shift` takes the row with it (#993). At the first member
-    of a mask that starts after the first position, no row was built, so that
-    member could be nonzero beside any picked segment: a curve whose run started
-    late was its convex hull. A trailing window leaves the absent binary out and
-    keeps the row."""
+def test_a_member_whose_neighbour_is_left_out_keeps_its_adjacency_row():
+    """An absent input to `shift` takes the row with it (#993), so a member after one
+    left out had no row and could be nonzero beside any picked segment. The row
+    reads `seg_ending`, which exists at every position, and no binary through `shift`;
+    `seg_ending` passes on the binary of the member before that exists (#1144)."""
     spec = spec_of(varied(PICKED, **{'variables.p.where': 'flag', 'sos.pick.type': 2}))
-    row = spec.expand('sos').program.constraints['pick_adjacency']
+    written_out = spec.expand('sos')
+    row = written_out.program.constraints['pick_adjacency']
 
-    shifted = [node for node in walk(row.rhs) if isinstance(node, Translate)]
-    windows = [node for node in walk(row.rhs) if isinstance(node, WindowSum)]
-    assert not shifted, 'no read of a binary through shift, whose absent input drops the row'
-    assert [(w.operand, w.along, w.width) for w in windows] == [(VariableReference('pick_seg', dims=('g',)), 'g', 2)], (
-        'one window over the segment of the member and the one before it'
+    assert not [node for node in walk(row.rhs) if isinstance(node, Translate | WindowSum)], (
+        'no read of a binary along g in the row itself'
+    )
+    assert {node.name for node in walk(row.rhs) if isinstance(node, VariableReference)} == {
+        'pick_seg',
+        'pick_seg_ending',
+    }, 'the row admits a member by the segment starting there and the one ending there'
+    assert written_out.variables['pick_seg_ending'].where is None, (
+        'seg_ending passes through the members that are left out'
     )
 
 

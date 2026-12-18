@@ -198,7 +198,6 @@ $ upright("bounds_do_not_cross") & upright("p")^(upright("min"))_(g) & <= uprigh
   upright("bus_curve_p_complete") & upright("bp_x")_(b,g) upright(" is defined") &  & forall b in cal(B), g in cal(G), t in cal(T) colon upright("load")_(upright("bus")(g),t) upright(" is defined") \
   upright("chp_curve_complete") & upright("bp_x")_(b,g) upright(" is defined") and upright("bp_y")_(b,g) upright(" is defined") &  & forall b in cal(B), g in cal(G) \
   upright("cost_curve_complete") & upright("bp_x")_(b,g) upright(" is defined") and upright("bp_y")_(b,g) upright(" is defined") &  & forall b in cal(B), g in cal(G) colon upright("bp_run")_(b,g) \
-  upright("cost_curve_contiguous") & abs({b in cal(B) colon upright("bp_run")_(b,g) and not upright("bp_run")_(b - 1,g)}) & = 1 & forall g in cal(G) colon abs({b in cal(B) colon upright("bp_run")_(b,g)}) > 0 \
   upright("fuel_curve_complete") & upright("bp_x")_(b,g) upright(" is defined") and upright("bp_y")_(b,g) upright(" is defined") &  & forall b in cal(B), g in cal(G) \
   upright("hull_curve_complete") & upright("bp_x")_(b,g) upright(" is defined") &  & forall b in cal(B), g in cal(G) \
   upright("hull_curve_increasing") & upright("bp_x")_(b minus.square_(0) 1,g) & < upright("bp_x")_(b,g) & forall b in cal(B), g in cal(G) colon upright("pos")(b) > 0 \

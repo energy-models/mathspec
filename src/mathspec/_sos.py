@@ -55,19 +55,25 @@ class Emitted:
     share: order 2 admits an element in either half of one segment, and order 1
     admits it alone. ``below`` is the same row from underneath, written only
     where the element may be nonzero below zero, and ``bounds_complete`` is the
-    assumption, written only where a bound may have no value.
+    assumption, written only where a bound may have no value. ``seg_ending``
+    and its two rows are written only for order 2 over a variable with a
+    ``where:``, where an element's neighbour is the element before it that
+    exists.
     """
 
     seg: str
-    pick: str
+    at_most_one: str
     link: str
     bounds_complete: str
+    seg_ending: str
 
     @classmethod
     def of(cls, name: str, order: SosType) -> Emitted:
         """The names set *name* of *order* writes."""
         admits = 'adjacency' if order == 2 else 'nonzero'
-        return cls(f'{name}_seg', f'{name}_pick', f'{name}_{admits}', f'{name}_bounds_complete')
+        return cls(
+            f'{name}_seg', f'{name}_at_most_one', f'{name}_{admits}', f'{name}_bounds_complete', f'{name}_seg_ending'
+        )
 
     @property
     def below(self) -> str:
@@ -75,11 +81,21 @@ class Emitted:
         return f'{self.link}_below'
 
     @property
+    def seg_ending_from(self) -> str:
+        """The ``seg_ending`` row where the element before exists."""
+        return f'{self.seg_ending}_from'
+
+    @property
+    def seg_ending_through(self) -> str:
+        """The ``seg_ending`` row where the element before is left out."""
+        return f'{self.seg_ending}_through'
+
+    @property
     def by_kind(self) -> tuple[tuple[str, tuple[str, ...]], ...]:
         """Each name by the kind of entry it would collide with."""
         return (
-            ('variable', (self.seg,)),
-            ('constraint', (self.pick, self.link, self.below)),
+            ('variable', (self.seg, self.seg_ending)),
+            ('constraint', (self.at_most_one, self.link, self.below, self.seg_ending_from, self.seg_ending_through)),
             ('assumption', (self.bounds_complete,)),
         )
 
@@ -128,9 +144,15 @@ def emit(raw: dict[str, object], name: str) -> None:
         'domain': 'binary',
         'description': _SEGMENTS[order],
     }
-    picked = emitted.seg if order == 1 else f'sum_back({emitted.seg}, along={over}, window=2)'
     constraints = section(raw, 'constraints')
-    constraints[emitted.pick] = {
+    if order == 1:
+        picked = emitted.seg
+    elif member.get('where'):
+        picked = f'{emitted.seg} + {emitted.seg_ending}'
+        _seg_ending(raw, emitted, variable, over, dims)
+    else:
+        picked = f'sum_back({emitted.seg}, along={over}, window=2)'
+    constraints[emitted.at_most_one] = {
         'dims': [d for d in dims if d != over],
         'expression': f'sum({emitted.seg}, over={over}) <= 1',
     }
@@ -138,6 +160,33 @@ def emit(raw: dict[str, object], name: str) -> None:
     constraints[emitted.link] = {'dims': dims, 'expression': f'{variable} <= {_scaled(above, picked)}'}
     if below != 0.0:
         constraints[emitted.below] = {'dims': dims, 'expression': f'{variable} >= {_scaled(below, picked)}'}
+
+
+def _seg_ending(raw: dict[str, object], emitted: Emitted, variable: str, over: str, dims: list[str]) -> None:
+    """Write, at each position, the binary of the segment that ends there, carried through the elements left out.
+
+    An element the ``where:`` of *variable* leaves out is not in the set, so
+    the two either side of it are consecutive. ``shift`` reads the position
+    before, which may be left out, so there the row passes that position's
+    own ``seg_ending`` on instead, and it is 0 before the first element.
+    """
+    section(raw, 'variables')[emitted.seg_ending] = {
+        'dims': dims,
+        'bounds': {'lower': 0, 'upper': 1},
+        'description': 'the binary of the segment that ends at this element, carried through the elements left out',
+    }
+    exists_before = f'shift({variable}, along={over}, offset=1)'
+    constraints = section(raw, 'constraints')
+    constraints[emitted.seg_ending_from] = {
+        'dims': dims,
+        'where': exists_before,
+        'expression': f'{emitted.seg_ending} == shift({emitted.seg}, along={over}, offset=1)',
+    }
+    constraints[emitted.seg_ending_through] = {
+        'dims': dims,
+        'where': f'NOT {exists_before}',
+        'expression': f'{emitted.seg_ending} == shift({emitted.seg_ending}, along={over}, offset=1, edge=0)',
+    }
 
 
 def assumptions_of(name: str, spec: Spec, lowered: Variable) -> dict[str, AssumptionSpec]:
@@ -167,17 +216,17 @@ def assumptions_of(name: str, spec: Spec, lowered: Variable) -> dict[str, Assump
         if entry.where is not None or 'absent' in entry.readings
     }
     sides = ((declared.bounds.upper, lowered.upper), (declared.bounds.lower, lowered.lower))
-    held = {
-        text: found
+    conditions = {
+        text: needed
         for text, bound in sides
-        if isinstance(text, str) and bound is not None and (found := list(_defined(text, bound, partial)))
+        if isinstance(text, str) and bound is not None and (needed := list(_where_defined(text, bound, partial)))
     }
-    if not held or (lowered.where is not None and _reads_a_variable(lowered.where.names_read, spec)):
+    if not conditions or (lowered.where is not None and _reads_a_variable(lowered.where.names_read, spec)):
         return {}
-    quoted = ' and '.join(f"'{text}'" for text in held)
+    quoted = ' and '.join(f"'{text}'" for text in conditions)
     return {
         Emitted.of(name, spec.sos[name].type).bounds_complete: AssumptionSpec(
-            holds=' AND '.join(dict.fromkeys(c for conditions in held.values() for c in conditions)),
+            holds=' AND '.join(dict.fromkeys(c for needed in conditions.values() for c in needed)),
             where=declared.where,
             description=f"sos '{name}': each element of '{variable}' is linked to its binary through {quoted}, "
             'and where that has no value the set does not hold the element at zero. Attach a row at every '
@@ -191,7 +240,7 @@ def _reads_a_variable(names: Collection[str], spec: Spec) -> bool:
     return any(name in spec.variables or name in spec.given.variables for name in names)
 
 
-def _defined(text: str, bound: Expression, partial: Collection[str]) -> Iterator[str]:
+def _where_defined(text: str, bound: Expression, partial: Collection[str]) -> Iterator[str]:
     """The conditions true where *bound*, written *text*, has a value, each one only where the data may give none.
 
     Only a parameter in *partial* may lack a row. A lookup with a fill has a
@@ -203,8 +252,8 @@ def _defined(text: str, bound: Expression, partial: Collection[str]) -> Iterator
     if isinstance(bound, Join):
         if bound.fill is not None:
             return
-        if (found := labelled(bound.columns)) is not None:
-            yield found
+        if (label := labelled(bound.columns)) is not None:
+            yield label
         read = bound.operand
     if isinstance(read, ParameterReference) and read.name in partial:
         yield text

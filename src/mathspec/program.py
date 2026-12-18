@@ -934,6 +934,11 @@ class Sos:
     dims those are is the variable's own ``dims`` and is read from it: a
     copy here would be a second home for a fact
     ([`Program.variables`][]).
+
+    A coordinate the variable's mask leaves out is not an element, so under
+    ``sos_type`` 2 the elements either side of it are consecutive. A tool
+    that hands the set to a solver passes the elements that exist, which
+    states the same set [`Spec.expand`][mathspec.spec.Spec.expand] writes out.
     """
 
     variable: str

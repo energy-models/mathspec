@@ -18,6 +18,10 @@ variables:
     where: x_bp
     domain: binary
     description: a binary per segment, 1 where the two elements it spans may be nonzero
+  curve_seg_ending:
+    dims: [bp]
+    bounds: { lower: 0, upper: 1 }
+    description: the binary of the segment that ends at this element, carried through the elements left out
 
 constraints:
   curve_convexity:
@@ -32,12 +36,20 @@ constraints:
     dims: []
     where: count(x_bp, over=bp) > 0
     expression: (y) == sum(curve_lam * y_bp, over=bp)
-  curve_pick:
+  curve_at_most_one:
     dims: []
     expression: sum(curve_seg, over=bp) <= 1
+  curve_seg_ending_from:
+    dims: [bp]
+    where: shift(curve_lam, along=bp, offset=1)
+    expression: curve_seg_ending == shift(curve_seg, along=bp, offset=1)
+  curve_seg_ending_through:
+    dims: [bp]
+    where: NOT shift(curve_lam, along=bp, offset=1)
+    expression: curve_seg_ending == shift(curve_seg_ending, along=bp, offset=1, edge=0)
   curve_adjacency:
     dims: [bp]
-    expression: curve_lam <= (sum_back(curve_seg, along=bp, window=2))
+    expression: curve_lam <= (curve_seg + curve_seg_ending)
 
 assumptions:
   curve_complete:
@@ -47,10 +59,3 @@ assumptions:
       piecewise 'curve': every breakpoint the curve runs through needs a row in
       'x_bp', 'y_bp'. A missing row does not shorten the curve. Attach the rows,
       or narrow where: 'x_bp' to where the curve runs.
-  curve_contiguous:
-    where: count(x_bp, over=bp) > 0
-    holds: count(x_bp AND NOT shift(x_bp, along=bp, offset=1), over=bp) == 1
-    description: >-
-      piecewise 'curve': where: 'x_bp' must mark a consecutive run of at least
-      one breakpoint per curve, because the weights are nonzero only on two
-      neighbouring breakpoints, and a gap leaves no neighbour across it.
