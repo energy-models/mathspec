@@ -20,10 +20,19 @@ from typing import TYPE_CHECKING
 
 from mathspec._condition_resolver import labelled
 from mathspec.program import Join, ParameterReference
-from mathspec.spec import AssumptionSpec, SosSpec, Spec, VariableSpec
+from mathspec.spec import (
+    AssumptionSpec,
+    BoundsSpec,
+    ConstraintSpec,
+    SosSpec,
+    Spec,
+    VariableSpec,
+)
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterator
+    from collections.abc import Collection, Iterator, Mapping
+
+    from pydantic import BaseModel
 
     from mathspec.program import Expression, SosType, Variable
 
@@ -114,83 +123,87 @@ _SEGMENTS = {
 }
 
 
-def expand_sets(spec: Spec) -> Spec:
-    """*spec* with every ``sos:`` entry written out as binaries and the rows that link them.
+def rewritten(spec: Spec, **sections: Mapping[str, BaseModel]) -> Spec:
+    """*spec* with each of *sections* in place of its own, loaded as any spec is."""
+    written = {key: {name: entry.model_dump() for name, entry in entries.items()} for key, entries in sections.items()}
+    return Spec.model_validate(spec.model_dump() | written)
+
+
+def expand_sets(spec: Spec, names: Collection[str] | None = None) -> Spec:
+    """*spec* with its ``sos:`` entries written out as binaries and the rows that link them, or those of *names*.
 
     The curves an expansion wrote out ride along, because a spec whose
     curves are already written out is the one this is usually asked of.
     """
-    raw = spec.model_dump()
-    program = spec.program
-    for name, entry in spec.sos.items():
-        emit(raw, name)
-        for assumed_name, assumed in assumptions_of(name, spec, program.variables[entry.variable]).items():
-            section(raw, 'assumptions')[assumed_name] = assumed.model_dump()
-    return Spec.model_validate(raw)
+    expanded = {name: entry for name, entry in spec.sos.items() if names is None or name in names}
+    variables, constraints, assumptions = dict(spec.variables), dict(spec.constraints), dict(spec.assumptions)
+    for name, entry in expanded.items():
+        binaries, rows = _written(name, entry, spec.variables[entry.variable])
+        variables |= binaries
+        constraints |= rows
+        assumptions |= assumptions_of(name, spec, spec.program.variables[entry.variable])
+    kept = {name: entry for name, entry in spec.sos.items() if name not in expanded}
+    return rewritten(spec, variables=variables, constraints=constraints, sos=kept, assumptions=assumptions)
 
 
-def emit(raw: dict[str, object], name: str) -> None:
-    """Write what the set *name* states as entries of *raw*, and drop the entry.
-
-    Args:
-        raw: A spec as data, mid-expansion, declaring the set and the variable
-            it runs over.
-        name: Which set to lower.
-    """
-    entry = SosSpec.model_validate(section(raw, 'sos').pop(name))
+def _written(
+    name: str, entry: SosSpec, declared: VariableSpec
+) -> tuple[dict[str, VariableSpec], dict[str, ConstraintSpec]]:
+    """The binaries and rows that state set *name*, over its variable as *declared*."""
     variable, over = entry.variable, entry.along
-    declared = VariableSpec.model_validate(section(raw, 'variables')[variable])
     dims = list(declared.dims)
     emitted = Emitted.of(name, entry.type)
-
-    section(raw, 'variables')[emitted.segment] = {
-        'dims': dims,
-        **({'where': declared.where} if declared.where else {}),
-        'domain': 'binary',
-        'description': _SEGMENTS[entry.type],
+    variables = {
+        emitted.segment: VariableSpec(
+            dims=dims, where=declared.where, domain='binary', description=_SEGMENTS[entry.type]
+        )
     }
-    constraints = section(raw, 'constraints')
+    constraints: dict[str, ConstraintSpec] = {}
     if entry.type == 1:
         admitted = emitted.segment
     elif declared.where:
         admitted = f'{emitted.segment} + {emitted.segment_ending}'
-        _segment_ending(raw, emitted, variable, over, dims)
+        variables[emitted.segment_ending], carried = _segment_ending(emitted, variable, over, dims)
+        constraints |= carried
     else:
         admitted = f'sum_back({emitted.segment}, along={over}, window=2)'
-    constraints[emitted.at_most_one] = {
-        'dims': [d for d in dims if d != over],
-        'expression': f'sum({emitted.segment}, over={over}) <= 1',
-    }
+    constraints[emitted.at_most_one] = ConstraintSpec(
+        dims=[d for d in dims if d != over], expression=f'sum({emitted.segment}, over={over}) <= 1'
+    )
     below, above = _coefficients(declared)
-    constraints[emitted.link] = {'dims': dims, 'expression': f'{variable} <= {_scaled(above, admitted)}'}
+    constraints[emitted.link] = ConstraintSpec(dims=dims, expression=f'{variable} <= {_scaled(above, admitted)}')
     if below != 0.0:
-        constraints[emitted.below] = {'dims': dims, 'expression': f'{variable} >= {_scaled(below, admitted)}'}
+        constraints[emitted.below] = ConstraintSpec(dims=dims, expression=f'{variable} >= {_scaled(below, admitted)}')
+    return variables, constraints
 
 
-def _segment_ending(raw: dict[str, object], emitted: Emitted, variable: str, over: str, dims: list[str]) -> None:
-    """Write, at each position, the binary of the segment that ends there, carried through the elements left out.
+def _segment_ending(
+    emitted: Emitted, variable: str, over: str, dims: list[str]
+) -> tuple[VariableSpec, dict[str, ConstraintSpec]]:
+    """At each position, the binary of the segment that ends there, carried through the elements left out, and its two rows.
 
     An element the ``where:`` of *variable* leaves out is not in the set, so
     the two either side of it are consecutive. ``shift`` reads the position
     before, which may be left out, so there the row passes that position's
     own ``segment_ending`` on instead, and it is 0 before the first element.
     """
-    section(raw, 'variables')[emitted.segment_ending] = {
-        'dims': dims,
-        'bounds': {'lower': 0, 'upper': 1},
-        'description': 'the binary of the segment that ends at this element, carried through the elements left out',
-    }
+    segment_ending = VariableSpec(
+        dims=dims,
+        bounds=BoundsSpec(lower=0, upper=1),
+        description='the binary of the segment that ends at this element, carried through the elements left out',
+    )
     exists_before = f'shift({variable}, along={over}, offset=1)'
-    constraints = section(raw, 'constraints')
-    constraints[emitted.segment_ending_from] = {
-        'dims': dims,
-        'where': exists_before,
-        'expression': f'{emitted.segment_ending} == shift({emitted.segment}, along={over}, offset=1)',
-    }
-    constraints[emitted.segment_ending_through] = {
-        'dims': dims,
-        'where': f'NOT {exists_before}',
-        'expression': f'{emitted.segment_ending} == shift({emitted.segment_ending}, along={over}, offset=1, edge=0)',
+    return segment_ending, {
+        emitted.segment_ending_from: ConstraintSpec(
+            dims=dims,
+            where=exists_before,
+            expression=f'{emitted.segment_ending} == shift({emitted.segment}, along={over}, offset=1)',
+        ),
+        emitted.segment_ending_through: ConstraintSpec(
+            dims=dims,
+            where=f'NOT {exists_before}',
+            expression=f'{emitted.segment_ending} == shift({emitted.segment_ending}, along={over}, offset=1, edge=0)',
+        ),
     }
 
 
@@ -279,10 +292,3 @@ def _coefficients(declared: VariableSpec) -> tuple[Coefficient, Coefficient]:
     below, above = coefficients(declared.domain, declared.bounds.lower, declared.bounds.upper)
     assert below is not None and above is not None, 'a set with a side left open is refused at load'
     return below, above
-
-
-def section(raw: dict[str, object], name: str) -> dict[str, object]:
-    """The *name* section of the raw spec, created empty where the file declares none."""
-    section = raw.setdefault(name, {})
-    assert isinstance(section, dict), f'{name}: is a mapping in a validated spec'
-    return section
