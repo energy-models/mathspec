@@ -55,24 +55,28 @@ class Emitted:
     share: order 2 admits an element in either half of one segment, and order 1
     admits it alone. ``below`` is the same row from underneath, written only
     where the element may be nonzero below zero, and ``bounds_complete`` is the
-    assumption, written only where a bound may have no value. ``seg_ending``
+    assumption, written only where a bound may have no value. ``segment_ending``
     and its two rows are written only for order 2 over a variable with a
     ``where:``, where an element's neighbour is the element before it that
     exists.
     """
 
-    seg: str
+    segment: str
     at_most_one: str
     link: str
     bounds_complete: str
-    seg_ending: str
+    segment_ending: str
 
     @classmethod
     def of(cls, name: str, order: SosType) -> Emitted:
         """The names set *name* of *order* writes."""
         admits = 'adjacency' if order == 2 else 'nonzero'
         return cls(
-            f'{name}_seg', f'{name}_at_most_one', f'{name}_{admits}', f'{name}_bounds_complete', f'{name}_seg_ending'
+            f'{name}_segment',
+            f'{name}_at_most_one',
+            f'{name}_{admits}',
+            f'{name}_bounds_complete',
+            f'{name}_segment_ending',
         )
 
     @property
@@ -81,21 +85,24 @@ class Emitted:
         return f'{self.link}_below'
 
     @property
-    def seg_ending_from(self) -> str:
-        """The ``seg_ending`` row where the element before exists."""
-        return f'{self.seg_ending}_from'
+    def segment_ending_from(self) -> str:
+        """The ``segment_ending`` row where the element before exists."""
+        return f'{self.segment_ending}_from'
 
     @property
-    def seg_ending_through(self) -> str:
-        """The ``seg_ending`` row where the element before is left out."""
-        return f'{self.seg_ending}_through'
+    def segment_ending_through(self) -> str:
+        """The ``segment_ending`` row where the element before is left out."""
+        return f'{self.segment_ending}_through'
 
     @property
     def by_kind(self) -> tuple[tuple[str, tuple[str, ...]], ...]:
         """Each name by the kind of entry it would collide with."""
         return (
-            ('variable', (self.seg, self.seg_ending)),
-            ('constraint', (self.at_most_one, self.link, self.below, self.seg_ending_from, self.seg_ending_through)),
+            ('variable', (self.segment, self.segment_ending)),
+            (
+                'constraint',
+                (self.at_most_one, self.link, self.below, self.segment_ending_from, self.segment_ending_through),
+            ),
             ('assumption', (self.bounds_complete,)),
         )
 
@@ -138,7 +145,7 @@ def emit(raw: dict[str, object], name: str) -> None:
     dims = list(member['dims'])
     emitted = Emitted.of(name, order)
 
-    section(raw, 'variables')[emitted.seg] = {
+    section(raw, 'variables')[emitted.segment] = {
         'dims': dims,
         **({'where': member['where']} if member.get('where') else {}),
         'domain': 'binary',
@@ -146,15 +153,15 @@ def emit(raw: dict[str, object], name: str) -> None:
     }
     constraints = section(raw, 'constraints')
     if order == 1:
-        picked = emitted.seg
+        picked = emitted.segment
     elif member.get('where'):
-        picked = f'{emitted.seg} + {emitted.seg_ending}'
-        _seg_ending(raw, emitted, variable, over, dims)
+        picked = f'{emitted.segment} + {emitted.segment_ending}'
+        _segment_ending(raw, emitted, variable, over, dims)
     else:
-        picked = f'sum_back({emitted.seg}, along={over}, window=2)'
+        picked = f'sum_back({emitted.segment}, along={over}, window=2)'
     constraints[emitted.at_most_one] = {
         'dims': [d for d in dims if d != over],
-        'expression': f'sum({emitted.seg}, over={over}) <= 1',
+        'expression': f'sum({emitted.segment}, over={over}) <= 1',
     }
     below, above = _coefficients(member)
     constraints[emitted.link] = {'dims': dims, 'expression': f'{variable} <= {_scaled(above, picked)}'}
@@ -162,30 +169,30 @@ def emit(raw: dict[str, object], name: str) -> None:
         constraints[emitted.below] = {'dims': dims, 'expression': f'{variable} >= {_scaled(below, picked)}'}
 
 
-def _seg_ending(raw: dict[str, object], emitted: Emitted, variable: str, over: str, dims: list[str]) -> None:
+def _segment_ending(raw: dict[str, object], emitted: Emitted, variable: str, over: str, dims: list[str]) -> None:
     """Write, at each position, the binary of the segment that ends there, carried through the elements left out.
 
     An element the ``where:`` of *variable* leaves out is not in the set, so
     the two either side of it are consecutive. ``shift`` reads the position
     before, which may be left out, so there the row passes that position's
-    own ``seg_ending`` on instead, and it is 0 before the first element.
+    own ``segment_ending`` on instead, and it is 0 before the first element.
     """
-    section(raw, 'variables')[emitted.seg_ending] = {
+    section(raw, 'variables')[emitted.segment_ending] = {
         'dims': dims,
         'bounds': {'lower': 0, 'upper': 1},
         'description': 'the binary of the segment that ends at this element, carried through the elements left out',
     }
     exists_before = f'shift({variable}, along={over}, offset=1)'
     constraints = section(raw, 'constraints')
-    constraints[emitted.seg_ending_from] = {
+    constraints[emitted.segment_ending_from] = {
         'dims': dims,
         'where': exists_before,
-        'expression': f'{emitted.seg_ending} == shift({emitted.seg}, along={over}, offset=1)',
+        'expression': f'{emitted.segment_ending} == shift({emitted.segment}, along={over}, offset=1)',
     }
-    constraints[emitted.seg_ending_through] = {
+    constraints[emitted.segment_ending_through] = {
         'dims': dims,
         'where': f'NOT {exists_before}',
-        'expression': f'{emitted.seg_ending} == shift({emitted.seg_ending}, along={over}, offset=1, edge=0)',
+        'expression': f'{emitted.segment_ending} == shift({emitted.segment_ending}, along={over}, offset=1, edge=0)',
     }
 
 
@@ -263,7 +270,7 @@ def _scaled(factor: float | str, picked: str) -> str:
     """The binaries an element is admitted by, times *factor*.
 
     A coefficient of 1 is left out. It is the common one — a weight and a binary
-    are both bounded by 1 — and ``x <= 1 * (seg)`` is a factor every reader of
+    are both bounded by 1 — and ``x <= 1 * (segment)`` is a factor every reader of
     the row has to work out means nothing.
     """
     return f'({picked})' if factor == 1.0 else f'{factor} * ({picked})'

@@ -116,9 +116,9 @@ def test_an_emitted_set_may_not_collide_with_a_declared_one():
         pytest.param(
             {
                 'sos.pick': {'variable': 'p', 'along': 'snapshot', 'type': 1},
-                'parameters.pick_seg': {'dims': ['snapshot']},
+                'parameters.pick_segment': {'dims': ['snapshot']},
             },
-            'pick_seg',
+            'pick_segment',
             'parameters',
             id='a-set-writes-a-variable-too',
         ),
@@ -140,34 +140,39 @@ def test_an_emitted_variable_may_not_take_any_name_the_file_declares(patch, writ
     ('declared', 'kind'),
     [
         pytest.param(
-            {'variables.cost_curve_seg_ending': {'dims': ['snapshot', 'generator', 'bp']}},
+            {'variables.cost_curve_segment_ending': {'dims': ['snapshot', 'generator', 'bp']}},
             'variable',
             id='the-ending-binary',
         ),
         pytest.param(
-            {'constraints.cost_curve_seg_ending_from': {'dims': ['snapshot', 'generator'], 'expression': 'p >= 0'}},
+            {'constraints.cost_curve_segment_ending_from': {'dims': ['snapshot', 'generator'], 'expression': 'p >= 0'}},
             'constraint',
             id='its-row-from-the-element-before',
         ),
         pytest.param(
-            {'constraints.cost_curve_seg_ending_through': {'dims': ['snapshot', 'generator'], 'expression': 'p >= 0'}},
+            {
+                'constraints.cost_curve_segment_ending_through': {
+                    'dims': ['snapshot', 'generator'],
+                    'expression': 'p >= 0',
+                }
+            },
             'constraint',
             id='its-row-through-a-left-out-element',
         ),
     ],
 )
 def test_a_masked_curve_reserves_what_its_set_writes_for_a_left_out_element(method, declared, kind):
-    """A masked curve's set writes `_seg_ending` and two rows, and the curve did not reserve them: `expand()` overwrote the file's entries under `adjacency`, and refused them late under `sos2`."""
+    """A masked curve's set writes `_segment_ending` and two rows, and the curve did not reserve them: `expand()` overwrote the file's entries under `adjacency`, and refused them late under `sos2`."""
     name = next(iter(declared)).split('.')[1]
     with pytest.raises(SchemaError, match=f"writes {kind} '{name}'"):
         spec_of(MASKED, **{'piecewise.cost_curve.method': method, **declared})
 
 
 @pytest.mark.parametrize(
-    'link', [pytest.param('lam', id='the-weights'), pytest.param('seg_ending', id='the-ending-binary')]
+    'link', [pytest.param('lam', id='the-weights'), pytest.param('segment_ending', id='the-ending-binary')]
 )
 def test_a_link_may_not_take_the_name_of_what_its_entry_writes(link):
-    """A link named `seg_ending` wrote a row under the name of the binary a masked curve's set writes, and loaded."""
+    """A link named `segment_ending` wrote a row under the name of the binary a masked curve's set writes, and loaded."""
     raw = copy.deepcopy(MASKED)
     links = raw['piecewise']['cost_curve']['links']
     links[link] = links.pop('p')
@@ -808,12 +813,12 @@ def test_the_row_the_set_states_needs_no_mask_of_its_own():
     and those carry the mask.
     """
     expanded = expand_piecewise(spec_of(MASKED))
-    assert expanded.constraints['cost_curve_at_most_one'].expression == 'sum(cost_curve_seg, over=bp) <= 1'
+    assert expanded.constraints['cost_curve_at_most_one'].expression == 'sum(cost_curve_segment, over=bp) <= 1'
     assert expanded.constraints['cost_curve_at_most_one'].where is None, 'the inequality holds off the mask on its own'
 
 
 @pytest.mark.parametrize(
-    'emitted', [pytest.param('cost_curve_lam', id='lam'), pytest.param('cost_curve_seg', id='seg')]
+    'emitted', [pytest.param('cost_curve_lam', id='lam'), pytest.param('cost_curve_segment', id='segment')]
 )
 def test_a_where_reaches_the_weights(emitted):
     assert expand_piecewise(spec_of(MASKED)).variables[emitted].where == 'has_curve'

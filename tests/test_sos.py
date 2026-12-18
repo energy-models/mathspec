@@ -55,29 +55,29 @@ CURVE = {
     [
         pytest.param(
             {'lower': 0, 'upper': 10},
-            {'pick_nonzero': 'p <= 10.0 * (pick_seg)'},
+            {'pick_nonzero': 'p <= 10.0 * (pick_segment)'},
             id='a-member-that-starts-at-zero-needs-one-row',
         ),
         pytest.param(
             {'lower': -5, 'upper': 10},
-            {'pick_nonzero': 'p <= 10.0 * (pick_seg)', 'pick_nonzero_below': 'p >= -5.0 * (pick_seg)'},
+            {'pick_nonzero': 'p <= 10.0 * (pick_segment)', 'pick_nonzero_below': 'p >= -5.0 * (pick_segment)'},
             id='a-member-that-may-go-negative-is-held-from-below-too',
         ),
         pytest.param(
             {'lower': 'floor', 'upper': 'c'},
-            {'pick_nonzero': 'p <= c * (pick_seg)', 'pick_nonzero_below': 'p >= floor * (pick_seg)'},
+            {'pick_nonzero': 'p <= c * (pick_segment)', 'pick_nonzero_below': 'p >= floor * (pick_segment)'},
             id='a-bound-the-data-carries-is-a-coefficient-like-any-other',
         ),
         pytest.param(
             {'lower': 0, 'upper': 'at(ch, by=g[h])'},
-            {'pick_nonzero': 'p <= at(ch, by=g[h]) * (pick_seg)'},
+            {'pick_nonzero': 'p <= at(ch, by=g[h]) * (pick_segment)'},
             id='a-bound-looked-up-through-a-mapping-is-a-coefficient-too',
         ),
     ],
 )
 def test_an_unpicked_member_is_held_at_zero_from_the_sides_its_bounds_state(bounds, rows):
     """A row multiplies by a bound rather than reading it, so a parameter needs no
-    load-time knowledge of its value; and `x >= 0 * seg` is what the variable's own
+    load-time knowledge of its value; and `x >= 0 * segment` is what the variable's own
     bound already says, so the second row is written only where it says more."""
     spec = spec_of(varied(PICKED, **{'variables.p.bounds': bounds}))
     expanded = spec.expand('sos')
@@ -254,7 +254,7 @@ def test_a_bound_looked_up_through_an_absent_mapping_is_absent_where_the_mapping
     upper = spec.program.variables['p'].upper
 
     assert isinstance(upper, Join) and upper.columns.table.partial == ('h',), 'the bound reads the mapping as declared'
-    assert spec.expand('sos').constraints['pick_nonzero'].expression == 'p <= at(ch, by=g[h]) * (pick_seg)'
+    assert spec.expand('sos').constraints['pick_nonzero'].expression == 'p <= at(ch, by=g[h]) * (pick_segment)'
 
 
 def test_a_set_carries_no_coefficient_of_its_own():
@@ -270,21 +270,21 @@ def test_a_coefficient_of_one_is_left_out_of_the_row_rather_than_printed():
     """A binary carries no `bounds:`, and its upper bound is 1 all the same — which multiplies nothing."""
     spec = spec_of(varied(PICKED, **{'variables.p': {'dims': ['g'], 'domain': 'binary'}}))
 
-    assert spec.expand('sos').constraints['pick_nonzero'].expression == 'p <= (pick_seg)'
+    assert spec.expand('sos').constraints['pick_nonzero'].expression == 'p <= (pick_segment)'
 
 
 def test_the_emitted_binary_carries_the_members_own_mask():
     """A member that does not exist is not in the set, so its binary is not there either."""
     spec = spec_of(varied(PICKED, **{'variables.p.where': 'flag'}))
 
-    assert spec.expand('sos').variables['pick_seg'].where == 'flag'
+    assert spec.expand('sos').variables['pick_segment'].where == 'flag'
 
 
 def test_a_member_whose_neighbour_is_left_out_keeps_its_adjacency_row():
     """An absent input to `shift` takes the row with it (#993), so a member after one
     left out had no row and could be nonzero beside any picked segment. The row
-    reads `seg_ending`, which exists at every position, and no binary through `shift`;
-    `seg_ending` passes on the binary of the member before that exists (#1144)."""
+    reads `segment_ending`, which exists at every position, and no binary through `shift`;
+    `segment_ending` passes on the binary of the member before that exists (#1144)."""
     spec = spec_of(varied(PICKED, **{'variables.p.where': 'flag', 'sos.pick.type': 2}))
     written_out = spec.expand('sos')
     row = written_out.program.constraints['pick_adjacency']
@@ -293,11 +293,11 @@ def test_a_member_whose_neighbour_is_left_out_keeps_its_adjacency_row():
         'no read of a binary along g in the row itself'
     )
     assert {node.name for node in walk(row.rhs) if isinstance(node, VariableReference)} == {
-        'pick_seg',
-        'pick_seg_ending',
+        'pick_segment',
+        'pick_segment_ending',
     }, 'the row admits a member by the segment starting there and the one ending there'
-    assert written_out.variables['pick_seg_ending'].where is None, (
-        'seg_ending passes through the members that are left out'
+    assert written_out.variables['pick_segment_ending'].where is None, (
+        'segment_ending passes through the members that are left out'
     )
 
 

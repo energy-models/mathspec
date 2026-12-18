@@ -411,7 +411,7 @@ class Emitted:
         whether some curve does not read it, as [`leaves_ungated`][] says, and
         *masked* whether the entry has a ``where:``. The set a ``sos2`` or
         ``adjacency`` entry states is written out too, since ``expand()``
-        writes every set, and under a ``where:`` it writes ``seg_ending``.
+        writes every set, and under a ``where:`` it writes ``segment_ending``.
         """
         if method == 'lp':
             return (self.chord, self.domain_lo, self.domain_hi)
@@ -420,8 +420,8 @@ class Emitted:
             order = (self.delta_bound, self.fill_order, self.binary_order)
             return (self.delta, self.order, *order, *((self.active_bound,) if gated else ()), *links)
         convexity = (self.convexity, self.ungated) if ungated else (self.convexity,)
-        restriction = (self.set.seg, self.set.at_most_one, self.set.link) if method in ('sos2', 'adjacency') else ()
-        ending = (self.set.seg_ending, self.set.seg_ending_from, self.set.seg_ending_through)
+        restriction = (self.set.segment, self.set.at_most_one, self.set.link) if method in ('sos2', 'adjacency') else ()
+        ending = (self.set.segment_ending, self.set.segment_ending_from, self.set.segment_ending_through)
         return (self.lam, *convexity, *self.links, *restriction, *(ending if restriction and masked else ()))
 
     @property
@@ -433,8 +433,8 @@ class Emitted:
             self.set.at_most_one,
             self.set.link,
             self.set.below,
-            self.set.seg_ending_from,
-            self.set.seg_ending_through,
+            self.set.segment_ending_from,
+            self.set.segment_ending_through,
             self.chord,
             self.domain_lo,
             self.domain_hi,
@@ -448,14 +448,22 @@ class Emitted:
     @property
     def reused(self) -> tuple[str, ...]:
         """Each link row whose name the entry's own rows, variables or assumptions already take."""
-        own = {self.lam, self.set.seg, self.set.seg_ending, self.delta, self.order, *self.rows, *self.assumptions}
+        own = {
+            self.lam,
+            self.set.segment,
+            self.set.segment_ending,
+            self.delta,
+            self.order,
+            *self.rows,
+            *self.assumptions,
+        }
         return tuple(row for row in self.links if row in own)
 
     @property
     def by_kind(self) -> tuple[tuple[str, tuple[str, ...]], ...]:
         """Each name by the kind of declaration it would collide with."""
         return (
-            ('variable', (self.lam, self.set.seg, self.set.seg_ending, self.delta, self.order)),
+            ('variable', (self.lam, self.set.segment, self.set.segment_ending, self.delta, self.order)),
             ('constraint', (*self.rows, *self.links)),
             ('sos', (self.name,)),
             ('assumption', self.assumptions),

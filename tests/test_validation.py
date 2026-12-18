@@ -1668,9 +1668,9 @@ class TestRulesDecidedWithoutData:
                 {
                     'sos': {'s': {'variable': 'p', 'along': 'g', 'type': 1}},
                     'variables.p.bounds': {'lower': 0, 'upper': 10},
-                    'variables.s_seg': {'dims': ['g'], 'domain': 'binary'},
+                    'variables.s_segment': {'dims': ['g'], 'domain': 'binary'},
                 },
-                ("its expansion writes variable 's_seg'",),
+                ("its expansion writes variable 's_segment'",),
                 id='sos-whose-expansion-collides-with-an-entry',
             ),
             pytest.param(

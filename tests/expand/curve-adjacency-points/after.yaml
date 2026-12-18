@@ -13,12 +13,12 @@ variables:
     where: x_bp
     bounds: { lower: 0, upper: 1 }
     description: convex-combination weight on a breakpoint
-  curve_seg:
+  curve_segment:
     dims: [bp]
     where: x_bp
     domain: binary
     description: a binary per segment, 1 where the two elements it spans may be nonzero
-  curve_seg_ending:
+  curve_segment_ending:
     dims: [bp]
     bounds: { lower: 0, upper: 1 }
     description: the binary of the segment that ends at this element, carried through the elements left out
@@ -38,18 +38,18 @@ constraints:
     expression: (y) == sum(curve_lam * y_bp, over=bp)
   curve_at_most_one:
     dims: []
-    expression: sum(curve_seg, over=bp) <= 1
-  curve_seg_ending_from:
+    expression: sum(curve_segment, over=bp) <= 1
+  curve_segment_ending_from:
     dims: [bp]
     where: shift(curve_lam, along=bp, offset=1)
-    expression: curve_seg_ending == shift(curve_seg, along=bp, offset=1)
-  curve_seg_ending_through:
+    expression: curve_segment_ending == shift(curve_segment, along=bp, offset=1)
+  curve_segment_ending_through:
     dims: [bp]
     where: NOT shift(curve_lam, along=bp, offset=1)
-    expression: curve_seg_ending == shift(curve_seg_ending, along=bp, offset=1, edge=0)
+    expression: curve_segment_ending == shift(curve_segment_ending, along=bp, offset=1, edge=0)
   curve_adjacency:
     dims: [bp]
-    expression: curve_lam <= (curve_seg + curve_seg_ending)
+    expression: curve_lam <= (curve_segment + curve_segment_ending)
 
 assumptions:
   curve_complete:

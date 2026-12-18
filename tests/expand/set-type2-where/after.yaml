@@ -9,12 +9,12 @@ variables:
     dims: [g]
     where: offered
     bounds: { lower: 0, upper: 10 }
-  pick_seg:
+  pick_segment:
     dims: [g]
     where: offered
     domain: binary
     description: a binary per segment, 1 where the two elements it spans may be nonzero
-  pick_seg_ending:
+  pick_segment_ending:
     dims: [g]
     bounds: { lower: 0, upper: 1 }
     description: the binary of the segment that ends at this element, carried through the elements left out
@@ -22,15 +22,15 @@ variables:
 constraints:
   pick_at_most_one:
     dims: []
-    expression: sum(pick_seg, over=g) <= 1
-  pick_seg_ending_from:
+    expression: sum(pick_segment, over=g) <= 1
+  pick_segment_ending_from:
     dims: [g]
     where: shift(p, along=g, offset=1)
-    expression: pick_seg_ending == shift(pick_seg, along=g, offset=1)
-  pick_seg_ending_through:
+    expression: pick_segment_ending == shift(pick_segment, along=g, offset=1)
+  pick_segment_ending_through:
     dims: [g]
     where: NOT shift(p, along=g, offset=1)
-    expression: pick_seg_ending == shift(pick_seg_ending, along=g, offset=1, edge=0)
+    expression: pick_segment_ending == shift(pick_segment_ending, along=g, offset=1, edge=0)
   pick_adjacency:
     dims: [g]
-    expression: p <= 10.0 * (pick_seg + pick_seg_ending)
+    expression: p <= 10.0 * (pick_segment + pick_segment_ending)
