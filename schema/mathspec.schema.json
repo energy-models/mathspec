@@ -196,7 +196,6 @@
         "dtype": {
           "default": "str",
           "enum": [
-            "float",
             "int",
             "str",
             "datetime"
