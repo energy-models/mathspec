@@ -17,7 +17,7 @@ from mathspec.errors import SchemaError
 from mathspec.program import Join, Translate, VariableReference, WindowSum, walk
 from tests.fixtures import SMALL_MODEL, expanded, spec_of, varied
 
-#: A set over a bounded member, which is the smallest model `expand('sos')` acts on.
+#: A set over a bounded element, which is the smallest model `expand('sos')` acts on.
 PICKED = varied(
     SMALL_MODEL,
     **{
@@ -56,12 +56,12 @@ CURVE = {
         pytest.param(
             {'lower': 0, 'upper': 10},
             {'pick_nonzero': 'p <= 10.0 * (pick_segment)'},
-            id='a-member-that-starts-at-zero-needs-one-row',
+            id='an-element-that-starts-at-zero-needs-one-row',
         ),
         pytest.param(
             {'lower': -5, 'upper': 10},
             {'pick_nonzero': 'p <= 10.0 * (pick_segment)', 'pick_nonzero_below': 'p >= -5.0 * (pick_segment)'},
-            id='a-member-that-may-go-negative-is-held-from-below-too',
+            id='an-element-that-may-go-negative-is-held-from-below-too',
         ),
         pytest.param(
             {'lower': 'floor', 'upper': 'c'},
@@ -75,7 +75,7 @@ CURVE = {
         ),
     ],
 )
-def test_an_unpicked_member_is_held_at_zero_from_the_sides_its_bounds_state(bounds, rows):
+def test_an_unpicked_element_is_held_at_zero_from_the_sides_its_bounds_state(bounds, rows):
     """A row multiplies by a bound rather than reading it, so a parameter needs no
     load-time knowledge of its value; and `x >= 0 * segment` is what the variable's own
     bound already says, so the second row is written only where it says more."""
@@ -245,7 +245,7 @@ def test_a_set_refuses_an_assumption_its_expansion_writes():
 
 
 def test_a_bound_looked_up_through_an_absent_mapping_is_absent_where_the_mapping_has_no_row():
-    """`missing: absent` on `g[h]` leaves `at(ch, by=g[h])` with no value at a member `g[h]` has no row for.
+    """`missing: absent` on `g[h]` leaves `at(ch, by=g[h])` with no value at an element `g[h]` has no row for.
 
     The bound then leaves that side open there, and the linking row that
     multiplies by it is absent, as for a `missing: absent` parameter.
@@ -258,10 +258,10 @@ def test_a_bound_looked_up_through_an_absent_mapping_is_absent_where_the_mapping
 
 
 def test_a_set_carries_no_coefficient_of_its_own():
-    """`bound:` replaced the member's upper bound in the linking row. Below it the row
-    capped a picked member the set does not cap; above it the row was a looser big-M;
+    """`bound:` replaced the element's upper bound in the linking row. Below it the row
+    capped a picked element the set does not cap; above it the row was a looser big-M;
     a solver taking the set natively ignored it either way. So the coefficient is the
-    member's own bound and nothing else, and the key is not in the language."""
+    element's own bound and nothing else, and the key is not in the language."""
     with pytest.raises(SchemaError, match="unknown key 'bound' in a sos entry"):
         spec_of(varied(PICKED, **{'sos.pick.bound': 500}))
 
@@ -273,18 +273,18 @@ def test_a_coefficient_of_one_is_left_out_of_the_row_rather_than_printed():
     assert spec.expand('sos').constraints['pick_nonzero'].expression == 'p <= (pick_segment)'
 
 
-def test_the_emitted_binary_carries_the_members_own_mask():
-    """A member that does not exist is not in the set, so its binary is not there either."""
+def test_the_emitted_binary_carries_the_elements_own_mask():
+    """An element that does not exist is not in the set, so its binary is not there either."""
     spec = spec_of(varied(PICKED, **{'variables.p.where': 'flag'}))
 
     assert spec.expand('sos').variables['pick_segment'].where == 'flag'
 
 
-def test_a_member_whose_neighbour_is_left_out_keeps_its_adjacency_row():
-    """An absent input to `shift` takes the row with it (#993), so a member after one
+def test_an_element_whose_neighbour_is_left_out_keeps_its_adjacency_row():
+    """An absent input to `shift` takes the row with it (#993), so an element after one
     left out had no row and could be nonzero beside any picked segment. The row
     reads `segment_ending`, which exists at every position, and no binary through `shift`;
-    `segment_ending` passes on the binary of the member before that exists (#1144)."""
+    `segment_ending` passes on the binary of the element before that exists (#1144)."""
     spec = spec_of(varied(PICKED, **{'variables.p.where': 'flag', 'sos.pick.type': 2}))
     written_out = spec.expand('sos')
     row = written_out.program.constraints['pick_adjacency']
@@ -295,9 +295,9 @@ def test_a_member_whose_neighbour_is_left_out_keeps_its_adjacency_row():
     assert {node.name for node in walk(row.rhs) if isinstance(node, VariableReference)} == {
         'pick_segment',
         'pick_segment_ending',
-    }, 'the row admits a member by the segment starting there and the one ending there'
+    }, 'the row admits an element by the segment starting there and the one ending there'
     assert written_out.variables['pick_segment_ending'].where is None, (
-        'segment_ending passes through the members that are left out'
+        'segment_ending passes through the elements that are left out'
     )
 
 
