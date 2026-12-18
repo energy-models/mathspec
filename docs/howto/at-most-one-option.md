@@ -5,14 +5,13 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # Allow at most one of several options
 
-This guide shows how to let each site choose at most one of several options,
-such as one technology, and what to write when one option is too few. You need
-a specification file ([spec](../reference/glossary.md#spec)) that already
-loads.
+Some decisions in a model pick one option out of several: a plant runs in one
+of several modes, or a site builds one of several technologies. This guide
+shows how to write such a choice, how to allow two consecutive options, and how
+to allow more than two. You need a specification file
+([spec](../reference/glossary.md#spec)) that already loads.
 
-Pick what to write by what each site may choose:
-
-| Each site may choose                   | Write                                                                     |
+| The solver may pick, for each choice   | Write                                                                     |
 | -------------------------------------- | ------------------------------------------------------------------------- |
 | at most one option                     | [an `sos:` entry with `type: 1`](#let-each-site-choose-one-option)        |
 | one option, or two consecutive ones    | [an `sos:` entry with `type: 2`](#allow-two-consecutive-options)          |
@@ -20,11 +19,13 @@ Pick what to write by what each site may choose:
 
 ## Put the options on one dimension
 
-The options you choose between are the labels of one
-[dimension](../reference/language/dimensions.md), here `technology`. The
-choice is one variable over that dimension. In the spec below, `capacity` is
-how much of each technology you build at each site, and a technology that you
-do not build at a site has a capacity of zero:
+The examples on this page use an energy system with several sites. Each site
+may build some technologies, and you want it to build at most one. The options
+are the labels of a [dimension](../reference/language/dimensions.md),
+`technology`, and the choice is made once per site. Write the choice as one
+variable over both dimensions. In the spec below, `capacity` is how much of
+each technology you build at each site, and a technology that you do not build
+at a site has a capacity of zero:
 
 ```yaml
 dimensions:
