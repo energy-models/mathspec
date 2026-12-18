@@ -9,7 +9,7 @@ This page describes the two kinds of entry that expand into ordinary entries
 ([**formulations**](../glossary.md#formulation)). They expand before the tool
 that builds the model (an [engine](../glossary.md#tool)) reads the spec. An
 `sos:` entry lets only one
-element of a variable, or only two neighbouring elements, be non-zero. A
+element of a variable, or only two consecutive elements, be non-zero. A
 `piecewise:` entry ties two or more quantities to one piecewise-linear curve.
 
 [`Spec.expand()`](../spec.md#mathspec.spec.Spec.expand) replaces each
@@ -81,9 +81,18 @@ mathspec suggests two rewrites: a second variable, or the other restriction
 written as a constraint.
 
 An element that the `where:` of the variable leaves out
-([absent](absence.md#where)) is not in the set. The elements follow the order of the `along` dimension. For `type: 2`, that
-dimension must be declared [ordered](dimensions.md#ordered), because
-"consecutive" depends on its order.
+([absent](absence.md#where)) is not in the set. The elements follow the
+order of the `along` dimension, which is the order the data lists its labels
+in. Two elements are **consecutive** when they are next to each other in that
+order. For `type: 2`, that dimension must be declared
+[ordered](dimensions.md#ordered), because "consecutive" depends on its order.
+With `size` ordered as `small`, `medium`, `large`, a site may build:
+
+| Non-zero sizes    | `type: 1` | `type: 2` |
+| ----------------- | --------- | --------- |
+| `medium`          | yes       | yes       |
+| `small`, `medium` | no        | yes       |
+| `small`, `large`  | no        | no        |
 
 ### What a set is written out as
 
