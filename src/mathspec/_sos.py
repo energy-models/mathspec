@@ -19,9 +19,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from mathspec._condition_resolver import labelled
-from mathspec._grammar import is_lexical_name, names_in, with_names
-from mathspec._resolution import Namespace, resolve_condition_text
-from mathspec.program import BooleanLiteral, Join, Mask, ParameterReference
+from mathspec.program import Join, ParameterReference
 from mathspec.spec import AssumptionSpec, Spec
 
 if TYPE_CHECKING:
@@ -152,33 +150,35 @@ def assumptions_of(name: str, spec: Spec, lowered: Variable) -> dict[str, Assump
     says where that happens, so the set states the condition and the tool
     that attaches the data checks it. A bound that has a value at every
     coordinate, a number or a parameter that refuses or fills a missing row,
-    needs none: the condition would hold everywhere. The variable's own
-    ``where:``, stated over the data, is the assumption's, so an element that
-    does not exist needs no bound. A spec that still declares the set derives the
-    same text at load, so the data is held to what the expansion needs on
-    either side of [`Spec.expand`][mathspec.spec.Spec.expand].
+    needs none: the condition would hold everywhere. A ``given:`` parameter
+    needs none here either: the file that declares it states its ``missing:``,
+    and the spec they compose into derives the assumption. The variable's own
+    ``where:`` is the assumption's, so an element that does not exist needs no
+    bound. A ``where:`` that reads a variable is decided by the solve, not the
+    data, so the set assumes nothing there. A spec that still declares the set
+    derives the same text at load, so the data is held to what the expansion
+    needs on either side of [`Spec.expand`][mathspec.spec.Spec.expand].
     """
     variable = spec.sos[name].variable
     declared = spec.variables[variable]
-    whole = {
+    partial = {
         parameter
         for parameter, entry in spec.parameters.items()
-        if entry.where is None and 'absent' not in entry.readings
+        if entry.where is not None or 'absent' in entry.readings
     }
     sides = ((declared.bounds.upper, lowered.upper), (declared.bounds.lower, lowered.lower))
     held = {
         text: found
         for text, bound in sides
-        if isinstance(text, str) and bound is not None and (found := list(_defined(text, bound, whole)))
+        if isinstance(text, str) and bound is not None and (found := list(_defined(text, bound, partial)))
     }
-    where = _over_data(declared.where, spec)
-    if not held or where is False:
+    if not held or (lowered.where is not None and _reads_a_variable(lowered.where.names_read, spec)):
         return {}
     quoted = ' and '.join(f"'{text}'" for text in held)
     return {
         Emitted.of(name, spec.sos[name].type).bounds_complete: AssumptionSpec(
             holds=' AND '.join(dict.fromkeys(c for conditions in held.values() for c in conditions)),
-            where=None if where is True else where,
+            where=declared.where,
             description=f"sos '{name}': each element of '{variable}' is linked to its binary through {quoted}, "
             'and where that has no value the set does not hold the element at zero. Attach a row at every '
             f"element, or leave the element out with a where: on '{variable}'.",
@@ -186,49 +186,16 @@ def assumptions_of(name: str, spec: Spec, lowered: Variable) -> dict[str, Assump
     }
 
 
-def _over_data(where: str | None, spec: Spec) -> str | bool | None:
-    """*where* with each variable it reads replaced by the condition that variable exists under, or how it folds.
-
-    An assumption checks only data, but a variable's ``where:`` may name
-    another variable. A variable with no ``where:`` exists everywhere, so the
-    condition may fold, and ``True`` or ``False`` is returned in its place.
-    """
-    if where is None or (stated := _stated(where, spec)) == where:
-        return where
-    errors: list[str] = []
-    resolved = resolve_condition_text(stated, Namespace(spec), 'where', errors)
-    assert resolved is not None and not errors, f"a variable's `where:` stated over its data reads as it did: {errors}"
-    folded = Mask(resolved).root
-    return folded.value if isinstance(folded, BooleanLiteral) else stated
+def _reads_a_variable(names: Collection[str], spec: Spec) -> bool:
+    """Whether *names* include a variable *spec* declares or lists under ``given:``."""
+    return any(name in spec.variables or name in spec.given.variables for name in names)
 
 
-def _stated(text: str, spec: Spec) -> str:
-    """*text* with each variable, and each named condition that reads one, replaced by its own condition.
-
-    The loader refuses a cycle of ``where:``, so the replacement ends.
-    """
-
-    def standing(name: str) -> str | None:
-        if name in spec.variables:
-            where = spec.variables[name].where
-            return 'True' if where is None else _bracketed(_stated(where, spec))
-        if name in spec.conditions and (body := _stated(written := spec.conditions[name].condition, spec)) != written:
-            return _bracketed(body)
-        return None
-
-    return with_names(text, {name: found for name in names_in(text) if (found := standing(name)) is not None})
-
-
-def _bracketed(condition: str) -> str:
-    """*condition* as one operand: a bare name as it is, anything else in brackets."""
-    return condition if is_lexical_name(condition) else f'({condition})'
-
-
-def _defined(text: str, bound: Expression, whole: Collection[str]) -> Iterator[str]:
+def _defined(text: str, bound: Expression, partial: Collection[str]) -> Iterator[str]:
     """The conditions true where *bound*, written *text*, has a value, each one only where the data may give none.
 
-    A parameter in *whole* has a row everywhere, and a lookup with a fill has
-    a value everywhere, so neither needs a condition. A lookup through a
+    Only a parameter in *partial* may lack a row. A lookup with a fill has a
+    value everywhere and needs no condition. A lookup through a
     mapping that may give no label needs one condition for the label and one
     for the parameter it reads there.
     """
@@ -239,7 +206,7 @@ def _defined(text: str, bound: Expression, whole: Collection[str]) -> Iterator[s
         if (found := labelled(bound.columns)) is not None:
             yield found
         read = bound.operand
-    if isinstance(read, ParameterReference) and read.name not in whole:
+    if isinstance(read, ParameterReference) and read.name in partial:
         yield text
 
 
