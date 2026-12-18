@@ -133,7 +133,7 @@ QuadraticPosition = Literal['objective', 'constraint']
 are affine.
 """
 
-DimensionDtype = Literal['float', 'int', 'str', 'datetime']
+DimensionDtype = Literal['int', 'str', 'datetime']
 """The dtypes a dimension may declare, which set what its labels are. Only a dimension may declare ``datetime``."""
 
 ParameterDtype = Literal['float', 'int', 'bool', 'str']
