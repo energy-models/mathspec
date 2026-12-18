@@ -13,9 +13,11 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 ## Upcoming version
 
 - refactor(sos)!: a set's segment binary is _segment ([#1152](https://github.com/energy-models/mathspec/pull/1152))
-- fix(sos): a left-out element's neighbours are adjacent ([#1144](https://github.com/energy-models/mathspec/pull/1144))
+- fix(sos)!: a left-out element's neighbours are adjacent ([#1144](https://github.com/energy-models/mathspec/pull/1144))
 - docs(howto): how to allow at most one option ([#1143](https://github.com/energy-models/mathspec/pull/1143))
 - fix(sos): a set needs a bound at every element ([#1066](https://github.com/energy-models/mathspec/pull/1066))
+- feat(language)!: a dimension's labels are never floats ([#1156](https://github.com/energy-models/mathspec/pull/1156))
+- docs(language): a tool chooses how its data is laid out ([#1137](https://github.com/energy-models/mathspec/pull/1137))
 - fix(language): a chained by= says to nest two calls ([#1145](https://github.com/energy-models/mathspec/pull/1145))
 - feat(language)!: every missing: defaults to refused ([#1138](https://github.com/energy-models/mathspec/pull/1138))
 - fix(api): advice reads a named expression's sum ([#1135](https://github.com/energy-models/mathspec/pull/1135))

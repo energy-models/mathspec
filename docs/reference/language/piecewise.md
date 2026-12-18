@@ -9,7 +9,7 @@ This page describes the two kinds of entry that expand into ordinary entries
 ([**formulations**](../glossary.md#formulation)). They expand before the tool
 that builds the model (an [engine](../glossary.md#tool)) reads the spec. An
 `sos:` entry lets only one
-element of a variable, or only two neighbouring elements, be non-zero. A
+element of a variable, or only two consecutive elements, be non-zero. A
 `piecewise:` entry ties two or more quantities to one piecewise-linear curve.
 
 [`Spec.expand()`](../spec.md#mathspec.spec.Spec.expand) replaces each
@@ -80,18 +80,26 @@ Sos 'again': variable 'build' already carries the set declared by 'pick_one_size
 mathspec suggests two rewrites: a second variable, or the other restriction
 written as a constraint.
 
-The elements follow the order of the `along` dimension. For `type: 2`, that
-dimension must be declared [ordered](dimensions.md#ordered), because
-"consecutive" depends on its order.
+The elements follow the order of the `along` dimension, which is the order
+the data lists its labels in. Two elements are **consecutive** when they are
+next to each other in that order. For `type: 2`, that dimension must be
+declared [ordered](dimensions.md#ordered), because "consecutive" depends on
+its order.
+With `size` ordered as `small`, `medium`, `large`, a site may build:
+
+| Non-zero sizes    | `type: 1` | `type: 2` |
+| ----------------- | --------- | --------- |
+| `medium`          | yes       | yes       |
+| `small`, `medium` | no        | yes       |
+| `small`, `large`  | no        | no        |
 
 An element that the `where:` of the variable leaves out
 ([absent](absence.md#where)) is not in the set. Under `type: 2`, the two
 elements either side of it are consecutive. Take the spec above with
-`type: 2`, and `size` ordered as `small`, `medium`, `large`. Where the `where:`
-of `build` leaves out `medium` at a site, that site may build `small` and
-`large` together. To keep the place of `medium`, leave it in `build` and give
-it an upper bound of `0`: it is then an element that is always zero, and
-`small` and `large` are not consecutive.
+`type: 2`. Where the `where:` of `build` leaves out `medium` at a site, that
+site may build `small` and `large` together. To keep the place of `medium`,
+leave it in `build` and give it an upper bound of `0`: it is then an element
+that is always zero, and `small` and `large` are not consecutive.
 
 ### What a set is written out as
 
@@ -629,9 +637,11 @@ With data attached, the software that checks the `cost_curve_complete`
 `bp_x` has one.
 
 Where the length of each curve is its own data, the `where:` may instead be a
-boolean parameter over `dims:` and `along`. The breakpoints that it marks must
-form one consecutive run, which may start anywhere along the dimension. A
-tool checks this against the `<entry>_contiguous` assumption.
+boolean parameter over `dims:` and `along`. Under `sos2` and `adjacency`, the
+marked breakpoints may have gaps, and the curve runs straight from one marked
+breakpoint to the next. Under every other method, the marked breakpoints must
+form one consecutive run, which may start anywhere along the dimension. A tool
+checks this against the `<entry>_contiguous` assumption.
 
 A condition over `dims:` and one over `along` combine:
 `where: has_curve AND bp_x` sets which generators have a curve and how far

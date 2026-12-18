@@ -11,6 +11,7 @@ methods exist, and which gates an entry will accept.
 
 from __future__ import annotations
 
+import copy
 import re
 from typing import get_args
 
@@ -132,6 +133,51 @@ def test_an_emitted_variable_may_not_take_any_name_the_file_declares(patch, writ
         SchemaError, match=f"writes variable '{written}', which this file already declares under '{declared}:'"
     ):
         spec_of(NONCONVEX_YAML, **patch)
+
+
+@pytest.mark.parametrize('method', ['sos2', 'adjacency'])
+@pytest.mark.parametrize(
+    ('declared', 'kind'),
+    [
+        pytest.param(
+            {'variables.cost_curve_segment_ending': {'dims': ['snapshot', 'generator', 'bp']}},
+            'variable',
+            id='the-ending-binary',
+        ),
+        pytest.param(
+            {'constraints.cost_curve_segment_ending_from': {'dims': ['snapshot', 'generator'], 'expression': 'p >= 0'}},
+            'constraint',
+            id='its-row-from-the-element-before',
+        ),
+        pytest.param(
+            {
+                'constraints.cost_curve_segment_ending_through': {
+                    'dims': ['snapshot', 'generator'],
+                    'expression': 'p >= 0',
+                }
+            },
+            'constraint',
+            id='its-row-through-a-left-out-element',
+        ),
+    ],
+)
+def test_a_masked_curve_reserves_what_its_set_writes_for_a_left_out_element(method, declared, kind):
+    """A masked curve's set writes `_segment_ending` and two rows, and the curve did not reserve them: `expand()` overwrote the file's entries under `adjacency`, and refused them late under `sos2`."""
+    name = next(iter(declared)).split('.')[1]
+    with pytest.raises(SchemaError, match=f"writes {kind} '{name}'"):
+        spec_of(MASKED, **{'piecewise.cost_curve.method': method, **declared})
+
+
+@pytest.mark.parametrize(
+    'link', [pytest.param('lam', id='the-weights'), pytest.param('segment_ending', id='the-ending-binary')]
+)
+def test_a_link_may_not_take_the_name_of_what_its_entry_writes(link):
+    """A link named `segment_ending` wrote a row under the name of the binary a masked curve's set writes, and loaded."""
+    raw = copy.deepcopy(MASKED)
+    links = raw['piecewise']['cost_curve']['links']
+    links[link] = links.pop('p')
+    with pytest.raises(SchemaError, match=f"link '{link}' has the row 'cost_curve_{link}'"):
+        spec_of(raw)
 
 
 def test_a_written_name_is_refused_once_the_rest_of_the_file_lowers():
@@ -622,8 +668,6 @@ def test_a_file_supplied_mask_is_what_the_contiguity_condition_reads():
 @pytest.mark.parametrize(
     ('method', 'reason'),
     [
-        pytest.param('adjacency', 'nonzero only on two neighbouring breakpoints', id='adjacency'),
-        pytest.param('sos2', 'nonzero only on two neighbouring breakpoints', id='sos2'),
         pytest.param('convex', 'a bend across a gap goes unchecked', id='convex'),
         pytest.param('lp', 'the chord row joins a breakpoint to the one before it', id='lp'),
     ],
@@ -646,6 +690,16 @@ def test_a_gap_is_explained_by_the_rows_the_method_writes(method, reason):
     )
 
     assert reason in spec.expand().program.assumptions['cost_curve_contiguous'].description
+
+
+@pytest.mark.parametrize('method', ['sos2', 'adjacency'])
+def test_a_set_crosses_a_gap_so_its_curve_needs_no_consecutive_run(method):
+    """The set of a curve makes the breakpoints either side of a gap neighbours, and the curve still assumed there was no gap."""
+    spec = spec_of(
+        NONCONVEX_YAML, **RAGGED, **{'piecewise.cost_curve.method': method, 'piecewise.cost_curve.where': 'bp_x'}
+    )
+
+    assert 'cost_curve_contiguous' not in spec.expand().program.assumptions, 'a gap is crossed, not refused'
 
 
 def test_an_entry_assumes_of_its_data_what_the_method_implies():

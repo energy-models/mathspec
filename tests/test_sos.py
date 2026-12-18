@@ -90,6 +90,7 @@ ABSENT_C = {'parameters.c.missing': 'absent'}
 ABSENT_MAPPING = {'mappings.g.h.missing': 'absent'}
 ABSENT_CH = {'parameters.ch.missing': 'absent'}
 LOOKUP = {'variables.p.bounds': {'lower': 0, 'upper': 'at(ch, by=g[h])'}}
+OVER_Q = {'variables.q.dims': ['g'], 'variables.p.where': 'q'}
 
 
 @pytest.mark.parametrize(
@@ -127,7 +128,69 @@ LOOKUP = {'variables.p.bounds': {'lower': 0, 'upper': 'at(ch, by=g[h])'}}
             {'pick_bounds_complete': ('c', 'flag')},
             id='an-element-that-does-not-exist-needs-no-bound',
         ),
+        pytest.param(
+            {'parameters.c.missing': 0, 'variables.p.bounds': {'lower': 0, 'upper': 'c'}},
+            {},
+            id='a-parameter-that-fills-a-missing-row-needs-none',
+        ),
+        pytest.param(
+            {**ABSENT_C, 'variables.p.bounds': {'lower': 0, 'upper': 'c'}, **OVER_Q, 'variables.q.where': 'flag'},
+            {},
+            id='a-where-that-names-a-variable-assumes-nothing',
+        ),
+        pytest.param(
+            {**ABSENT_C, 'variables.p.bounds': {'lower': 0, 'upper': 'c'}, **OVER_Q, 'variables.p.where': 'q AND flag'},
+            {},
+            id='a-where-that-reads-a-variable-and-data-assumes-nothing',
+        ),
+        pytest.param(
+            {
+                **ABSENT_C,
+                'variables.p.bounds': {'lower': 0, 'upper': 'c'},
+                **OVER_Q,
+                'variables.p.where': 'on',
+                'conditions.on': 'q',
+            },
+            {},
+            id='a-variable-named-through-a-condition-assumes-nothing',
+        ),
+        pytest.param(
+            {
+                **ABSENT_C,
+                'variables.p.bounds': {'lower': 0, 'upper': 'c'},
+                'variables.q.dims': ['g', 'h'],
+                'variables.p.where': 'count(q, over=h) >= 1',
+            },
+            {},
+            id='a-count-over-a-variable-assumes-nothing',
+        ),
+        pytest.param(
+            {
+                **ABSENT_C,
+                'variables.p.bounds': {'lower': 0, 'upper': 'c'},
+                'given.variables.built': {'dims': ['g']},
+                'variables.p.where': 'built',
+            },
+            {},
+            id='a-where-that-names-a-given-variable-assumes-nothing',
+        ),
+        pytest.param(
+            {'given.parameters.cap': {'dims': ['g']}, 'variables.p.bounds': {'lower': 0, 'upper': 'cap'}},
+            {},
+            id='a-given-parameter-is-left-to-the-file-that-declares-it',
+        ),
+        pytest.param(
+            {
+                **ABSENT_C,
+                'variables.p.bounds': {'lower': 0, 'upper': 'c'},
+                'variables.p.where': 'on',
+                'conditions.on': 'flag',
+            },
+            {'pick_bounds_complete': ('c', 'on')},
+            id='a-condition-that-reads-no-variable-is-kept-by-name',
+        ),
         pytest.param(LOOKUP, {}, id='a-lookup-with-a-value-everywhere-needs-none'),
+        pytest.param({'parameters.ch.missing': 0, **LOOKUP}, {}, id='a-lookup-of-a-parameter-that-fills-needs-none'),
         pytest.param(
             {**ABSENT_MAPPING, **LOOKUP},
             {'pick_bounds_complete': ('g[h]', None)},

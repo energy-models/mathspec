@@ -133,7 +133,7 @@ QuadraticPosition = Literal['objective', 'constraint']
 are affine.
 """
 
-DimensionDtype = Literal['float', 'int', 'str', 'datetime']
+DimensionDtype = Literal['int', 'str', 'datetime']
 """The dtypes a dimension may declare, which set what its labels are. Only a dimension may declare ``datetime``."""
 
 ParameterDtype = Literal['float', 'int', 'bool', 'str']
@@ -543,16 +543,12 @@ class DimensionTable:
     aliases, each named after its dimension, and its mappings. An alias has
     the mappings of the dimension it aliases.
 
-    The data has one source per dimension, named after it, with its labels, or
-    one column per member and one row per tuple. Each mapping has its own
-    source, named ``subject.mapping``: the key of the subject and a column
-    named after the mapping, with one row per label at most. The column of an
-    alias named after a mapping of its dimension has no source of its own and
-    reads that one. A label with no
-    row has no label, which a mapping in [`partial`][] allows. A tool refuses
-    a null, and a value that is no label of its column's dimension, which
-    keeps a mistyped label from silently dropping its terms in the join that
-    places them.
+    The data gives each label of a mapping's subject one label at most, laid
+    out as the tool that reads it chooses. The column of an alias named after
+    a mapping of its dimension holds that mapping's labels. A label with none
+    is allowed by a mapping in [`partial`][]. A tool refuses a value that is
+    no label of its column's dimension, which keeps a mistyped label from
+    silently dropping its terms in the join that places them.
     """
 
     columns: tuple[tuple[str, str], ...]
