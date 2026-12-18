@@ -64,13 +64,15 @@ sos:
 
 At each site, at most one technology now has a capacity that is not zero.
 
-If two neighbouring options may both be non-zero, such as two stages of a
-heat pump, write `type: 2`. Declare the dimension
-[ordered](../reference/language/dimensions.md#ordered) too.
+If two consecutive options may both be non-zero, such as `stage_1` and
+`stage_2` of a heat pump but not `stage_1` and `stage_3`, write `type: 2`.
+Declare the dimension [ordered](../reference/language/dimensions.md#ordered)
+too, because [consecutive](../reference/language/piecewise.md#sos) follows the
+order of its labels.
 
 ## Allow up to a number of options
 
-An `sos:` entry allows one option, or two neighbouring ones. To allow up to a
+An `sos:` entry allows one option, or two consecutive ones. To allow up to a
 number of options at each site, write a binary variable per option and two
 constraints instead of the `sos:` entry:
 

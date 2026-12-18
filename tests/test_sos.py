@@ -135,40 +135,49 @@ OVER_Q = {'variables.q.dims': ['g'], 'variables.p.where': 'q'}
         ),
         pytest.param(
             {**ABSENT_C, 'variables.p.bounds': {'lower': 0, 'upper': 'c'}, **OVER_Q, 'variables.q.where': 'flag'},
-            {'pick_bounds_complete': ('c', 'flag')},
-            id='a-where-that-names-a-variable-is-stated-in-its-where',
+            {},
+            id='a-where-that-names-a-variable-assumes-nothing',
+        ),
+        pytest.param(
+            {**ABSENT_C, 'variables.p.bounds': {'lower': 0, 'upper': 'c'}, **OVER_Q, 'variables.p.where': 'q AND flag'},
+            {},
+            id='a-where-that-reads-a-variable-and-data-assumes-nothing',
         ),
         pytest.param(
             {
                 **ABSENT_C,
                 'variables.p.bounds': {'lower': 0, 'upper': 'c'},
                 **OVER_Q,
-                'variables.q.where': 'flag AND c > 0',
-            },
-            {'pick_bounds_complete': ('c', '(flag AND c > 0)')},
-            id='a-named-variable-with-a-compound-where-is-bracketed',
-        ),
-        pytest.param(
-            {
-                **ABSENT_C,
-                'variables.p.bounds': {'lower': 0, 'upper': 'c'},
-                **OVER_Q,
-                'variables.q.where': 'flag',
                 'variables.p.where': 'on',
                 'conditions.on': 'q',
             },
-            {'pick_bounds_complete': ('c', 'flag')},
-            id='a-variable-named-through-a-condition-is-stated-in-its-where',
-        ),
-        pytest.param(
-            {**ABSENT_C, 'variables.p.bounds': {'lower': 0, 'upper': 'c'}, **OVER_Q, 'variables.p.where': 'q OR flag'},
-            {'pick_bounds_complete': ('c', None)},
-            id='a-named-variable-that-exists-everywhere-leaves-no-where',
-        ),
-        pytest.param(
-            {**ABSENT_C, 'variables.p.bounds': {'lower': 0, 'upper': 'c'}, **OVER_Q, 'variables.p.where': 'NOT q'},
             {},
-            id='a-variable-that-exists-nowhere-needs-no-bound',
+            id='a-variable-named-through-a-condition-assumes-nothing',
+        ),
+        pytest.param(
+            {
+                **ABSENT_C,
+                'variables.p.bounds': {'lower': 0, 'upper': 'c'},
+                'variables.q.dims': ['g', 'h'],
+                'variables.p.where': 'count(q, over=h) >= 1',
+            },
+            {},
+            id='a-count-over-a-variable-assumes-nothing',
+        ),
+        pytest.param(
+            {
+                **ABSENT_C,
+                'variables.p.bounds': {'lower': 0, 'upper': 'c'},
+                'given.variables.built': {'dims': ['g']},
+                'variables.p.where': 'built',
+            },
+            {},
+            id='a-where-that-names-a-given-variable-assumes-nothing',
+        ),
+        pytest.param(
+            {'given.parameters.cap': {'dims': ['g']}, 'variables.p.bounds': {'lower': 0, 'upper': 'cap'}},
+            {},
+            id='a-given-parameter-is-left-to-the-file-that-declares-it',
         ),
         pytest.param(
             {
