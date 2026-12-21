@@ -493,7 +493,8 @@ file. Save the compiled spec again after you upgrade mathspec.
     `to_spec(json.loads(text)['spec'])` compiles the spec of any other.
 
 A spec file is YAML. `to_spec` reads a file whose name ends in `.json` only
-as a compiled spec that `to_json()` saved, and refuses any other.
+as a compiled spec that `to_json()` saved, and refuses any other. A compiled
+spec loads from no other input, such as its text or a mapping.
 
 ## Comparing two specs
 

@@ -24,19 +24,16 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING, TypeGuard, override
 
 import yaml
 
-from mathspec._json import read_compiled
 from mathspec.errors import SchemaError
 
 _BOOL_1_2 = re.compile(r'^(?:true|True|TRUE|false|False|FALSE)$')
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
-
     # Typed as SafeLoader: typeshed declares CSafeLoader unconditionally, and a PyYAML without libyaml lacks it.
     _BaseLoader = yaml.SafeLoader
 else:
@@ -95,27 +92,29 @@ def read_yaml(path: Path | str) -> dict[str, object]:
     return parse_yaml(Path(path).read_text(encoding='utf-8'), str(path))
 
 
-def read_spec(spec: str | Path) -> Mapping[str, object]:
+def read_spec(spec: str | Path) -> dict[str, object]:
     """A spec from a file or from its text — a newline decides which a ``str`` is.
 
     A [`Path`][] names a file, and so does a ``str`` with no
     newline in it, since no path holds one; a ``str`` with a newline is the
-    YAML itself, which every file and every ``to_yaml()`` ends with. A file
-    whose name ends in ``.json`` is read as the compiled spec
-    ``Spec.to_json()`` saves. Nothing else is read off the content and nothing is read off the
-    disk to decide.
+    YAML itself, which every file and every ``to_yaml()`` ends with. Nothing
+    else is read off the content and nothing is read off the disk to decide.
 
     Raises:
         FileNotFoundError: A ``str`` with no newline that names no file — a
             one-line text is told to end with one.
     """
-    if isinstance(spec, str) and '\n' not in spec and not Path(spec).is_file():
+    if is_text(spec):
+        return parse_yaml(spec, 'YAML text')
+    if isinstance(spec, str) and not Path(spec).is_file():
         msg = f'no file named {spec!r}. End YAML text with a newline, or pass a Path for a file.'
         raise FileNotFoundError(msg)
-    if isinstance(spec, Path) or '\n' not in spec:
-        path = Path(spec)
-        return read_compiled(path) if path.suffix == '.json' else read_yaml(path)
-    return parse_yaml(spec, 'YAML text')
+    return read_yaml(Path(spec))
+
+
+def is_text(spec: str | Path) -> TypeGuard[str]:
+    """Whether *spec* is the text of a spec rather than the name of a file: a ``str`` with a newline, which no path holds."""
+    return isinstance(spec, str) and '\n' in spec
 
 
 def parse_yaml(text: str, origin: str = '<string>') -> dict[str, object]:

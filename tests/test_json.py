@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 import mathspec
-from mathspec import _json, to_spec
+from mathspec import _json, override, to_spec
 from mathspec.errors import SchemaError
 from tests.fixtures import EXAMPLES, SPECS
 
@@ -38,8 +38,12 @@ objective:
 
 
 def _saved(spec: Spec, tmp_path: Path) -> Path:
+    return _written(json.loads(spec.to_json()), tmp_path)
+
+
+def _written(compiled: dict[str, object], tmp_path: Path) -> Path:
     path = tmp_path / 'spec.json'
-    path.write_text(spec.to_json(), encoding='utf-8')
+    path.write_text(json.dumps(compiled), encoding='utf-8')
     return path
 
 
@@ -94,19 +98,50 @@ def test_a_saved_program_keeps_dates_signed_zeros_and_the_type_of_each_number(tm
 
 @pytest.mark.parametrize(
     'load',
-    [
-        pytest.param(lambda text, path: to_spec(path), id='a-path'),
-        pytest.param(lambda text, path: to_spec(str(path)), id='a-str-path'),
-        pytest.param(lambda text, path: to_spec(text + '\n'), id='its-text'),
-        pytest.param(lambda text, path: to_spec(json.loads(text)), id='a-mapping'),
-    ],
+    [pytest.param(lambda path: to_spec(path), id='a-path'), pytest.param(lambda path: to_spec(str(path)), id='a-str')],
 )
-def test_a_compiled_spec_loads_through_every_door_of_to_spec(load, tmp_path):
+def test_a_compiled_spec_loads_from_a_json_path(load, tmp_path):
     spec = to_spec(EXAMPLES / 'dispatch.yaml')
-    path = _saved(spec, tmp_path)
-    back = load(path.read_text(encoding='utf-8'), path)
+    back = load(_saved(spec, tmp_path))
     assert back == spec
     assert back.program == spec.program
+
+
+SMALL = """dimensions:
+  t: {dtype: int}
+variables:
+  x: {dims: [t]}
+objective: {sense: minimize, expression: sum(0.00001 * x)}
+"""
+
+
+@pytest.mark.parametrize(
+    'load',
+    [
+        pytest.param(lambda text, tmp_path: to_spec(text + '\n'), id='its-text'),
+        pytest.param(lambda text, tmp_path: to_spec(json.loads(text)), id='a-mapping'),
+        pytest.param(lambda text, tmp_path: to_spec(_yaml_file(text, tmp_path)), id='a-yaml-file'),
+    ],
+)
+def test_a_compiled_spec_loads_from_no_other_door(load, tmp_path):
+    """Text and a .yaml file took the trusted path, and YAML read ``1e-05`` as a string (#1158)."""
+    text = to_spec(SMALL).to_json()
+    assert '1e-05' in text, 'the spec saves a float in exponent form'
+    with pytest.raises(SchemaError, match=re.escape("unknown key 'mathspec' in the top level")):
+        load(text, tmp_path)
+
+
+def _yaml_file(text: str, tmp_path: Path) -> Path:
+    path = tmp_path / 'spec.yaml'
+    path.write_text(text, encoding='utf-8')
+    return path
+
+
+def test_a_json_patch_is_read_as_yaml(tmp_path):
+    """A patch named .json was refused as a compiled spec that is not one (#1158)."""
+    patch = tmp_path / 'patch.json'
+    patch.write_text(json.dumps({'variables': {'y': {'dims': ['t']}}}), encoding='utf-8')
+    assert set(override(SMALL, [patch]).variables) == {'x', 'y'}, 'the patch adds its variable'
 
 
 def _emptied(spec: Spec) -> dict[str, object]:
@@ -123,19 +158,19 @@ def _emptied(spec: Spec) -> dict[str, object]:
         pytest.param(mathspec.__version__, id='a-release-without-a-digest'),
     ],
 )
-def test_a_compiled_spec_other_files_saved_is_compiled_again(stamp):
+def test_a_compiled_spec_other_files_saved_is_compiled_again(stamp, tmp_path):
     """An editable install keeps the release it was installed at while its files change, so the release proves nothing."""
     spec = to_spec(EXAMPLES / 'dispatch.yaml')
     compiled = _emptied(spec)
     compiled['mathspec'] = stamp
-    assert to_spec(compiled).program == spec.program
+    assert to_spec(_written(compiled, tmp_path)).program == spec.program
 
 
-def test_a_mathspec_without_its_source_compiles_every_compiled_spec(monkeypatch):
+def test_a_mathspec_without_its_source_compiles_every_compiled_spec(monkeypatch, tmp_path):
     """Two builds that ship no Python source would share a digest, so neither has one."""
     monkeypatch.setattr(_json, 'source', lambda: None)
     spec = to_spec(EXAMPLES / 'dispatch.yaml')
-    assert to_spec(_emptied(spec)).program == spec.program
+    assert to_spec(_written(_emptied(spec), tmp_path)).program == spec.program
 
 
 def _package(root: Path, files: dict[str, str]) -> Path:
@@ -175,19 +210,19 @@ def test_a_package_without_python_source_has_no_digest(tmp_path):
     assert _json.digest(_package(tmp_path, {'py.typed': '', 'README.md': 'notes'})) is None
 
 
-def test_the_mathspec_that_saved_a_compiled_spec_takes_its_program_as_written():
+def test_the_mathspec_that_saved_a_compiled_spec_takes_its_program_as_written(tmp_path):
     """The program is not compiled again, so a program saved beside another spec is the one that comes back."""
     compiled = json.loads(to_spec(EXAMPLES / 'dispatch.yaml').to_json())
     other = to_spec(EXAMPLES / 'sparse.yaml')
     compiled['program'] = json.loads(other.to_json())['program']
-    assert to_spec(compiled).program == other.program
+    assert to_spec(_written(compiled, tmp_path)).program == other.program
 
 
-def test_a_saved_program_mathspec_does_not_write_is_refused():
+def test_a_saved_program_mathspec_does_not_write_is_refused(tmp_path):
     compiled = json.loads(to_spec(EXAMPLES / 'dispatch.yaml').to_json())
     compiled['program']['nodes'] = [['Sum', 7]]
     with pytest.raises(SchemaError, match=re.escape('not one that mathspec writes. Load the spec it was saved from')):
-        to_spec(compiled)
+        to_spec(_written(compiled, tmp_path))
 
 
 @pytest.mark.parametrize(

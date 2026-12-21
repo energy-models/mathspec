@@ -149,13 +149,13 @@ def read_compiled(path: Path) -> CompiledSpec:
     except json.JSONDecodeError as e:
         msg = f'{path}:{e.lineno}: {e.msg}, so the file is not a compiled spec that Spec.to_json() saves. {rewrite}'
         raise SchemaError(msg) from None
-    if not isinstance(data, dict) or not is_saved(data):
+    if not isinstance(data, dict) or not _is_compiled(data):
         msg = f'{path}: a .json file is a compiled spec that Spec.to_json() saves, and this one is not. {rewrite}'
         raise SchemaError(msg)
     return data
 
 
-def is_saved(data: Mapping[str, object]) -> TypeGuard[CompiledSpec]:
+def _is_compiled(data: Mapping[str, object]) -> TypeGuard[CompiledSpec]:
     """Whether *data* has the keys of a compiled spec rather than the sections of a spec.
 
     Only the keys are checked. [`saved_program`][] refuses a program that is
