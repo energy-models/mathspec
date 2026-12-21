@@ -466,87 +466,34 @@ spaces. `to_yaml(canonical=True)` writes the same layout.
 
 ## `to_json`
 
-`spec.to_json()` returns the spec and its program as one JSON document.
-When the installed mathspec has the files that wrote the document, `to_spec`
-loads it without compiling the spec again. A tool that loads the same spec on every
-run, such as a framework that merges its fragments, can save the document once
-and load it in place of the files.
+`spec.to_json()` returns the spec and its program as one JSON document, which
+`to_spec` loads without compiling the spec again. A tool that loads the same
+spec on every run can save the document once and load it in place of the
+files.
 
 ```python
-import json
-
-document = spec.to_json()
-sorted(json.loads(document))  # ['mathspec', 'program', 'spec']
 with open('curve.json', 'w', encoding='utf-8') as file:
-    file.write(document)
+    file.write(spec.to_json())
 to_spec('curve.json') == spec  # True
-to_spec('curve.json').program == program  # True
 ```
 
-Loading `examples/pypsa.yaml` and expanding it takes about 200 ms. Loading
-the document that `to_json()` writes for the expanded spec takes about 11 ms
+Loading `examples/pypsa.yaml` and expanding it takes about 200 ms, and loading
+the document of the expanded spec about 11 ms
 ([#1158](https://github.com/energy-models/mathspec/pull/1158)).
 
-### What `to_spec` checks in a document
+`to_spec` takes the saved program as written only where the installed
+mathspec has the same source files as the one that saved the document.
+Anywhere else, it compiles the spec in the document, at the speed of a file.
+Save the document again after you upgrade mathspec.
 
-Where the installed mathspec has the files that wrote the document, `to_spec`
-checks the keys and the types of the spec, as it does for any file, and takes
-the program as written.
-It does not check the program against the spec. To change a document, change
-the spec that it was saved from, and save the spec again.
+!!! warning
 
-Anywhere else, `to_spec` compiles the spec in the document, as it compiles a
-file. So a document loads wherever its spec loads. mathspec compares a digest
-of its own files rather than its release, because an editable install keeps
-the release that it was installed at while its files change. A build of
-mathspec without its Python source has no digest, and compiles every
-document.
-
-A document is as trustworthy as whoever wrote it. Reading JSON runs no code,
-and `to_spec` builds only the nodes of the [Program API](program.md). It
-refuses a row that mathspec does not write. A well-formed program that does
-not match its spec still loads as written, and every tool reads the program.
-So load a document only from a source that you would take a compiled program
-from, such as a file that your own tool saved. For a document from anyone
-else, `to_spec(json.loads(text)['spec'])` compiles the spec that it contains.
-
-A document does not change when the files that it was saved from change. A
-tool that saves one keys it by those files, and saves it again when they
-change.
+    `to_spec` does not check a saved program against its spec. Load a document
+    only from a source that you would take a compiled program from.
+    `to_spec(json.loads(text)['spec'])` compiles the spec of any other document.
 
 `to_spec` reads a file whose name ends in `.json` as JSON, and any other file
 as YAML.
-
-### The document
-
-A document has three keys:
-
-| Key        | Value                                                                                                                      |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `mathspec` | the mathspec that wrote the document: its release as `release`, and the SHA-256 digest of its files as `source`, or `null` |
-| `spec`     | the spec, as `to_dict()` returns it                                                                                        |
-| `program`  | the program, as a table of rows                                                                                            |
-
-The `program` has two keys. `rows` is a list of rows, and `fields` lists the
-fields of each class of node that a row builds. A row is a list whose first
-item is its tag. Every other item of a row is the index of an earlier row in
-`rows`. A tool in any programming language builds the rows in order, and the
-program is the last row.
-
-| Tag                            | Example of a row              | Value of the row                                                                                 |
-| ------------------------------ | ----------------------------- | ------------------------------------------------------------------------------------------------ |
-| `null`                         | `["null"]`                    | no value                                                                                         |
-| `str`, `int`, `float`, `bool`  | `["int", 1]`                  | the second item of the row                                                                       |
-| `date`, `datetime`             | `["date", "2030-01-01"]`      | the date, or the date and time, that the second item states in ISO 8601                          |
-| `tuple`                        | `["tuple", [0, 4]]`           | the values of the rows that the list gives, in order                                             |
-| `Mapping`                      | `["Mapping", [2, 3], [5, 6]]` | each key from the first list, paired with the value at the same place in the second              |
-| a class of node, such as `Sum` | `["Sum", 7, 1, 1]`            | the node, whose fields, in the order that `fields` lists them, have the values of the rows given |
-
-Each class of node is a class of the [Program API](program.md), which lists
-its fields. mathspec writes each distinct row once, so a node that the
-program uses in many places is one row. `1`, `1.0` and `true` are three rows,
-and so are `0.0` and `-0.0`. One copy of mathspec writes the same text each
-time it saves one spec.
 
 ## Comparing two specs
 

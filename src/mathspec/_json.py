@@ -7,18 +7,17 @@
 The document has three keys. ``mathspec`` is the release that wrote it and
 a digest of that release's files, ``spec`` is
 [`to_dict`][mathspec.spec.Spec.to_dict], and ``program`` is the compiled
-[`Program`][mathspec.program.Program] as a table of rows:
+[`Program`][mathspec.program.Program] as a list of rows:
 
 ```json
 {"mathspec": {"release": "0.5.0", "source": "3f1c…"}, "spec": {"version": 0, "...": "..."},
- "program": {"fields": {"Sum": ["operand", "over", "dims"], "...": []},
-             "rows": [["str", "generator"], ["tuple", [0]], ["Sum", 5, 1, 1], "..."]}}
+ "program": {"rows": [["str", "generator"], ["tuple", [0]], ["Sum", 5, 1, 1], "..."]}}
 ```
 
 A row is a list whose first item is its tag. Every other item of a row is
 the index of an earlier row, so a reader builds the rows in order and the
 program is the last one. A node is one row, written once however often the
-program uses it, and ``fields`` names the items of each node's row in order.
+program uses it, with its items in the order of the node's fields.
 ``1``, ``1.0`` and ``true`` are three rows, and so are ``0.0`` and ``-0.0``.
 
 A document stands for a compiled program only where the installed mathspec
@@ -79,7 +78,7 @@ def dumps(spec_data: Mapping[str, object], program: Program) -> str:
     document = {
         'mathspec': {'release': __version__, 'source': source()},
         'spec': spec_data,
-        'program': {'fields': rows.fields, 'rows': rows.rows},
+        'program': {'rows': rows.rows},
     }
     return json.dumps(document, separators=(',', ':'), allow_nan=False)
 
@@ -114,7 +113,7 @@ def is_saved(data: Mapping[str, object]) -> bool:
     return data.keys() == KEYS
 
 
-def compiled(data: Mapping[str, object]) -> Program | None:
+def saved_program(data: Mapping[str, object]) -> Program | None:
     """The program a saved document states, or ``None`` where the installed files of mathspec did not write it.
 
     The release alone does not tell: an editable install keeps the version it
@@ -148,7 +147,6 @@ class _Rows:
 
     def __init__(self) -> None:
         self.rows: list[list[object]] = []
-        self.fields: dict[str, list[str]] = {}
         self._index: dict[tuple[object, ...], int] = {}
 
     def add(self, value: object) -> int:
@@ -158,10 +156,10 @@ class _Rows:
         if isinstance(value, float):
             return self._row(('float', repr(value)), ['float', value])
         if isinstance(value, bool | int | str):
-            tag = type(value).__name__
+            tag = 'bool' if isinstance(value, bool) else 'int' if isinstance(value, int) else 'str'
             return self._row((tag, value), [tag, value])
         if isinstance(value, datetime.date):
-            tag, text = type(value).__name__, value.isoformat()
+            tag, text = 'datetime' if isinstance(value, datetime.datetime) else 'date', value.isoformat()
             return self._row((tag, text), [tag, text])
         if isinstance(value, tuple):
             items = tuple(self.add(item) for item in value)
@@ -176,14 +174,13 @@ class _Rows:
             msg = f'a program holds a {type(value).__name__}, which a saved document has no row for.'
             raise TypeError(msg)
         tag = type(value).__name__
-        self.fields.setdefault(tag, list(names))
         items = tuple(self.add(getattr(value, name)) for name in names)
         return self._row((tag, *items), [tag, *items])
 
     def _row(self, key: tuple[object, ...], row: list[object]) -> int:
         """The index of *row*, appended where no row has the same *key*.
 
-        The key starts with the tag, which is the type of a scalar, so ``1``,
+        The key starts with the tag, which is the base type of a scalar, so ``1``,
         ``1.0`` and ``True`` are three rows. A float is keyed by its ``repr``,
         so ``-0.0`` and ``0.0`` are two.
         """

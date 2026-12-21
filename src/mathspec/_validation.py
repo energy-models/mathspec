@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING
 from mathspec._dimensions import aliased, keyed, members_declared, overlaps, shared_refusal, spreads
 from mathspec._expression_resolver import NUMERIC_DTYPES
 from mathspec._grammar import NAME, NAME_RULE, columns_of, is_lexical_name, parse
-from mathspec._json import COMPILED, compiled, is_saved
+from mathspec._json import COMPILED, is_saved, saved_program
 from mathspec._messages import listed, unordered
 from mathspec._operators import OPERATOR_NAMES
 from mathspec._piecewise import Emitted as EmittedCurve
@@ -80,7 +80,7 @@ def to_spec(spec: str | Path | Mapping[str, object] | Spec) -> Spec:
         return spec
     data = spec if isinstance(spec, Mapping) else read_spec(spec)
     if is_saved(data):
-        program = compiled(data)
+        program = saved_program(data)
         return Spec.model_validate(data['spec'], context=None if program is None else {COMPILED: program})
     return Spec.model_validate(data)
 

@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import datetime
 import json
 import re
 from typing import TYPE_CHECKING
@@ -40,6 +41,31 @@ def _saved(spec: Spec, tmp_path: Path) -> Path:
     path = tmp_path / 'spec.json'
     path.write_text(spec.to_json(), encoding='utf-8')
     return path
+
+
+class _Label(str):
+    __slots__ = ()
+
+
+class _Stamp(datetime.datetime):
+    pass
+
+
+@pytest.mark.parametrize(
+    'value',
+    [
+        pytest.param(_Label('generator'), id='a-str-subclass'),
+        pytest.param(_Stamp(2030, 1, 1, 12), id='a-datetime-subclass'),
+        pytest.param(True, id='a-bool-not-an-int'),
+    ],
+)
+def test_a_scalar_of_a_subclass_is_saved_as_its_base_type(value):
+    """A row tagged with the subclass's own name was one the reader refused (#1158)."""
+    rows = _json._Rows()
+    rows.add(value)
+    back = _json._build(json.loads(json.dumps(rows.rows)))
+    assert back == value
+    assert type(back) is next(base for base in (bool, str, datetime.datetime) if isinstance(value, base))
 
 
 @pytest.mark.parametrize('expand', [pytest.param(False, id='as-written'), pytest.param(True, id='expanded')])

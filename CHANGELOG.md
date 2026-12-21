@@ -12,7 +12,8 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 
 ## Upcoming version
 
-- A spec saved as JSON loads without a compile. `spec.to_json()` saves the spec with its program, and where the same mathspec loads it, `to_spec` loads the saved `examples/pypsa.yaml` 18 times as fast as the YAML ([#1158](https://github.com/energy-models/mathspec/pull/1158)).
+- `spec.to_json()` saves a spec with its program, which `to_spec` loads 18 times as fast as the YAML ([#1158](https://github.com/energy-models/mathspec/pull/1158)).
+- A spec file named `.json` is read as JSON. Rename one with comments or trailing commas to `.yaml` ([#1158](https://github.com/energy-models/mathspec/pull/1158)).
 
 ## 0.5.0a2 (2026-12-18)
 

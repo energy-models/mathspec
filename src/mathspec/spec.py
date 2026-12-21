@@ -1496,19 +1496,8 @@ class Spec(_StrictSpec):
     def to_json(self) -> str:
         """The spec and its program as one JSON document, which [`to_spec`][mathspec.to_spec] loads without a compile.
 
-        The document is the release of mathspec that wrote it with a digest
-        of its files, [`to_dict`][], and [`program`][] as a table of rows.
-        Where the installed mathspec has the same files, ``to_spec`` takes
-        the program as written and checks only the keys and types of the
-        spec. Anywhere else, it compiles the spec as it compiles a file, so
-        the document loads wherever the spec does.
-        ``to_spec(spec.to_json()) == spec``, and the program it returns is
-        equal to this one. One copy of mathspec gives the same text every
-        time it saves one spec.
-
-        The program is not checked against the spec on that load. A document
-        is one mathspec wrote, and an edit to it goes into the spec it came
-        from.
+        ``to_spec(spec.to_json()) == spec``. [Reading a spec](reading.md#to_json) describes when ``to_spec`` takes
+        the saved program as written.
         """
         from mathspec._json import dumps
 
@@ -1585,7 +1574,10 @@ class Spec(_StrictSpec):
         the spec compiled it from the spec.
         """
         context = info.context
-        if isinstance(context, Mapping) and (program := cast('Mapping[object, object]', context).get(COMPILED)):
+        if (
+            isinstance(context, Mapping)
+            and (program := cast('Mapping[object, object]', context).get(COMPILED)) is not None
+        ):
             self.__dict__['program'] = program
             return self
         _ = self.program
