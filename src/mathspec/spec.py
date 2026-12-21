@@ -1496,8 +1496,8 @@ class Spec(_StrictSpec):
     def to_json(self) -> str:
         """The compiled spec as JSON: the spec with its program, which [`to_spec`][mathspec.to_spec] loads without a compile.
 
-        ``to_spec(spec.to_json()) == spec``. [Reading a spec](reading.md#to_json) describes when ``to_spec`` takes
-        the saved program as written.
+        Saved to a file whose name ends in ``.json``, it loads back with ``to_spec`` as an equal spec.
+        [Reading a spec](reading.md#to_json) describes when ``to_spec`` takes the saved program as written.
         """
         from mathspec._json import dumps
 
