@@ -1,0 +1,145 @@
+# SPDX-FileCopyrightText: mathspec Contributors
+#
+# SPDX-License-Identifier: MIT
+
+"""A spec saved as JSON with its program, and loaded back without a compile under the release that saved it."""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import TYPE_CHECKING
+
+import pytest
+
+import mathspec
+from mathspec import to_spec
+from mathspec.errors import SchemaError
+from tests.fixtures import EXAMPLES, SPECS
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from mathspec.spec import Spec
+
+SCALARS = """
+dimensions:
+  snapshot: {dtype: datetime, ordered: true}
+variables:
+  p:
+    dims: [snapshot]
+    where: snapshot >= '2030-01-01' AND snapshot < '2030-06-01T12:00'
+    bounds: {lower: -0.0, upper: 0.0}
+objective:
+  sense: minimize
+  expression: sum(shift(p, along=snapshot, offset=1) + 1)
+"""
+
+
+def _saved(spec: Spec, tmp_path: Path) -> Path:
+    path = tmp_path / 'spec.json'
+    path.write_text(spec.to_json(), encoding='utf-8')
+    return path
+
+
+@pytest.mark.parametrize('expand', [pytest.param(False, id='as-written'), pytest.param(True, id='expanded')])
+@pytest.mark.parametrize('path', SPECS, ids=lambda path: str(path.relative_to(EXAMPLES)))
+def test_a_saved_example_loads_as_the_spec_and_program_it_was_saved_from(path, expand, tmp_path):
+    spec = to_spec(path)
+    if expand:
+        spec = spec.expand()
+    back = to_spec(_saved(spec, tmp_path))
+    assert back == spec
+    assert repr(back.program) == repr(spec.program), 'every value comes back as its own type'
+    assert back.to_json() == spec.to_json(), 'a spec saved again is the same text'
+
+
+def test_a_saved_program_keeps_dates_signed_zeros_and_the_type_of_each_number(tmp_path):
+    """Python holds ``1 == 1.0 == True`` and ``0.0 == -0.0``, so a row shared by equality would change a value's type."""
+    spec = to_spec(SCALARS)
+    back = to_spec(_saved(spec, tmp_path))
+    assert repr(back.program) == repr(spec.program), 'every value comes back as its own type'
+    variable = back.program.variables['p']
+    assert (repr(variable.lower), repr(variable.upper)) == (
+        'Constant(value=-0.0, dims=())',
+        'Constant(value=0.0, dims=())',
+    )
+
+
+@pytest.mark.parametrize(
+    'load',
+    [
+        pytest.param(lambda text, path: to_spec(path), id='a-path'),
+        pytest.param(lambda text, path: to_spec(str(path)), id='a-str-path'),
+        pytest.param(lambda text, path: to_spec(text + '\n'), id='its-text'),
+        pytest.param(lambda text, path: to_spec(json.loads(text)), id='a-mapping'),
+    ],
+)
+def test_a_saved_document_loads_through_every_door_of_to_spec(load, tmp_path):
+    spec = to_spec(EXAMPLES / 'dispatch.yaml')
+    path = _saved(spec, tmp_path)
+    back = load(path.read_text(encoding='utf-8'), path)
+    assert back == spec
+    assert back.program == spec.program
+
+
+def _emptied(spec: Spec) -> dict[str, object]:
+    """The saved document of *spec* with no rows, so only a compile can give it its program."""
+    document = json.loads(spec.to_json())
+    document['program']['rows'] = []
+    return document
+
+
+def test_a_document_another_release_saved_is_compiled_from_its_spec():
+    spec = to_spec(EXAMPLES / 'dispatch.yaml')
+    document = _emptied(spec)
+    document['mathspec'] = f'not {mathspec.__version__}'
+    assert to_spec(document).program == spec.program
+
+
+def test_a_document_saved_where_the_release_is_unknown_is_compiled_from_its_spec(monkeypatch):
+    """A tree that is not installed reads as ``unknown`` whatever it contains, so the name proves nothing."""
+    monkeypatch.setattr(mathspec, '__version__', 'unknown')
+    spec = to_spec(EXAMPLES / 'dispatch.yaml')
+    assert to_spec(_emptied(spec)).program == spec.program
+
+
+def test_the_installed_release_takes_the_saved_program_as_written():
+    """The program is not compiled again, so a program saved beside another spec is the one that comes back."""
+    document = json.loads(to_spec(EXAMPLES / 'dispatch.yaml').to_json())
+    other = to_spec(EXAMPLES / 'sparse.yaml')
+    document['program'] = json.loads(other.to_json())['program']
+    assert to_spec(document).program == other.program
+
+
+def test_a_saved_program_mathspec_does_not_write_is_refused():
+    document = json.loads(to_spec(EXAMPLES / 'dispatch.yaml').to_json())
+    document['program']['rows'] = [['Sum', 7]]
+    with pytest.raises(SchemaError, match=re.escape('not one that mathspec writes. Load the spec it was saved from')):
+        to_spec(document)
+
+
+def test_a_spec_file_named_json_reads_a_number_as_json_writes_it(tmp_path):
+    """YAML reads ``1e-05``, which ``json.dumps`` writes for 0.00001, as a string."""
+    path = tmp_path / 'spec.json'
+    path.write_text(json.dumps({'variables': {'p': {'dims': [], 'bounds': {'lower': 0.00001}}}}), encoding='utf-8')
+    assert '1e-05' in path.read_text(encoding='utf-8'), 'the file writes the number in exponent form'
+    assert to_spec(path).variables['p'].bounds.lower == 0.00001
+
+
+@pytest.mark.parametrize(
+    ('text', 'message'),
+    [
+        pytest.param(
+            '{"variables": {"p": {}}, "variables": {}}', "duplicate key 'variables' in one object", id='a-key-twice'
+        ),
+        pytest.param('{"variables": {"p": {"bounds": {"lower": NaN}}}}', 'NaN is not a JSON number', id='nan'),
+        pytest.param('{"variables": ', ':1: Expecting value. Write the file as JSON', id='not-json'),
+        pytest.param('[1, 2]', 'the file holds a list, not a mapping of sections', id='a-list'),
+    ],
+)
+def test_a_spec_file_named_json_is_refused_where_it_is_not_a_json_spec(text, message, tmp_path):
+    path = tmp_path / 'spec.json'
+    path.write_text(text, encoding='utf-8')
+    with pytest.raises(SchemaError, match=re.escape(message)):
+        to_spec(path)

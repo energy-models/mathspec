@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING
 from mathspec._dimensions import aliased, keyed, members_declared, overlaps, shared_refusal, spreads
 from mathspec._expression_resolver import NUMERIC_DTYPES
 from mathspec._grammar import NAME, NAME_RULE, columns_of, is_lexical_name, parse
+from mathspec._json import COMPILED, compiled, is_saved
 from mathspec._messages import listed, unordered
 from mathspec._operators import OPERATOR_NAMES
 from mathspec._piecewise import Emitted as EmittedCurve
@@ -54,10 +55,15 @@ def to_spec(spec: str | Path | Mapping[str, object] | Spec) -> Spec:
     rule one entry is held to against the others, every expression and
     condition, and every macro template.
 
+    A document that [`Spec.to_json`][mathspec.spec.Spec.to_json] wrote
+    loads without the compile when the installed release of mathspec wrote
+    it, and with it otherwise.
+
     Args:
-        spec: A YAML path — a [`Path`][], or a ``str`` with no
-            newline in it — the YAML text itself as a ``str`` with one, a
-            mapping, or a loaded [`Spec`][].
+        spec: A path — a [`Path`][], or a ``str`` with no newline in it —
+            the YAML text itself as a ``str`` with one, a mapping, or a
+            loaded [`Spec`][]. A file whose name ends in ``.json`` is read
+            as JSON, and any other file as YAML.
 
     Returns:
         The spec *as the file declares it*, ``piecewise:`` intact.
@@ -72,7 +78,11 @@ def to_spec(spec: str | Path | Mapping[str, object] | Spec) -> Spec:
         raise SchemaError(msg)
     if isinstance(spec, Spec):
         return spec
-    return Spec.model_validate(spec if isinstance(spec, Mapping) else read_spec(spec))
+    data = spec if isinstance(spec, Mapping) else read_spec(spec)
+    if is_saved(data):
+        program = compiled(data)
+        return Spec.model_validate(data['spec'], context=None if program is None else {COMPILED: program})
+    return Spec.model_validate(data)
 
 
 def emitted_name_errors(spec: Spec, program: Program) -> list[str]:
