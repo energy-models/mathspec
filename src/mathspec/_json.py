@@ -33,41 +33,62 @@ import datetime
 import functools
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Hashable, Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Final, TypedDict, TypeGuard, cast
 
 from mathspec import program as _program
 from mathspec._frozen import Frozen
 from mathspec.errors import SchemaError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from mathspec.program import Program
 
-COMPILED = object()
+type Node = list[str | int | float | bool | list[int]]
+"""One node as JSON writes it: its tag, then its scalar or the indices of earlier nodes."""
+
+
+class Stamp(TypedDict):
+    """The mathspec that saved a compiled spec."""
+
+    release: str
+    """Its version."""
+    source: str | None
+    """The [`digest`][] of its files, or ``None`` where it has no Python source."""
+
+
+class Table(TypedDict):
+    """A program as its nodes, the program being the last."""
+
+    nodes: list[Node]
+    """Each distinct value of the program once, children before parents."""
+
+
+class CompiledSpec(TypedDict):
+    """A spec with its program, as ``Spec.to_json()`` saves it."""
+
+    mathspec: Stamp
+    """The mathspec that saved it."""
+    spec: Mapping[str, object]
+    """The spec, as ``to_dict()`` returns it."""
+    program: Table
+    """The program compiled from the spec."""
+
+
+COMPILED: Final = object()
 """The context key of a program that ``Spec.model_validate`` takes in place of compiling."""
 
-KEYS = frozenset({'mathspec', 'spec', 'program'})
+KEYS: Final = CompiledSpec.__required_keys__
 """The top-level keys of a compiled spec, none of which is a section of a spec."""
 
-CLASSES: dict[str, type] = {
+CLASSES: Final[dict[str, type]] = {
     name: cls
     for name in _program.__all__
     if isinstance(cls := getattr(_program, name), type) and dataclasses.is_dataclass(cls)
 }
-FIELDS = {cls: tuple(f.name for f in dataclasses.fields(cls)) for cls in CLASSES.values()}
-
-_VALUES: dict[str, Callable[[object], object]] = {
-    'str': lambda v: v,
-    'int': lambda v: v,
-    'float': lambda v: v,
-    'bool': lambda v: v,
-    'date': lambda v: datetime.date.fromisoformat(cast('str', v)),
-    'datetime': lambda v: datetime.datetime.fromisoformat(cast('str', v)),
+FIELDS: Final[dict[type, tuple[str, ...]]] = {
+    cls: tuple(f.name for f in dataclasses.fields(cls)) for cls in CLASSES.values()
 }
-"""How each scalar node turns back into its value. The node of ``None`` is ``["null"]``."""
 
 
 def dumps(spec_data: Mapping[str, object], program: Program) -> str:
@@ -76,7 +97,7 @@ def dumps(spec_data: Mapping[str, object], program: Program) -> str:
 
     nodes = _Nodes()
     nodes.add(program)
-    compiled = {
+    compiled: CompiledSpec = {
         'mathspec': {'release': __version__, 'source': source()},
         'spec': spec_data,
         'program': {'nodes': nodes.nodes},
@@ -109,7 +130,7 @@ def digest(root: Path) -> str | None:
     return hashed.hexdigest()
 
 
-def read_compiled(path: Path) -> dict[str, object]:
+def read_compiled(path: Path) -> CompiledSpec:
     """Read the compiled spec at *path*, refused where it is not one.
 
     JSON is read with ``json.loads`` rather than as YAML, because a compiled
@@ -117,22 +138,27 @@ def read_compiled(path: Path) -> dict[str, object]:
     """
     rewrite = 'Write a spec as YAML, in a file named .yaml.'
     try:
-        data = json.loads(path.read_text(encoding='utf-8'))
+        data: object = json.loads(path.read_text(encoding='utf-8'))
     except json.JSONDecodeError as e:
         msg = f'{path}:{e.lineno}: {e.msg}, so the file is not a compiled spec that Spec.to_json() saves. {rewrite}'
         raise SchemaError(msg) from None
-    if not isinstance(data, dict) or not is_saved(cast('dict[str, object]', data)):
+    mapping: dict[str, object] = cast('dict[str, object]', data) if isinstance(data, dict) else {}
+    if not is_saved(mapping):
         msg = f'{path}: a .json file is a compiled spec that Spec.to_json() saves, and this one is not. {rewrite}'
         raise SchemaError(msg)
-    return cast('dict[str, object]', data)
+    return mapping
 
 
-def is_saved(data: Mapping[str, object]) -> bool:
-    """Whether *data* is a compiled spec rather than the sections of a spec."""
+def is_saved(data: Mapping[str, object]) -> TypeGuard[CompiledSpec]:
+    """Whether *data* has the keys of a compiled spec rather than the sections of a spec.
+
+    Only the keys are checked. [`saved_program`][] refuses a program that is
+    not one mathspec writes.
+    """
     return data.keys() == KEYS
 
 
-def saved_program(data: Mapping[str, object]) -> Program | None:
+def saved_program(data: CompiledSpec) -> Program | None:
     """The program a compiled spec states, or ``None`` where the installed files of mathspec did not save it.
 
     The release alone does not tell: an editable install keeps the version it
@@ -142,17 +168,12 @@ def saved_program(data: Mapping[str, object]) -> Program | None:
         SchemaError: The installed files saved the compiled spec, and its
             program is not a list of nodes that they write.
     """
-    stamp = data['mathspec']
+    stamp: object = data['mathspec']
     installed = source()
-    if (
-        installed is None
-        or not isinstance(stamp, Mapping)
-        or cast('Mapping[str, object]', stamp).get('source') != installed
-    ):
+    if installed is None or not isinstance(stamp, dict) or cast('dict[str, object]', stamp).get('source') != installed:
         return None
     try:
-        table = cast('Mapping[str, object]', data['program'])
-        return cast('Program', _build(cast('list[list[object]]', table['nodes'])))
+        return cast('Program', _build(data['program']['nodes']))
     except (KeyError, IndexError, TypeError, ValueError):
         msg = (
             'the program of the compiled spec is not one that mathspec writes. Load the spec it was saved from, '
@@ -165,8 +186,8 @@ class _Nodes:
     """The nodes being written: each distinct node once, children before parents."""
 
     def __init__(self) -> None:
-        self.nodes: list[list[object]] = []
-        self._index: dict[tuple[object, ...], int] = {}
+        self.nodes: list[Node] = []
+        self._index: dict[tuple[Hashable, ...], int] = {}
 
     def add(self, value: object) -> int:
         """The index of the node of *value*, written with every node it needs first."""
@@ -196,7 +217,7 @@ class _Nodes:
         items = tuple(self.add(getattr(value, name)) for name in names)
         return self._node((tag, *items), [tag, *items])
 
-    def _node(self, key: tuple[object, ...], node: list[object]) -> int:
+    def _node(self, key: tuple[Hashable, ...], node: Node) -> int:
         """The index of *node*, appended where no node has the same *key*.
 
         The key starts with the tag, which is the base type of a scalar, so ``1``,
@@ -210,27 +231,39 @@ class _Nodes:
         return index
 
 
-def _build(nodes: list[list[object]]) -> object:
+def _build(nodes: list[Node]) -> object:
     """The value of the last node, every node built in order.
 
     A node is built with its fields set directly and its ``__post_init__``
     skipped. The mathspec that saved the compiled spec ran each of them, and what
     one freezes or folds is written in its folded form.
+
+    Raises:
+        ValueError: A node has a shape that mathspec does not write.
     """
     built: list[object] = []
-    for tag, *items in nodes:
-        if tag == 'null':
-            built.append(None)
-        elif tag == 'tuple':
-            built.append(tuple(built[i] for i in cast('list[int]', items[0])))
-        elif tag == 'Mapping':
-            keys, values = cast('list[list[int]]', items)
-            built.append(Frozen({built[k]: built[v] for k, v in zip(keys, values, strict=True)}))
-        elif (scalar := _VALUES.get(cast('str', tag))) is not None:
-            built.append(scalar(items[0]))
-        else:
-            cls = CLASSES[cast('str', tag)]
-            node: object = object.__new__(cls)
-            node.__dict__.update(zip(FIELDS[cls], (built[cast('int', i)] for i in items), strict=True))
-            built.append(node)
+    for node in nodes:
+        match node:
+            case [str() as tag, *fields] if tag in CLASSES:
+                cls = CLASSES[tag]
+                value: object = object.__new__(cls)
+                value.__dict__.update(zip(FIELDS[cls], (built[i] for i in cast('list[int]', fields)), strict=True))
+                built.append(value)
+            case ['null']:
+                built.append(None)
+            case ['str', str() as scalar] | ['int', int() as scalar] | ['float', float() as scalar]:
+                built.append(scalar)
+            case ['bool', bool() as scalar]:
+                built.append(scalar)
+            case ['date', str() as text]:
+                built.append(datetime.date.fromisoformat(text))
+            case ['datetime', str() as text]:
+                built.append(datetime.datetime.fromisoformat(text))
+            case ['tuple', list() as items]:
+                built.append(tuple(built[i] for i in items))
+            case ['Mapping', list() as keys, list() as values]:
+                built.append(Frozen({built[k]: built[v] for k, v in zip(keys, values, strict=True)}))
+            case _:
+                msg = f'mathspec writes no node {node!r}.'
+                raise ValueError(msg)
     return built[-1]

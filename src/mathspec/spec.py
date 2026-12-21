@@ -1574,9 +1574,8 @@ class Spec(_StrictSpec):
         the spec compiled it from the spec.
         """
         context = info.context
-        if (
-            isinstance(context, Mapping)
-            and (program := cast('Mapping[object, object]', context).get(COMPILED)) is not None
+        if isinstance(context, Mapping) and isinstance(
+            program := cast('Mapping[object, object]', context).get(COMPILED), Program
         ):
             self.__dict__['program'] = program
             return self

@@ -743,7 +743,7 @@ def _entries(source: Source) -> dict[str, object]:
         return source.to_dict()
     if isinstance(source, Mapping):
         return dict(source)
-    return read_spec(source)
+    return dict(read_spec(source))
 
 
 def _mapping(value: object) -> dict[str, object]:

@@ -35,6 +35,8 @@ _BOOL_1_2 = re.compile(r'^(?:true|True|TRUE|false|False|FALSE)$')
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     # Typed as SafeLoader: typeshed declares CSafeLoader unconditionally, and a PyYAML without libyaml lacks it.
     _BaseLoader = yaml.SafeLoader
 else:
@@ -93,7 +95,7 @@ def read_yaml(path: Path | str) -> dict[str, object]:
     return parse_yaml(Path(path).read_text(encoding='utf-8'), str(path))
 
 
-def read_spec(spec: str | Path) -> dict[str, object]:
+def read_spec(spec: str | Path) -> Mapping[str, object]:
     """A spec from a file or from its text — a newline decides which a ``str`` is.
 
     A [`Path`][] names a file, and so does a ``str`` with no
