@@ -64,7 +64,7 @@ class _Stamp(datetime.datetime):
     ],
 )
 def test_a_scalar_of_a_subclass_is_saved_as_its_base_type(value):
-    """A row tagged with the subclass's own name was one the reader refused (#1158)."""
+    """A node tagged with the subclass's own name was one the reader refused (#1158)."""
     nodes = _json._Nodes()
     nodes.add(value)
     back = _json._build(json.loads(json.dumps(nodes.nodes)))
@@ -85,7 +85,7 @@ def test_a_saved_example_loads_as_the_spec_and_program_it_was_saved_from(path, e
 
 
 def test_a_saved_program_keeps_dates_signed_zeros_and_the_type_of_each_number(tmp_path):
-    """Python holds ``1 == 1.0 == True`` and ``0.0 == -0.0``, so a row shared by equality would change a value's type."""
+    """Python holds ``1 == 1.0 == True`` and ``0.0 == -0.0``, so a node shared by equality would change a value's type."""
     spec = to_spec(SCALARS)
     back = to_spec(_saved(spec, tmp_path))
     assert repr(back.program) == repr(spec.program), 'every value comes back as its own type'
