@@ -145,13 +145,14 @@ class _StrictSpec(BaseModel):
     _label: ClassVar[str]
 
     @model_serializer(mode='wrap')
-    def _set_fields(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+    def _set_fields(self, handler: SerializerFunctionWrapHandler) -> dict[str, Data]:
         """The fields the input set, a default it wrote out included, so a spec writes back what its file wrote.
 
         The canonical form dumps with ``exclude_defaults``, which leaves a
         default out whether the input set it or not.
         """
-        return _as_set(self, cast('dict[str, object]', handler(self)))
+        written: dict[str, Data] = handler(self)
+        return _as_set(self, written)
 
     @model_validator(mode='before')
     @classmethod
@@ -173,6 +174,9 @@ class _StrictSpec(BaseModel):
             )
         return data
 
+
+type Data = str | int | float | bool | list[Data] | dict[str, Data] | None
+"""Plain data, as [`Spec.to_dict`][] returns it: what both JSON and YAML write."""
 
 Formulation = Literal['piecewise', 'sos']
 """A section of formulations: entries that [`Spec.expand`][] expands into ordinary entries."""
@@ -196,7 +200,7 @@ _VARIABLE_MISSING_SCHEMA: dict[str, object] = {'anyOf': [{'enum': ['absent']}, {
 _WORDS = ', '.join(get_args(LabelMissing))
 
 
-def _as_set(model: BaseModel, written: dict[str, object]) -> dict[str, object]:
+def _as_set(model: BaseModel, written: dict[str, Data]) -> dict[str, Data]:
     """*written* cut to the fields *model*'s input set, less a null and an empty mapping, which say nothing.
 
     An entry is a value inside a field rather than a field, so ``generator:
@@ -1453,7 +1457,7 @@ class Spec(_StrictSpec):
         return data
 
     @model_serializer(mode='wrap')
-    def _drop_absence(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+    def _drop_absence(self, handler: SerializerFunctionWrapHandler) -> dict[str, Data]:
         """Absence is not serialised: a null, an empty mapping, a section declaring nothing, each part dropping its own.
 
         An empty list stays, being a value rather than an absence (``dims:
@@ -1462,11 +1466,13 @@ class Spec(_StrictSpec):
         the file wrote it or not, so a written file states the language it is
         read in.
         """
-        return {'version': self.version, **_as_set(self, cast('dict[str, object]', handler(self)))}
+        written: dict[str, Data] = handler(self)
+        return {'version': self.version, **_as_set(self, written)}
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> dict[str, Data]:
         """The spec as plain data. ``to_spec(m.to_dict())`` reproduces it."""
-        return self.model_dump()
+        data: dict[str, Data] = self.model_dump()
+        return data
 
     def to_yaml(self, *, canonical: bool = False) -> str:
         """The file a reviewer reads — including for a spec that never had one.
