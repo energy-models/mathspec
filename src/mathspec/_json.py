@@ -108,6 +108,24 @@ def digest(root: Path) -> str | None:
     return hashed.hexdigest()
 
 
+def read_document(path: Path) -> dict[str, object]:
+    """Read the saved document at *path*, refused where it is not one.
+
+    JSON is read with ``json.loads`` rather than as YAML, because a saved
+    document parses in a thirtieth of the time (#1158). A spec is never JSON.
+    """
+    rewrite = 'Write a spec as YAML, in a file named .yaml.'
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+    except json.JSONDecodeError as e:
+        msg = f'{path}:{e.lineno}: {e.msg}, so the file is not a document that Spec.to_json() saves. {rewrite}'
+        raise SchemaError(msg) from None
+    if not isinstance(data, dict) or not is_saved(cast('dict[str, object]', data)):
+        msg = f'{path}: a .json file is a document that Spec.to_json() saves, and this one is not. {rewrite}'
+        raise SchemaError(msg)
+    return cast('dict[str, object]', data)
+
+
 def is_saved(data: Mapping[str, object]) -> bool:
     """Whether *data* is a saved document rather than the sections of a spec."""
     return data.keys() == KEYS

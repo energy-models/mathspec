@@ -492,8 +492,8 @@ Save the document again after you upgrade mathspec.
     only from a source that you would take a compiled program from.
     `to_spec(json.loads(text)['spec'])` compiles the spec of any other document.
 
-`to_spec` reads a file whose name ends in `.json` as JSON, and any other file
-as YAML.
+A spec is YAML. `to_spec` reads a file whose name ends in `.json` only as a
+document that `to_json()` saved, and refuses any other.
 
 ## Comparing two specs
 

@@ -63,7 +63,7 @@ def to_spec(spec: str | Path | Mapping[str, object] | Spec) -> Spec:
         spec: A path — a [`Path`][], or a ``str`` with no newline in it —
             the YAML text itself as a ``str`` with one, a mapping, or a
             loaded [`Spec`][]. A file whose name ends in ``.json`` is read
-            as JSON, and any other file as YAML.
+            as a saved document, and any other file as YAML.
 
     Returns:
         The spec *as the file declares it*, ``piecewise:`` intact.

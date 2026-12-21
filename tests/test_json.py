@@ -190,27 +190,18 @@ def test_a_saved_program_mathspec_does_not_write_is_refused():
         to_spec(document)
 
 
-def test_a_spec_file_named_json_reads_a_number_as_json_writes_it(tmp_path):
-    """YAML reads ``1e-05``, which ``json.dumps`` writes for 0.00001, as a string."""
-    path = tmp_path / 'spec.json'
-    path.write_text(json.dumps({'variables': {'p': {'dims': [], 'bounds': {'lower': 0.00001}}}}), encoding='utf-8')
-    assert '1e-05' in path.read_text(encoding='utf-8'), 'the file writes the number in exponent form'
-    assert to_spec(path).variables['p'].bounds.lower == 0.00001
-
-
 @pytest.mark.parametrize(
     ('text', 'message'),
     [
-        pytest.param(
-            '{"variables": {"p": {}}, "variables": {}}', "duplicate key 'variables' in one object", id='a-key-twice'
-        ),
-        pytest.param('{"variables": {"p": {"bounds": {"lower": NaN}}}}', 'NaN is not a JSON number', id='nan'),
-        pytest.param('{"variables": ', ':1: Expecting value. Write the file as JSON', id='not-json'),
-        pytest.param('[1, 2]', 'the file holds a list, not a mapping of sections', id='a-list'),
+        pytest.param('{"variables": {"p": {"dims": []}}}', 'a .json file is a document', id='a-spec'),
+        pytest.param('[1, 2]', 'a .json file is a document', id='a-list'),
+        pytest.param('variables: {p: {dims: []}}', ':1: Expecting value, so the file is not a document', id='yaml'),
     ],
 )
-def test_a_spec_file_named_json_is_refused_where_it_is_not_a_json_spec(text, message, tmp_path):
+def test_a_json_file_that_is_not_a_saved_document_is_refused(text, message, tmp_path):
+    """A spec is YAML, so a .json file is only ever a document that to_json() saved."""
     path = tmp_path / 'spec.json'
     path.write_text(text, encoding='utf-8')
-    with pytest.raises(SchemaError, match=re.escape(message)):
+    with pytest.raises(SchemaError, match=re.escape(message)) as refused:
         to_spec(path)
+    assert str(refused.value).endswith('Write a spec as YAML, in a file named .yaml.'), 'the refusal names the rewrite'
