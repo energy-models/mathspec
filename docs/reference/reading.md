@@ -464,6 +464,38 @@ writes a description of two or more sentences as a folded block (`>-`), with
 one sentence on each line. A YAML parser reads the line breaks back as single
 spaces. `to_yaml(canonical=True)` writes the same layout.
 
+## `to_json`
+
+`spec.to_json()` returns the compiled spec as JSON: the spec with its
+program. `to_spec` loads a compiled spec without compiling the spec again. A
+tool that loads the same spec on every run can save the compiled spec once and
+load it in place of the files.
+
+```python
+with open('curve.json', 'w', encoding='utf-8') as file:
+    file.write(spec.to_json())
+to_spec('curve.json') == spec  # True
+```
+
+Loading `examples/pypsa.yaml` and expanding it takes about 170 ms, and loading
+the compiled spec of its expansion about 14 ms
+([#1158](https://github.com/energy-models/mathspec/pull/1158)).
+
+`to_spec` takes the saved program as written only where the installed
+mathspec has the same source files as the mathspec that saved the compiled
+spec. Anywhere else, `to_spec` compiles the spec again, at the speed of a
+file. Save the compiled spec again after you upgrade mathspec.
+
+!!! warning
+
+    `to_spec` does not check a saved program against its spec. Load a compiled
+    spec only from a source that you would take a compiled program from.
+    `to_spec(json.loads(text)['spec'])` compiles the spec of any other.
+
+A spec file is YAML. `to_spec` reads a file whose name ends in `.json` only
+as a compiled spec that `to_json()` saved, and refuses any other. A compiled
+spec loads from no other input, such as its text or a mapping.
+
 ## Comparing two specs
 
 `to_yaml(canonical=True)` writes the **canonical form**, which is one fixed

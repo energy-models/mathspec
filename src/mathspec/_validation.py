@@ -21,11 +21,13 @@ from __future__ import annotations
 import re
 from collections import Counter
 from collections.abc import Mapping
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from mathspec._dimensions import aliased, keyed, members_declared, overlaps, shared_refusal, spreads
 from mathspec._expression_resolver import NUMERIC_DTYPES
 from mathspec._grammar import NAME, NAME_RULE, columns_of, is_lexical_name, parse
+from mathspec._json import COMPILED, read_compiled, saved_program
 from mathspec._messages import listed, unordered
 from mathspec._operators import OPERATOR_NAMES
 from mathspec._piecewise import Emitted as EmittedCurve
@@ -34,13 +36,12 @@ from mathspec._resolution import dimension_tables_of, labels_of
 from mathspec._sos import Emitted as EmittedSet
 from mathspec._sos import coefficients
 from mathspec._syntax import FunctionCallNode, NameNode
-from mathspec._yaml import read_spec
+from mathspec._yaml import is_text, read_spec
 from mathspec.errors import SchemaError, did_you_mean
 from mathspec.spec import MissingBySpec, Spec
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Sequence
-    from pathlib import Path
 
     from mathspec._syntax import ColumnsNode
     from mathspec.program import DimensionTable, Program
@@ -54,10 +55,16 @@ def to_spec(spec: str | Path | Mapping[str, object] | Spec) -> Spec:
     rule one entry is held to against the others, every expression and
     condition, and every macro template.
 
+    A compiled spec that [`Spec.to_json`][mathspec.spec.Spec.to_json] saved
+    loads from a file whose name ends in ``.json``, and from nothing else. It
+    loads without the compile where the installed mathspec has the files that
+    saved it, and with it otherwise.
+
     Args:
-        spec: A YAML path — a [`Path`][], or a ``str`` with no
-            newline in it — the YAML text itself as a ``str`` with one, a
-            mapping, or a loaded [`Spec`][].
+        spec: A path — a [`Path`][], or a ``str`` with no newline in it —
+            the YAML text itself as a ``str`` with one, a mapping, or a
+            loaded [`Spec`][]. A file whose name ends in ``.json`` is read
+            as a compiled spec, and any other file as YAML.
 
     Returns:
         The spec *as the file declares it*, ``piecewise:`` intact.
@@ -72,7 +79,13 @@ def to_spec(spec: str | Path | Mapping[str, object] | Spec) -> Spec:
         raise SchemaError(msg)
     if isinstance(spec, Spec):
         return spec
-    return Spec.model_validate(spec if isinstance(spec, Mapping) else read_spec(spec))
+    if isinstance(spec, Mapping):
+        return Spec.model_validate(spec)
+    if not is_text(spec) and Path(spec).suffix == '.json':
+        compiled = read_compiled(Path(spec))
+        program = saved_program(compiled)
+        return Spec.model_validate(compiled['spec'], context=None if program is None else {COMPILED: program})
+    return Spec.model_validate(read_spec(spec))
 
 
 def emitted_name_errors(spec: Spec, program: Program) -> list[str]:

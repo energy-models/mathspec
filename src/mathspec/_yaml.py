@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING, TypeGuard, override
 
 import yaml
 
@@ -104,12 +104,17 @@ def read_spec(spec: str | Path) -> dict[str, object]:
         FileNotFoundError: A ``str`` with no newline that names no file — a
             one-line text is told to end with one.
     """
-    if isinstance(spec, str) and '\n' not in spec and not Path(spec).is_file():
+    if is_text(spec):
+        return parse_yaml(spec, 'YAML text')
+    if isinstance(spec, str) and not Path(spec).is_file():
         msg = f'no file named {spec!r}. End YAML text with a newline, or pass a Path for a file.'
         raise FileNotFoundError(msg)
-    if isinstance(spec, Path) or '\n' not in spec:
-        return read_yaml(Path(spec))
-    return parse_yaml(spec, 'YAML text')
+    return read_yaml(Path(spec))
+
+
+def is_text(spec: str | Path) -> TypeGuard[str]:
+    """Whether *spec* is the text of a spec rather than the name of a file: a ``str`` with a newline, which no path holds."""
+    return isinstance(spec, str) and '\n' in spec
 
 
 def parse_yaml(text: str, origin: str = '<string>') -> dict[str, object]:
