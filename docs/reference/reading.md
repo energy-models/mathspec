@@ -485,7 +485,7 @@ to_spec('curve.json').program == program  # True
 
 Loading `examples/pypsa.yaml` and expanding it takes about 200 ms. Loading
 the document that `to_json()` writes for the expanded spec takes about 11 ms
-([#PR](https://github.com/energy-models/mathspec/pull/PR)).
+([#1158](https://github.com/energy-models/mathspec/pull/1158)).
 
 ### What `to_spec` checks in a document
 

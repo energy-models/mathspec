@@ -12,6 +12,8 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 
 ## Upcoming version
 
+- A spec saved as JSON loads without a compile. `spec.to_json()` saves the spec with its program, and under the release that saved it, `to_spec` loads the saved `examples/pypsa.yaml` 18 times as fast as the YAML ([#1158](https://github.com/energy-models/mathspec/pull/1158)).
+
 ## 0.5.0a2 (2026-12-18)
 
 **This alpha will not load every file written for 0.5.0a1 or 0.4.x.**

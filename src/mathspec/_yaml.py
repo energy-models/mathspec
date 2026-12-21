@@ -95,7 +95,7 @@ def read_json(path: Path) -> dict[str, object]:
     """Read *path* off disk as JSON, refusing what [`parse_yaml`][] refuses in a YAML file.
 
     JSON is read with its own parser rather than as YAML, for two reasons. A
-    saved document parses in a thirtieth of the time (#PR), and ``1e-05``,
+    saved document parses in a thirtieth of the time (#1158), and ``1e-05``,
     which ``json.dumps`` writes, is a number in JSON and a string in YAML.
     """
     origin = str(path)
