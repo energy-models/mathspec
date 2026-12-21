@@ -499,6 +499,18 @@ compiles a file. So a document loads wherever its spec loads. A copy of
 mathspec that is not installed as a package has the release `unknown`, and
 `to_spec` compiles every document that it loads there.
 
+A document is as trustworthy as whoever wrote it. Reading JSON runs no code,
+and `to_spec` builds only the nodes of the [Program API](program.md). It
+refuses a row that mathspec does not write. A well-formed program that does
+not match its spec still loads as written, and every tool reads the program.
+So load a document only from a source that you would take a compiled program
+from, such as a file that your own tool saved. For a document from anyone
+else, `to_spec(json.loads(text)['spec'])` compiles the spec that it contains.
+
+A document does not change when the files that it was saved from change. A
+tool that saves one keys it by those files and by the release, and saves it
+again when either changes.
+
 `to_spec` reads a file whose name ends in `.json` as JSON, and any other file
 as YAML.
 
