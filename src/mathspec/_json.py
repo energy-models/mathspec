@@ -198,9 +198,23 @@ class _Nodes:
     def __init__(self) -> None:
         self.nodes: list[Node] = []
         self._index: dict[tuple[Hashable, ...], int] = {}
+        self._added: dict[int, int] = {}
 
     def add(self, value: Value) -> int:
         """The index of the node of *value*, written with every node it needs first."""
+        index = self._added.get(id(value))
+        if index is None:
+            index = self._added[id(value)] = self._add(value)
+        return index
+
+    def _add(self, value: Value) -> int:
+        """The index of the node of *value*, for a value [`add`][] has not met yet.
+
+        ``add`` keys each value it has met by its ``id``, so a subtree that the
+        program shares is walked once rather than once for each parent, which made
+        a save five times as slow (#1158). An ``id`` stays unique while the walk
+        runs because the program holds every value it reaches.
+        """
         if value is None:
             return self._node(('null',), ['null'])
         if isinstance(value, float):
