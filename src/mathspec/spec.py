@@ -1496,14 +1496,15 @@ class Spec(_StrictSpec):
     def to_json(self) -> str:
         """The spec and its program as one JSON document, which [`to_spec`][mathspec.to_spec] loads without a compile.
 
-        The document is the release of mathspec that wrote it, [`to_dict`][],
-        and [`program`][] as a table of rows. Under that release, ``to_spec``
-        takes the program as written and checks only the keys and types of
-        the spec. Under any other release, it compiles the spec as it
-        compiles a file, so the document loads wherever the spec does.
+        The document is the release of mathspec that wrote it with a digest
+        of its files, [`to_dict`][], and [`program`][] as a table of rows.
+        Where the installed mathspec has the same files, ``to_spec`` takes
+        the program as written and checks only the keys and types of the
+        spec. Anywhere else, it compiles the spec as it compiles a file, so
+        the document loads wherever the spec does.
         ``to_spec(spec.to_json()) == spec``, and the program it returns is
-        equal to this one. One spec written by one release gives the same
-        text every time.
+        equal to this one. One copy of mathspec gives the same text every
+        time it saves one spec.
 
         The program is not checked against the spec on that load. A document
         is one mathspec wrote, and an edit to it goes into the spec it came
@@ -1580,7 +1581,7 @@ class Spec(_StrictSpec):
         rows a curve states are held to the language when [`expand`][]
         writes them out, since an expansion is a spec like any other.
 
-        A program in the context under ``COMPILED`` is taken as this spec's own, unchecked: the release that saved it with
+        A program in the context under ``COMPILED`` is taken as this spec's own, unchecked: the mathspec that saved it with
         the spec compiled it from the spec.
         """
         context = info.context

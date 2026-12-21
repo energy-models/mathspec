@@ -56,8 +56,8 @@ def to_spec(spec: str | Path | Mapping[str, object] | Spec) -> Spec:
     condition, and every macro template.
 
     A document that [`Spec.to_json`][mathspec.spec.Spec.to_json] wrote
-    loads without the compile when the installed release of mathspec wrote
-    it, and with it otherwise.
+    loads without the compile where the installed mathspec has the files that
+    wrote it, and with it otherwise.
 
     Args:
         spec: A path — a [`Path`][], or a ``str`` with no newline in it —

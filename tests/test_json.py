@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""A spec saved as JSON with its program, and loaded back without a compile under the release that saved it."""
+"""A spec saved as JSON with its program, and loaded back without a compile by the mathspec that saved it."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 import mathspec
-from mathspec import to_spec
+from mathspec import _json, to_spec
 from mathspec.errors import SchemaError
 from tests.fixtures import EXAMPLES, SPECS
 
@@ -90,21 +90,66 @@ def _emptied(spec: Spec) -> dict[str, object]:
     return document
 
 
-def test_a_document_another_release_saved_is_compiled_from_its_spec():
+@pytest.mark.parametrize(
+    'stamp',
+    [
+        pytest.param({'release': mathspec.__version__, 'source': 'other files'}, id='the-same-release-other-files'),
+        pytest.param(mathspec.__version__, id='a-release-without-a-digest'),
+    ],
+)
+def test_a_document_other_files_saved_is_compiled_from_its_spec(stamp):
+    """An editable install keeps the release it was installed at while its files change, so the release proves nothing."""
     spec = to_spec(EXAMPLES / 'dispatch.yaml')
     document = _emptied(spec)
-    document['mathspec'] = f'not {mathspec.__version__}'
+    document['mathspec'] = stamp
     assert to_spec(document).program == spec.program
 
 
-def test_a_document_saved_where_the_release_is_unknown_is_compiled_from_its_spec(monkeypatch):
-    """A tree that is not installed reads as ``unknown`` whatever it contains, so the name proves nothing."""
-    monkeypatch.setattr(mathspec, '__version__', 'unknown')
+def test_a_mathspec_without_its_source_compiles_every_document(monkeypatch):
+    """Two builds that ship no Python source would share a digest, so neither has one."""
+    monkeypatch.setattr(_json, 'source', lambda: None)
     spec = to_spec(EXAMPLES / 'dispatch.yaml')
     assert to_spec(_emptied(spec)).program == spec.program
 
 
-def test_the_installed_release_takes_the_saved_program_as_written():
+def _package(root: Path, files: dict[str, str]) -> Path:
+    """*root* with each file of *files*, keyed by its path relative to *root*."""
+    for name, text in files.items():
+        path = root / name
+        assert path.resolve().is_relative_to(root.resolve()), f'{name} stays under the package root'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding='utf-8')
+    return root
+
+
+@pytest.mark.parametrize(
+    ('before', 'after'),
+    [
+        pytest.param({'a.py': 'x = 1'}, {'a.py': 'x = 2'}, id='an-edit'),
+        pytest.param({'a.py': 'x = 1'}, {'b.py': 'x = 1'}, id='a-rename'),
+        pytest.param({'a.py': 'x', 'b.py': 'y'}, {'a.py': 'xb.py\0y'}, id='one-file-whose-bytes-spell-two'),
+        pytest.param({'a.py': 'x = 1'}, {'a.py': 'x = 1', 'README.md': 'notes'}, id='a-file-that-is-not-python'),
+    ],
+)
+def test_a_change_to_the_files_of_mathspec_changes_its_digest(before, after, tmp_path):
+    first = _json.digest(_package(tmp_path / 'before', before))
+    assert first is not None
+    assert first != _json.digest(_package(tmp_path / 'after', after))
+
+
+def test_the_digest_leaves_out_what_running_mathspec_writes(tmp_path):
+    root = _package(tmp_path, {'a.py': 'x = 1'})
+    first = _json.digest(root)
+    _package(root, {'__pycache__/a.cpython-314.pyc': 'compiled', 'sub/__pycache__/b.cpython-314.pyc': 'compiled'})
+    assert (root / '__pycache__' / 'a.cpython-314.pyc').is_file(), 'the compiled file is under the package root'
+    assert _json.digest(root) == first, '__pycache__ is not part of the digest'
+
+
+def test_a_package_without_python_source_has_no_digest(tmp_path):
+    assert _json.digest(_package(tmp_path, {'py.typed': '', 'README.md': 'notes'})) is None
+
+
+def test_the_mathspec_that_saved_a_document_takes_its_program_as_written():
     """The program is not compiled again, so a program saved beside another spec is the one that comes back."""
     document = json.loads(to_spec(EXAMPLES / 'dispatch.yaml').to_json())
     other = to_spec(EXAMPLES / 'sparse.yaml')

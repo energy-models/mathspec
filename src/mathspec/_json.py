@@ -4,12 +4,13 @@
 
 """A spec and its program as one JSON document, so a load can skip the compile.
 
-The document has three keys. ``mathspec`` is the release that wrote it,
-``spec`` is [`to_dict`][mathspec.spec.Spec.to_dict], and ``program`` is the
-compiled [`Program`][mathspec.program.Program] as a table of rows:
+The document has three keys. ``mathspec`` is the release that wrote it and
+a digest of that release's files, ``spec`` is
+[`to_dict`][mathspec.spec.Spec.to_dict], and ``program`` is the compiled
+[`Program`][mathspec.program.Program] as a table of rows:
 
 ```json
-{"mathspec": "0.5.0", "spec": {"version": 0, "...": "..."},
+{"mathspec": {"release": "0.5.0", "source": "3f1c…"}, "spec": {"version": 0, "...": "..."},
  "program": {"fields": {"Sum": ["operand", "over", "dims"], "...": []},
              "rows": [["str", "generator"], ["tuple", [0]], ["Sum", 5, 1, 1], "..."]}}
 ```
@@ -20,17 +21,20 @@ program is the last one. A node is one row, written once however often the
 program uses it, and ``fields`` names the items of each node's row in order.
 ``1``, ``1.0`` and ``true`` are three rows, and so are ``0.0`` and ``-0.0``.
 
-A document stands for a compiled program only under the release that wrote
-it. Under any other release, [`to_spec`][mathspec.to_spec] compiles the
-``spec`` again, as it would compile the file it came from.
+A document stands for a compiled program only where the installed mathspec
+has the files that wrote it. Anywhere else, [`to_spec`][mathspec.to_spec]
+compiles the ``spec`` again, as it would compile the file it came from.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import datetime
+import functools
+import hashlib
 import json
 from collections.abc import Mapping
+from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from mathspec import program as _program
@@ -73,11 +77,36 @@ def dumps(spec_data: Mapping[str, object], program: Program) -> str:
     rows = _Rows()
     rows.add(program)
     document = {
-        'mathspec': __version__,
+        'mathspec': {'release': __version__, 'source': source()},
         'spec': spec_data,
         'program': {'fields': rows.fields, 'rows': rows.rows},
     }
     return json.dumps(document, separators=(',', ':'), allow_nan=False)
+
+
+@functools.cache
+def source() -> str | None:
+    """The ``digest`` of the installed package, computed once per process."""
+    return digest(Path(__file__).parent)
+
+
+def digest(root: Path) -> str | None:
+    """The SHA-256 digest of every file under *root*, or ``None`` where it has no Python source to read.
+
+    Each file adds its path, its length and its bytes, so a file renamed or
+    moved changes the digest. ``__pycache__`` is left out, since running the
+    package writes it. A build that ships no ``.py`` files has no digest,
+    since two such builds would share one.
+    """
+    files = sorted(path for path in root.rglob('*') if path.is_file() and '__pycache__' not in path.parts)
+    if not any(path.suffix == '.py' for path in files):
+        return None
+    hashed = hashlib.sha256()
+    for path in files:
+        content = path.read_bytes()
+        hashed.update(f'{path.relative_to(root).as_posix()}\0{len(content)}\0'.encode())
+        hashed.update(content)
+    return hashed.hexdigest()
 
 
 def is_saved(data: Mapping[str, object]) -> bool:
@@ -86,18 +115,22 @@ def is_saved(data: Mapping[str, object]) -> bool:
 
 
 def compiled(data: Mapping[str, object]) -> Program | None:
-    """The program a saved document states, or ``None`` where another release, or no installed one, wrote it.
+    """The program a saved document states, or ``None`` where the installed files of mathspec did not write it.
 
-    A release reads as ``unknown`` where mathspec is not installed as a
-    package, and two such trees may differ, so their documents are compiled.
+    The release alone does not tell: an editable install keeps the version it
+    was installed at while its files change.
 
     Raises:
-        SchemaError: The installed release wrote the document, and its
-            program is not a table of rows that this release writes.
+        SchemaError: The installed files wrote the document, and its program
+            is not a table of rows that they write.
     """
-    from mathspec import __version__
-
-    if __version__ == 'unknown' or data['mathspec'] != __version__:
+    stamp = data['mathspec']
+    installed = source()
+    if (
+        installed is None
+        or not isinstance(stamp, Mapping)
+        or cast('Mapping[str, object]', stamp).get('source') != installed
+    ):
         return None
     try:
         table = cast('Mapping[str, object]', data['program'])
@@ -165,7 +198,7 @@ def _build(rows: list[list[object]]) -> object:
     """The value of the last row, every row built in order.
 
     A node is built with its fields set directly and its ``__post_init__``
-    skipped. The release that wrote the document ran each of them, and what
+    skipped. The mathspec that wrote the document ran each of them, and what
     one freezes or folds is written in its folded form.
     """
     built: list[object] = []

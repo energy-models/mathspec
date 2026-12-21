@@ -467,8 +467,8 @@ spaces. `to_yaml(canonical=True)` writes the same layout.
 ## `to_json`
 
 `spec.to_json()` returns the spec and its program as one JSON document.
-When the installed release of mathspec wrote the document, `to_spec` loads it
-without compiling the spec again. A tool that loads the same spec on every
+When the installed mathspec has the files that wrote the document, `to_spec`
+loads it without compiling the spec again. A tool that loads the same spec on every
 run, such as a framework that merges its fragments, can save the document once
 and load it in place of the files.
 
@@ -489,15 +489,18 @@ the document that `to_json()` writes for the expanded spec takes about 11 ms
 
 ### What `to_spec` checks in a document
 
-Under the release that wrote the document, `to_spec` checks the keys and the
-types of the spec, as it does for any file, and takes the program as written.
+Where the installed mathspec has the files that wrote the document, `to_spec`
+checks the keys and the types of the spec, as it does for any file, and takes
+the program as written.
 It does not check the program against the spec. To change a document, change
 the spec that it was saved from, and save the spec again.
 
-Under any other release, `to_spec` compiles the spec in the document, as it
-compiles a file. So a document loads wherever its spec loads. A copy of
-mathspec that is not installed as a package has the release `unknown`, and
-`to_spec` compiles every document that it loads there.
+Anywhere else, `to_spec` compiles the spec in the document, as it compiles a
+file. So a document loads wherever its spec loads. mathspec compares a digest
+of its own files rather than its release, because an editable install keeps
+the release that it was installed at while its files change. A build of
+mathspec without its Python source has no digest, and compiles every
+document.
 
 A document is as trustworthy as whoever wrote it. Reading JSON runs no code,
 and `to_spec` builds only the nodes of the [Program API](program.md). It
@@ -508,8 +511,8 @@ from, such as a file that your own tool saved. For a document from anyone
 else, `to_spec(json.loads(text)['spec'])` compiles the spec that it contains.
 
 A document does not change when the files that it was saved from change. A
-tool that saves one keys it by those files and by the release, and saves it
-again when either changes.
+tool that saves one keys it by those files, and saves it again when they
+change.
 
 `to_spec` reads a file whose name ends in `.json` as JSON, and any other file
 as YAML.
@@ -518,11 +521,11 @@ as YAML.
 
 A document has three keys:
 
-| Key        | Value                                                              |
-| ---------- | ------------------------------------------------------------------ |
-| `mathspec` | the release of mathspec that wrote the document, such as `"0.5.0"` |
-| `spec`     | the spec, as `to_dict()` returns it                                |
-| `program`  | the program, as a table of rows                                    |
+| Key        | Value                                                                                                                      |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `mathspec` | the mathspec that wrote the document: its release as `release`, and the SHA-256 digest of its files as `source`, or `null` |
+| `spec`     | the spec, as `to_dict()` returns it                                                                                        |
+| `program`  | the program, as a table of rows                                                                                            |
 
 The `program` has two keys. `rows` is a list of rows, and `fields` lists the
 fields of each class of node that a row builds. A row is a list whose first
@@ -542,8 +545,8 @@ program is the last row.
 Each class of node is a class of the [Program API](program.md), which lists
 its fields. mathspec writes each distinct row once, so a node that the
 program uses in many places is one row. `1`, `1.0` and `true` are three rows,
-and so are `0.0` and `-0.0`. One release writes the same text each time it
-saves one spec.
+and so are `0.0` and `-0.0`. One copy of mathspec writes the same text each
+time it saves one spec.
 
 ## Comparing two specs
 
