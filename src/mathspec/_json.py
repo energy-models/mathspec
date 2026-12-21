@@ -11,14 +11,15 @@ a digest of that release's files, ``spec`` is
 
 ```json
 {"mathspec": {"release": "0.5.0", "source": "3f1c…"}, "spec": {"version": 0, "...": "..."},
- "program": {"nodes": [["str", "generator"], ["tuple", [0]], ["Sum", 5, 1, 1], "..."]}}
+ "program": {"nodes": [["str", "generator"], ["tuple", [0]], ["Sum", [5, 1, 1]], "..."]}}
 ```
 
 A node is one value of the program: a node of the Program API, a tuple, a
-mapping or a scalar. It is a list whose first item is its tag, and every
-other item is the index of an earlier node, so a reader builds the nodes in
-order and the program is the last one. A value the program uses in many
-places is one node, with its items in the order of its fields.
+mapping or a scalar. It is a list whose first item is its tag. A scalar node
+then has the scalar. Every other node has a list of indices of earlier nodes,
+in the order of its fields, and a mapping has two, its keys and its values.
+So a reader builds the nodes in order, and the program is the last one. A
+value the program uses in many places is one node.
 ``1``, ``1.0`` and ``true`` are three nodes, and so are ``0.0`` and ``-0.0``.
 
 The saved program is taken as written only where the installed mathspec
@@ -35,14 +36,20 @@ import hashlib
 import json
 from collections.abc import Hashable, Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, TypedDict, TypeGuard, cast
+from typing import TYPE_CHECKING, Final, TypedDict, TypeGuard
 
 from mathspec import program as _program
 from mathspec._frozen import Frozen
 from mathspec.errors import SchemaError
+from mathspec.program import Program
 
 if TYPE_CHECKING:
-    from mathspec.program import Program
+    from _typeshed import DataclassInstance
+
+type Value = (
+    str | int | float | bool | datetime.date | tuple[Value, ...] | Mapping[Value, Value] | DataclassInstance | None
+)
+"""A value that a program holds: a node of the Program API, or what one of its fields holds."""
 
 type Node = list[str | int | float | bool | list[int]]
 """One node as JSON writes it: its tag, then its scalar or the indices of earlier nodes."""
@@ -81,13 +88,13 @@ COMPILED: Final = object()
 KEYS: Final = CompiledSpec.__required_keys__
 """The top-level keys of a compiled spec, none of which is a section of a spec."""
 
-CLASSES: Final[dict[str, type]] = {
+CLASSES: Final[dict[str, type[DataclassInstance]]] = {
     name: cls
     for name in _program.__all__
     if isinstance(cls := getattr(_program, name), type) and dataclasses.is_dataclass(cls)
 }
-FIELDS: Final[dict[type, tuple[str, ...]]] = {
-    cls: tuple(f.name for f in dataclasses.fields(cls)) for cls in CLASSES.values()
+FIELDS: Final[dict[str, tuple[str, ...]]] = {
+    name: tuple(f.name for f in dataclasses.fields(cls)) for name, cls in CLASSES.items()
 }
 
 
@@ -142,11 +149,10 @@ def read_compiled(path: Path) -> CompiledSpec:
     except json.JSONDecodeError as e:
         msg = f'{path}:{e.lineno}: {e.msg}, so the file is not a compiled spec that Spec.to_json() saves. {rewrite}'
         raise SchemaError(msg) from None
-    mapping: dict[str, object] = cast('dict[str, object]', data) if isinstance(data, dict) else {}
-    if not is_saved(mapping):
+    if not isinstance(data, dict) or not is_saved(data):
         msg = f'{path}: a .json file is a compiled spec that Spec.to_json() saves, and this one is not. {rewrite}'
         raise SchemaError(msg)
-    return mapping
+    return data
 
 
 def is_saved(data: Mapping[str, object]) -> TypeGuard[CompiledSpec]:
@@ -170,16 +176,20 @@ def saved_program(data: CompiledSpec) -> Program | None:
     """
     stamp: object = data['mathspec']
     installed = source()
-    if installed is None or not isinstance(stamp, dict) or cast('dict[str, object]', stamp).get('source') != installed:
+    if installed is None or not isinstance(stamp, dict) or stamp.get('source') != installed:
         return None
     try:
-        return cast('Program', _build(data['program']['nodes']))
+        program = _build(data['program']['nodes'])
+        if not isinstance(program, Program):
+            msg = 'the last node of a program is a Program.'
+            raise ValueError(msg)
     except (KeyError, IndexError, TypeError, ValueError):
         msg = (
             'the program of the compiled spec is not one that mathspec writes. Load the spec it was saved from, '
             'and save it again with to_json().'
         )
         raise SchemaError(msg) from None
+    return program
 
 
 class _Nodes:
@@ -189,7 +199,7 @@ class _Nodes:
         self.nodes: list[Node] = []
         self._index: dict[tuple[Hashable, ...], int] = {}
 
-    def add(self, value: object) -> int:
+    def add(self, value: Value) -> int:
         """The index of the node of *value*, written with every node it needs first."""
         if value is None:
             return self._node(('null',), ['null'])
@@ -205,17 +215,15 @@ class _Nodes:
             items = tuple(self.add(item) for item in value)
             return self._node(('tuple', items), ['tuple', list(items)])
         if isinstance(value, Mapping):
-            pairs = cast('Mapping[object, object]', value)
-            keys = tuple(self.add(key) for key in pairs)
-            values = tuple(self.add(v) for v in pairs.values())
+            keys = tuple(self.add(key) for key in value)
+            values = tuple(self.add(v) for v in value.values())
             return self._node(('Mapping', keys, values), ['Mapping', list(keys), list(values)])
-        names = FIELDS.get(type(value))
-        if names is None:
-            msg = f'a program holds a {type(value).__name__}, which a compiled spec has no node for.'
-            raise TypeError(msg)
         tag = type(value).__name__
-        items = tuple(self.add(getattr(value, name)) for name in names)
-        return self._node((tag, *items), [tag, *items])
+        if CLASSES.get(tag) is not type(value):
+            msg = f'a program holds a {tag}, which a compiled spec has no node for.'
+            raise TypeError(msg)
+        items = tuple(self.add(getattr(value, name)) for name in FIELDS[tag])
+        return self._node((tag, items), [tag, list(items)])
 
     def _node(self, key: tuple[Hashable, ...], node: Node) -> int:
         """The index of *node*, appended where no node has the same *key*.
@@ -231,7 +239,7 @@ class _Nodes:
         return index
 
 
-def _build(nodes: list[Node]) -> object:
+def _build(nodes: list[Node]) -> Value:
     """The value of the last node, every node built in order.
 
     A node is built with its fields set directly and its ``__post_init__``
@@ -241,13 +249,13 @@ def _build(nodes: list[Node]) -> object:
     Raises:
         ValueError: A node has a shape that mathspec does not write.
     """
-    built: list[object] = []
+    built: list[Value] = []
     for node in nodes:
         match node:
-            case [str() as tag, *fields] if tag in CLASSES:
+            case [str() as tag, list() as fields] if tag in CLASSES:
                 cls = CLASSES[tag]
-                value: object = object.__new__(cls)
-                value.__dict__.update(zip(FIELDS[cls], (built[i] for i in cast('list[int]', fields)), strict=True))
+                value = cls.__new__(cls)
+                value.__dict__.update(zip(FIELDS[tag], (built[i] for i in fields), strict=True))
                 built.append(value)
             case ['null']:
                 built.append(None)
