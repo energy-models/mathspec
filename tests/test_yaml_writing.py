@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 import mathspec as ms
@@ -105,3 +107,12 @@ def test_every_spec_written_back_out_reads_as_itself(path):
     """A folded description reads back as the one-line string it was, so the spec is equal, not merely alike."""
     spec = ms.to_spec(path)
     assert ms.to_spec(spec.to_yaml()) == spec
+
+
+@pytest.mark.parametrize('expand', [pytest.param(False, id='as-written'), pytest.param(True, id='expanded')])
+@pytest.mark.parametrize('path', SPECS, ids=lambda path: path.stem)
+def test_a_spec_as_plain_data_has_only_the_types_json_writes(path, expand):
+    """JSON writes a tuple as a list, a key as a str, and no date, so plain data it gives back unchanged is ``Data``."""
+    spec = ms.to_spec(path)
+    data = (spec.expand() if expand else spec).to_dict()
+    assert json.loads(json.dumps(data)) == data

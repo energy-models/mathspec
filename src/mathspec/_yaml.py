@@ -34,6 +34,8 @@ _BOOL_1_2 = re.compile(r'^(?:true|True|TRUE|false|False|FALSE)$')
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     # Typed as SafeLoader: typeshed declares CSafeLoader unconditionally, and a PyYAML without libyaml lacks it.
     _BaseLoader = yaml.SafeLoader
 else:
@@ -244,7 +246,7 @@ _Dumper.add_representer(list, _sequence)
 _Dumper.add_representer(dict, _mapping)
 
 
-def dump_yaml(data: dict[str, object]) -> str:
+def dump_yaml(data: Mapping[str, object]) -> str:
     """*data* as YAML text, in the one layout every spec this package writes shares.
 
     A list, and a mapping of numbers and names, is written on one line when

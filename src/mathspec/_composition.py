@@ -236,7 +236,7 @@ def _fragment(name: str, source: Source) -> Spec:
         raise type(e)(msg) from None
 
 
-def _one_version(read: Mapping[str, dict[str, object]]) -> int:
+def _one_version(read: Mapping[str, Mapping[str, object]]) -> int:
     """The language version every fragment is written against."""
     declared = {name: cast('int', sections['version']) for name, sections in read.items()}
     if len(set(declared.values())) > 1:
@@ -248,12 +248,12 @@ def _one_version(read: Mapping[str, dict[str, object]]) -> int:
     return next(iter(declared.values()), 0)
 
 
-def _author_of(read: Mapping[str, dict[str, object]], section: str, key: str) -> str:
+def _author_of(read: Mapping[str, Mapping[str, object]], section: str, key: str) -> str:
     """The first fragment declaring *key* under *section*, for a message that names both sides."""
     return next(name for name, sections in read.items() if key in _mapping(sections.get(section)))
 
 
-def _said(read: Mapping[str, dict[str, object]], section: str, key: str) -> object:
+def _said(read: Mapping[str, Mapping[str, object]], section: str, key: str) -> object:
     """The first description of *key* under *section*, in the order the fragments are given in."""
     return next(
         (
@@ -324,7 +324,7 @@ def _restates(section: str, declared: object, restated: dict[str, object], *, as
 
 
 def _agreed(
-    read: Mapping[str, dict[str, object]],
+    read: Mapping[str, Mapping[str, object]],
     section: str,
     label: str,
     repair: str,
@@ -373,7 +373,7 @@ def _ordered(section: str, kept: object, entry: object) -> object:
     return kept
 
 
-def _claimed(read: Mapping[str, dict[str, object]], section: str) -> dict[str, object]:
+def _claimed(read: Mapping[str, Mapping[str, object]], section: str) -> dict[str, object]:
     """One section of owned entries, a name claimed twice being the refusal."""
     merged: dict[str, object] = {}
     for name, sections in read.items():
@@ -406,7 +406,7 @@ def _adds(sections: Mapping[str, object], key: str) -> str | None:
     return cast('str | None', _as_mapping(_mapping(sections.get('expressions')).get(key)).get('adds_to'))
 
 
-def _terms(read: Mapping[str, dict[str, object]], key: str) -> list[tuple[str, str]]:
+def _terms(read: Mapping[str, Mapping[str, object]], key: str) -> list[tuple[str, str]]:
     """Every term the fragments add to *key*, with the fragment that adds it, in the order they are given in."""
     return [
         (name, term)
@@ -420,7 +420,7 @@ def _summed(
     loaded: Mapping[str, Spec],
     merged: Mapping[str, object],
     readings: Mapping[str, object],
-    read: Mapping[str, dict[str, object]],
+    read: Mapping[str, Mapping[str, object]],
 ) -> dict[str, object]:
     """Every name a fragment adds a term to, its body the definer's followed by every term by name.
 
@@ -456,7 +456,7 @@ def _summed(
     return summed
 
 
-def _undeclared(read: Mapping[str, dict[str, object]], merged: Mapping[str, object], key: str, adder: str) -> None:
+def _undeclared(read: Mapping[str, Mapping[str, object]], merged: Mapping[str, object], key: str, adder: str) -> None:
     """Refuse a term on a name a fragment declares as something a term cannot follow, naming what declares it.
 
     A named expression of that name is what the term adds to, whatever else
@@ -581,7 +581,7 @@ def _without(entry: object, field: str) -> object:
 
 
 def _folded(
-    read: Mapping[str, dict[str, object]],
+    read: Mapping[str, Mapping[str, object]],
     merged: Mapping[str, object],
     loaded: Mapping[str, Spec],
     readings: Mapping[str, dict[str, object]],
@@ -611,13 +611,13 @@ def _folded(
     return left
 
 
-def _reader_of(read: Mapping[str, dict[str, object]], kind: str, key: str) -> str:
+def _reader_of(read: Mapping[str, Mapping[str, object]], kind: str, key: str) -> str:
     """The first fragment reading *key* under ``given: {kind}:``."""
     return next(name for name, sections in read.items() if key in _mapping(_mapping(sections.get('given')).get(kind)))
 
 
 def _fits(
-    read: Mapping[str, dict[str, object]],
+    read: Mapping[str, Mapping[str, object]],
     loaded: Mapping[str, Spec],
     kind: str,
     key: str,
@@ -673,7 +673,7 @@ def _definer_frame(loaded: Mapping[str, Spec], key: str) -> frozenset[str]:
 READ_KINDS = ('parameters', 'variables', 'expressions', 'conditions')
 
 
-def _same_kind(read: Mapping[str, dict[str, object]], merged: Mapping[str, object], kind: str, key: str) -> None:
+def _same_kind(read: Mapping[str, Mapping[str, object]], merged: Mapping[str, object], kind: str, key: str) -> None:
     """Refuse a given entry whose name a sibling introduces as another kind of thing."""
     if kind not in READ_KINDS:
         return
@@ -686,7 +686,7 @@ def _same_kind(read: Mapping[str, dict[str, object]], merged: Mapping[str, objec
             )
 
 
-def _one_objective(read: Mapping[str, dict[str, object]]) -> object | None:
+def _one_objective(read: Mapping[str, Mapping[str, object]]) -> object | None:
     """The objective the one fragment that sets it wrote, or ``None`` where none sets one.
 
     A composed spec has one objective, so a second is a collision like a name
@@ -733,7 +733,7 @@ def override(base: Source, patches: Sequence[Source]) -> Spec:
     return to_spec(result)
 
 
-def _entries(source: Source) -> dict[str, object]:
+def _entries(source: Source) -> Mapping[str, object]:
     """A patch as the mapping it declares, whatever shape it arrived in.
 
     Deliberately not [`to_spec`][mathspec.to_spec]: a patch carrying a
@@ -807,9 +807,9 @@ def _and_list(names: Iterable[str]) -> str:
     return f'{", ".join(spelled[:-1])} and {spelled[-1]}'
 
 
-def _lay_over(base: dict[str, object], patch: dict[str, object], name: str) -> dict[str, object]:
+def _lay_over(base: Mapping[str, object], patch: Mapping[str, object], name: str) -> dict[str, object]:
     """One patch over one base, a section at a time, the base left as it was."""
-    laid = dict(base)
+    laid: dict[str, object] = dict(base)
     for key, value in patch.items():
         if key == 'given':
             laid[key] = _given(_mapping(laid.get(key)), _section(value, key, name), name)
