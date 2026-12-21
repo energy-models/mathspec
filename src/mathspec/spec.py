@@ -164,7 +164,7 @@ class _StrictSpec(BaseModel):
         """
         if not isinstance(data, dict):
             return data
-        known = set(cls.model_fields)
+        known = cls.model_fields
         unknown = [k for k in data if isinstance(k, str) and k not in known]
         if unknown:
             raise ValueError(
