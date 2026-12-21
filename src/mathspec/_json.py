@@ -145,7 +145,7 @@ def read_compiled(path: Path) -> CompiledSpec:
     """
     rewrite = 'Write a spec as YAML, in a file named .yaml.'
     try:
-        data: object = json.loads(path.read_text(encoding='utf-8'))
+        data: object = json.loads(path.read_bytes())
     except json.JSONDecodeError as e:
         msg = f'{path}:{e.lineno}: {e.msg}, so the file is not a compiled spec that Spec.to_json() saves. {rewrite}'
         raise SchemaError(msg) from None
@@ -269,7 +269,7 @@ def _build(nodes: list[Node]) -> Value:
             case [str() as tag, list() as fields] if tag in CLASSES:
                 cls = CLASSES[tag]
                 value = cls.__new__(cls)
-                value.__dict__.update(zip(FIELDS[tag], (built[i] for i in fields), strict=True))
+                value.__dict__.update(zip(FIELDS[tag], [built[i] for i in fields], strict=True))
                 built.append(value)
             case ['null']:
                 built.append(None)
