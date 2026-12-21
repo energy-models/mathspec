@@ -28,8 +28,7 @@ from typing import TYPE_CHECKING, override
 
 import yaml
 
-from mathspec._json import read_document
-
+from mathspec._json import read_compiled
 from mathspec.errors import SchemaError
 
 _BOOL_1_2 = re.compile(r'^(?:true|True|TRUE|false|False|FALSE)$')
@@ -100,8 +99,8 @@ def read_spec(spec: str | Path) -> dict[str, object]:
     A [`Path`][] names a file, and so does a ``str`` with no
     newline in it, since no path holds one; a ``str`` with a newline is the
     YAML itself, which every file and every ``to_yaml()`` ends with. A file
-    whose name ends in ``.json`` is read as the document ``Spec.to_json()``
-    writes. Nothing else is read off the content and nothing is read off the
+    whose name ends in ``.json`` is read as the compiled spec
+    ``Spec.to_json()`` saves. Nothing else is read off the content and nothing is read off the
     disk to decide.
 
     Raises:
@@ -113,7 +112,7 @@ def read_spec(spec: str | Path) -> dict[str, object]:
         raise FileNotFoundError(msg)
     if isinstance(spec, Path) or '\n' not in spec:
         path = Path(spec)
-        return read_document(path) if path.suffix == '.json' else read_yaml(path)
+        return read_compiled(path) if path.suffix == '.json' else read_yaml(path)
     return parse_yaml(spec, 'YAML text')
 
 

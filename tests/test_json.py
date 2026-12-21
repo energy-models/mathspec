@@ -61,9 +61,9 @@ class _Stamp(datetime.datetime):
 )
 def test_a_scalar_of_a_subclass_is_saved_as_its_base_type(value):
     """A row tagged with the subclass's own name was one the reader refused (#1158)."""
-    rows = _json._Rows()
-    rows.add(value)
-    back = _json._build(json.loads(json.dumps(rows.rows)))
+    nodes = _json._Nodes()
+    nodes.add(value)
+    back = _json._build(json.loads(json.dumps(nodes.nodes)))
     assert back == value
     assert type(back) is next(base for base in (bool, str, datetime.datetime) if isinstance(value, base))
 
@@ -101,7 +101,7 @@ def test_a_saved_program_keeps_dates_signed_zeros_and_the_type_of_each_number(tm
         pytest.param(lambda text, path: to_spec(json.loads(text)), id='a-mapping'),
     ],
 )
-def test_a_saved_document_loads_through_every_door_of_to_spec(load, tmp_path):
+def test_a_compiled_spec_loads_through_every_door_of_to_spec(load, tmp_path):
     spec = to_spec(EXAMPLES / 'dispatch.yaml')
     path = _saved(spec, tmp_path)
     back = load(path.read_text(encoding='utf-8'), path)
@@ -110,10 +110,10 @@ def test_a_saved_document_loads_through_every_door_of_to_spec(load, tmp_path):
 
 
 def _emptied(spec: Spec) -> dict[str, object]:
-    """The saved document of *spec* with no rows, so only a compile can give it its program."""
-    document = json.loads(spec.to_json())
-    document['program']['rows'] = []
-    return document
+    """The compiled spec of *spec* with no nodes, so only a compile can give it its program."""
+    compiled = json.loads(spec.to_json())
+    compiled['program']['nodes'] = []
+    return compiled
 
 
 @pytest.mark.parametrize(
@@ -123,15 +123,15 @@ def _emptied(spec: Spec) -> dict[str, object]:
         pytest.param(mathspec.__version__, id='a-release-without-a-digest'),
     ],
 )
-def test_a_document_other_files_saved_is_compiled_from_its_spec(stamp):
+def test_a_compiled_spec_other_files_saved_is_compiled_again(stamp):
     """An editable install keeps the release it was installed at while its files change, so the release proves nothing."""
     spec = to_spec(EXAMPLES / 'dispatch.yaml')
-    document = _emptied(spec)
-    document['mathspec'] = stamp
-    assert to_spec(document).program == spec.program
+    compiled = _emptied(spec)
+    compiled['mathspec'] = stamp
+    assert to_spec(compiled).program == spec.program
 
 
-def test_a_mathspec_without_its_source_compiles_every_document(monkeypatch):
+def test_a_mathspec_without_its_source_compiles_every_compiled_spec(monkeypatch):
     """Two builds that ship no Python source would share a digest, so neither has one."""
     monkeypatch.setattr(_json, 'source', lambda: None)
     spec = to_spec(EXAMPLES / 'dispatch.yaml')
@@ -175,31 +175,33 @@ def test_a_package_without_python_source_has_no_digest(tmp_path):
     assert _json.digest(_package(tmp_path, {'py.typed': '', 'README.md': 'notes'})) is None
 
 
-def test_the_mathspec_that_saved_a_document_takes_its_program_as_written():
+def test_the_mathspec_that_saved_a_compiled_spec_takes_its_program_as_written():
     """The program is not compiled again, so a program saved beside another spec is the one that comes back."""
-    document = json.loads(to_spec(EXAMPLES / 'dispatch.yaml').to_json())
+    compiled = json.loads(to_spec(EXAMPLES / 'dispatch.yaml').to_json())
     other = to_spec(EXAMPLES / 'sparse.yaml')
-    document['program'] = json.loads(other.to_json())['program']
-    assert to_spec(document).program == other.program
+    compiled['program'] = json.loads(other.to_json())['program']
+    assert to_spec(compiled).program == other.program
 
 
 def test_a_saved_program_mathspec_does_not_write_is_refused():
-    document = json.loads(to_spec(EXAMPLES / 'dispatch.yaml').to_json())
-    document['program']['rows'] = [['Sum', 7]]
+    compiled = json.loads(to_spec(EXAMPLES / 'dispatch.yaml').to_json())
+    compiled['program']['nodes'] = [['Sum', 7]]
     with pytest.raises(SchemaError, match=re.escape('not one that mathspec writes. Load the spec it was saved from')):
-        to_spec(document)
+        to_spec(compiled)
 
 
 @pytest.mark.parametrize(
     ('text', 'message'),
     [
-        pytest.param('{"variables": {"p": {"dims": []}}}', 'a .json file is a document', id='a-spec'),
-        pytest.param('[1, 2]', 'a .json file is a document', id='a-list'),
-        pytest.param('variables: {p: {dims: []}}', ':1: Expecting value, so the file is not a document', id='yaml'),
+        pytest.param('{"variables": {"p": {"dims": []}}}', 'a .json file is a compiled spec', id='a-spec'),
+        pytest.param('[1, 2]', 'a .json file is a compiled spec', id='a-list'),
+        pytest.param(
+            'variables: {p: {dims: []}}', ':1: Expecting value, so the file is not a compiled spec', id='yaml'
+        ),
     ],
 )
-def test_a_json_file_that_is_not_a_saved_document_is_refused(text, message, tmp_path):
-    """A spec is YAML, so a .json file is only ever a document that to_json() saved."""
+def test_a_json_file_that_is_not_a_compiled_spec_is_refused(text, message, tmp_path):
+    """A spec file is YAML, so a .json file is only ever a compiled spec that to_json() saved."""
     path = tmp_path / 'spec.json'
     path.write_text(text, encoding='utf-8')
     with pytest.raises(SchemaError, match=re.escape(message)) as refused:

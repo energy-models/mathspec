@@ -69,7 +69,8 @@ A column is one variable at one coordinate, so a variable indexed over
 To compile a spec is to turn it into its [program](#program). `to_spec`
 compiles the spec in the same call that loads the file. When `to_spec`
 compiles the spec, mathspec checks every rule that the file alone settles
-([how mathspec works](../about/overview.md)).
+([how mathspec works](../about/overview.md)). A compiled spec is a spec with
+its program, which `spec.to_json()` saves ([`to_json`](reading.md#to_json)).
 
 ## Condition
 

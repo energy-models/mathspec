@@ -12,8 +12,8 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 
 ## Upcoming version
 
-- `spec.to_json()` saves a spec with its program, which `to_spec` loads 18 times as fast as the YAML ([#1158](https://github.com/energy-models/mathspec/pull/1158)).
-- A spec is YAML. `to_spec` reads a `.json` file only as a saved spec, so rename a `.json` spec to `.yaml` ([#1158](https://github.com/energy-models/mathspec/pull/1158)).
+- `spec.to_json()` saves a compiled spec, the spec with its program, which `to_spec` loads 18 times as fast as the YAML ([#1158](https://github.com/energy-models/mathspec/pull/1158)).
+- A spec file is YAML. `to_spec` reads a `.json` file only as a compiled spec, so rename a `.json` spec to `.yaml` ([#1158](https://github.com/energy-models/mathspec/pull/1158)).
 
 ## 0.5.0a2 (2026-12-18)
 

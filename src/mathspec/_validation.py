@@ -55,15 +55,15 @@ def to_spec(spec: str | Path | Mapping[str, object] | Spec) -> Spec:
     rule one entry is held to against the others, every expression and
     condition, and every macro template.
 
-    A document that [`Spec.to_json`][mathspec.spec.Spec.to_json] wrote
+    A compiled spec that [`Spec.to_json`][mathspec.spec.Spec.to_json] saved
     loads without the compile where the installed mathspec has the files that
-    wrote it, and with it otherwise.
+    saved it, and with it otherwise.
 
     Args:
         spec: A path — a [`Path`][], or a ``str`` with no newline in it —
             the YAML text itself as a ``str`` with one, a mapping, or a
             loaded [`Spec`][]. A file whose name ends in ``.json`` is read
-            as a saved document, and any other file as YAML.
+            as a compiled spec, and any other file as YAML.
 
     Returns:
         The spec *as the file declares it*, ``piecewise:`` intact.

@@ -1494,7 +1494,7 @@ class Spec(_StrictSpec):
         return dump_yaml(self.to_dict())
 
     def to_json(self) -> str:
-        """The spec and its program as one JSON document, which [`to_spec`][mathspec.to_spec] loads without a compile.
+        """The compiled spec as JSON: the spec with its program, which [`to_spec`][mathspec.to_spec] loads without a compile.
 
         ``to_spec(spec.to_json()) == spec``. [Reading a spec](reading.md#to_json) describes when ``to_spec`` takes
         the saved program as written.

@@ -2,26 +2,27 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""A spec and its program as one JSON document, so a load can skip the compile.
+"""A compiled spec as JSON: the spec and its program, so a load can skip the compile.
 
-The document has three keys. ``mathspec`` is the release that wrote it and
+A compiled spec has three keys. ``mathspec`` is the release that wrote it and
 a digest of that release's files, ``spec`` is
 [`to_dict`][mathspec.spec.Spec.to_dict], and ``program`` is the compiled
-[`Program`][mathspec.program.Program] as a list of rows:
+[`Program`][mathspec.program.Program] as a list of nodes:
 
 ```json
 {"mathspec": {"release": "0.5.0", "source": "3f1c…"}, "spec": {"version": 0, "...": "..."},
- "program": {"rows": [["str", "generator"], ["tuple", [0]], ["Sum", 5, 1, 1], "..."]}}
+ "program": {"nodes": [["str", "generator"], ["tuple", [0]], ["Sum", 5, 1, 1], "..."]}}
 ```
 
-A row is a list whose first item is its tag. Every other item of a row is
-the index of an earlier row, so a reader builds the rows in order and the
-program is the last one. A node is one row, written once however often the
-program uses it, with its items in the order of the node's fields.
-``1``, ``1.0`` and ``true`` are three rows, and so are ``0.0`` and ``-0.0``.
+A node is one value of the program: a node of the Program API, a tuple, a
+mapping or a scalar. It is a list whose first item is its tag, and every
+other item is the index of an earlier node, so a reader builds the nodes in
+order and the program is the last one. A value the program uses in many
+places is one node, with its items in the order of its fields.
+``1``, ``1.0`` and ``true`` are three nodes, and so are ``0.0`` and ``-0.0``.
 
-A document stands for a compiled program only where the installed mathspec
-has the files that wrote it. Anywhere else, [`to_spec`][mathspec.to_spec]
+The saved program is taken as written only where the installed mathspec
+has the files that saved it. Anywhere else, [`to_spec`][mathspec.to_spec]
 compiles the ``spec`` again, as it would compile the file it came from.
 """
 
@@ -49,14 +50,14 @@ COMPILED = object()
 """The context key of a program that ``Spec.model_validate`` takes in place of compiling."""
 
 KEYS = frozenset({'mathspec', 'spec', 'program'})
-"""The top-level keys of a saved document, none of which is a section of a spec."""
+"""The top-level keys of a compiled spec, none of which is a section of a spec."""
 
-NODES: dict[str, type] = {
+CLASSES: dict[str, type] = {
     name: cls
     for name in _program.__all__
     if isinstance(cls := getattr(_program, name), type) and dataclasses.is_dataclass(cls)
 }
-FIELDS = {cls: tuple(f.name for f in dataclasses.fields(cls)) for cls in NODES.values()}
+FIELDS = {cls: tuple(f.name for f in dataclasses.fields(cls)) for cls in CLASSES.values()}
 
 _VALUES: dict[str, Callable[[object], object]] = {
     'str': lambda v: v,
@@ -66,21 +67,21 @@ _VALUES: dict[str, Callable[[object], object]] = {
     'date': lambda v: datetime.date.fromisoformat(cast('str', v)),
     'datetime': lambda v: datetime.datetime.fromisoformat(cast('str', v)),
 }
-"""How each scalar row turns back into its value. A row of ``None`` is ``["null"]``."""
+"""How each scalar node turns back into its value. The node of ``None`` is ``["null"]``."""
 
 
 def dumps(spec_data: Mapping[str, object], program: Program) -> str:
-    """The saved document of a spec, given as its ``to_dict()``, and its program."""
+    """The compiled spec of a spec, given as its ``to_dict()``, and its program, as JSON text."""
     from mathspec import __version__
 
-    rows = _Rows()
-    rows.add(program)
-    document = {
+    nodes = _Nodes()
+    nodes.add(program)
+    compiled = {
         'mathspec': {'release': __version__, 'source': source()},
         'spec': spec_data,
-        'program': {'rows': rows.rows},
+        'program': {'nodes': nodes.nodes},
     }
-    return json.dumps(document, separators=(',', ':'), allow_nan=False)
+    return json.dumps(compiled, separators=(',', ':'), allow_nan=False)
 
 
 @functools.cache
@@ -108,38 +109,38 @@ def digest(root: Path) -> str | None:
     return hashed.hexdigest()
 
 
-def read_document(path: Path) -> dict[str, object]:
-    """Read the saved document at *path*, refused where it is not one.
+def read_compiled(path: Path) -> dict[str, object]:
+    """Read the compiled spec at *path*, refused where it is not one.
 
-    JSON is read with ``json.loads`` rather than as YAML, because a saved
-    document parses in a thirtieth of the time (#1158). A spec is never JSON.
+    JSON is read with ``json.loads`` rather than as YAML, because a compiled
+    spec parses in a thirtieth of the time (#1158). A spec is never JSON.
     """
     rewrite = 'Write a spec as YAML, in a file named .yaml.'
     try:
         data = json.loads(path.read_text(encoding='utf-8'))
     except json.JSONDecodeError as e:
-        msg = f'{path}:{e.lineno}: {e.msg}, so the file is not a document that Spec.to_json() saves. {rewrite}'
+        msg = f'{path}:{e.lineno}: {e.msg}, so the file is not a compiled spec that Spec.to_json() saves. {rewrite}'
         raise SchemaError(msg) from None
     if not isinstance(data, dict) or not is_saved(cast('dict[str, object]', data)):
-        msg = f'{path}: a .json file is a document that Spec.to_json() saves, and this one is not. {rewrite}'
+        msg = f'{path}: a .json file is a compiled spec that Spec.to_json() saves, and this one is not. {rewrite}'
         raise SchemaError(msg)
     return cast('dict[str, object]', data)
 
 
 def is_saved(data: Mapping[str, object]) -> bool:
-    """Whether *data* is a saved document rather than the sections of a spec."""
+    """Whether *data* is a compiled spec rather than the sections of a spec."""
     return data.keys() == KEYS
 
 
 def saved_program(data: Mapping[str, object]) -> Program | None:
-    """The program a saved document states, or ``None`` where the installed files of mathspec did not write it.
+    """The program a compiled spec states, or ``None`` where the installed files of mathspec did not save it.
 
     The release alone does not tell: an editable install keeps the version it
     was installed at while its files change.
 
     Raises:
-        SchemaError: The installed files wrote the document, and its program
-            is not a table of rows that they write.
+        SchemaError: The installed files saved the compiled spec, and its
+            program is not a list of nodes that they write.
     """
     stamp = data['mathspec']
     installed = source()
@@ -151,73 +152,73 @@ def saved_program(data: Mapping[str, object]) -> Program | None:
         return None
     try:
         table = cast('Mapping[str, object]', data['program'])
-        return cast('Program', _build(cast('list[list[object]]', table['rows'])))
+        return cast('Program', _build(cast('list[list[object]]', table['nodes'])))
     except (KeyError, IndexError, TypeError, ValueError):
         msg = (
-            'the program of the saved document is not one that mathspec writes. Load the spec it was saved from, '
-            'and write the document again with to_json().'
+            'the program of the compiled spec is not one that mathspec writes. Load the spec it was saved from, '
+            'and save it again with to_json().'
         )
         raise SchemaError(msg) from None
 
 
-class _Rows:
-    """The row table being written: each distinct row once, children before parents."""
+class _Nodes:
+    """The nodes being written: each distinct node once, children before parents."""
 
     def __init__(self) -> None:
-        self.rows: list[list[object]] = []
+        self.nodes: list[list[object]] = []
         self._index: dict[tuple[object, ...], int] = {}
 
     def add(self, value: object) -> int:
-        """The index of the row that states *value*, written with every row it needs first."""
+        """The index of the node of *value*, written with every node it needs first."""
         if value is None:
-            return self._row(('null',), ['null'])
+            return self._node(('null',), ['null'])
         if isinstance(value, float):
-            return self._row(('float', repr(value)), ['float', value])
+            return self._node(('float', repr(value)), ['float', value])
         if isinstance(value, bool | int | str):
             tag = 'bool' if isinstance(value, bool) else 'int' if isinstance(value, int) else 'str'
-            return self._row((tag, value), [tag, value])
+            return self._node((tag, value), [tag, value])
         if isinstance(value, datetime.date):
             tag, text = 'datetime' if isinstance(value, datetime.datetime) else 'date', value.isoformat()
-            return self._row((tag, text), [tag, text])
+            return self._node((tag, text), [tag, text])
         if isinstance(value, tuple):
             items = tuple(self.add(item) for item in value)
-            return self._row(('tuple', items), ['tuple', list(items)])
+            return self._node(('tuple', items), ['tuple', list(items)])
         if isinstance(value, Mapping):
             pairs = cast('Mapping[object, object]', value)
             keys = tuple(self.add(key) for key in pairs)
             values = tuple(self.add(v) for v in pairs.values())
-            return self._row(('Mapping', keys, values), ['Mapping', list(keys), list(values)])
+            return self._node(('Mapping', keys, values), ['Mapping', list(keys), list(values)])
         names = FIELDS.get(type(value))
         if names is None:
-            msg = f'a program holds a {type(value).__name__}, which a saved document has no row for.'
+            msg = f'a program holds a {type(value).__name__}, which a compiled spec has no node for.'
             raise TypeError(msg)
         tag = type(value).__name__
         items = tuple(self.add(getattr(value, name)) for name in names)
-        return self._row((tag, *items), [tag, *items])
+        return self._node((tag, *items), [tag, *items])
 
-    def _row(self, key: tuple[object, ...], row: list[object]) -> int:
-        """The index of *row*, appended where no row has the same *key*.
+    def _node(self, key: tuple[object, ...], node: list[object]) -> int:
+        """The index of *node*, appended where no node has the same *key*.
 
         The key starts with the tag, which is the base type of a scalar, so ``1``,
-        ``1.0`` and ``True`` are three rows. A float is keyed by its ``repr``,
+        ``1.0`` and ``True`` are three nodes. A float is keyed by its ``repr``,
         so ``-0.0`` and ``0.0`` are two.
         """
         index = self._index.get(key)
         if index is None:
-            index = self._index[key] = len(self.rows)
-            self.rows.append(row)
+            index = self._index[key] = len(self.nodes)
+            self.nodes.append(node)
         return index
 
 
-def _build(rows: list[list[object]]) -> object:
-    """The value of the last row, every row built in order.
+def _build(nodes: list[list[object]]) -> object:
+    """The value of the last node, every node built in order.
 
     A node is built with its fields set directly and its ``__post_init__``
-    skipped. The mathspec that wrote the document ran each of them, and what
+    skipped. The mathspec that saved the compiled spec ran each of them, and what
     one freezes or folds is written in its folded form.
     """
     built: list[object] = []
-    for tag, *items in rows:
+    for tag, *items in nodes:
         if tag == 'null':
             built.append(None)
         elif tag == 'tuple':
@@ -228,7 +229,7 @@ def _build(rows: list[list[object]]) -> object:
         elif (scalar := _VALUES.get(cast('str', tag))) is not None:
             built.append(scalar(items[0]))
         else:
-            cls = NODES[cast('str', tag)]
+            cls = CLASSES[cast('str', tag)]
             node: object = object.__new__(cls)
             node.__dict__.update(zip(FIELDS[cls], (built[cast('int', i)] for i in items), strict=True))
             built.append(node)

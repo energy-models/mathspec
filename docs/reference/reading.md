@@ -466,10 +466,10 @@ spaces. `to_yaml(canonical=True)` writes the same layout.
 
 ## `to_json`
 
-`spec.to_json()` returns the spec and its program as one JSON document, which
-`to_spec` loads without compiling the spec again. A tool that loads the same
-spec on every run can save the document once and load it in place of the
-files.
+`spec.to_json()` returns the compiled spec as JSON: the spec with its
+program. `to_spec` loads a compiled spec without compiling the spec again. A
+tool that loads the same spec on every run can save the compiled spec once and
+load it in place of the files.
 
 ```python
 with open('curve.json', 'w', encoding='utf-8') as file:
@@ -478,22 +478,22 @@ to_spec('curve.json') == spec  # True
 ```
 
 Loading `examples/pypsa.yaml` and expanding it takes about 200 ms, and loading
-the document of the expanded spec about 11 ms
+the compiled spec of its expansion about 11 ms
 ([#1158](https://github.com/energy-models/mathspec/pull/1158)).
 
 `to_spec` takes the saved program as written only where the installed
-mathspec has the same source files as the one that saved the document.
-Anywhere else, it compiles the spec in the document, at the speed of a file.
-Save the document again after you upgrade mathspec.
+mathspec has the same source files as the mathspec that saved the compiled
+spec. Anywhere else, `to_spec` compiles the spec again, at the speed of a
+file. Save the compiled spec again after you upgrade mathspec.
 
 !!! warning
 
-    `to_spec` does not check a saved program against its spec. Load a document
-    only from a source that you would take a compiled program from.
-    `to_spec(json.loads(text)['spec'])` compiles the spec of any other document.
+    `to_spec` does not check a saved program against its spec. Load a compiled
+    spec only from a source that you would take a compiled program from.
+    `to_spec(json.loads(text)['spec'])` compiles the spec of any other.
 
-A spec is YAML. `to_spec` reads a file whose name ends in `.json` only as a
-document that `to_json()` saved, and refuses any other.
+A spec file is YAML. `to_spec` reads a file whose name ends in `.json` only
+as a compiled spec that `to_json()` saved, and refuses any other.
 
 ## Comparing two specs
 
