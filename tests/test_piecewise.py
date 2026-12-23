@@ -11,6 +11,7 @@ methods exist, and which gates an entry will accept.
 
 from __future__ import annotations
 
+import copy
 import re
 from typing import get_args
 
@@ -75,6 +76,8 @@ LP = varied(
 )
 #: The values tables of a curve under a ragged ``where:``, which stop where the curve stops.
 RAGGED = {'parameters.bp_x.missing': 0, 'parameters.bp_y.missing': 0}
+#: The values tables of a curve that may miss a row, so the curve asks the data for each breakpoint.
+ABSENT = {'parameters.bp_x.missing': 'absent', 'parameters.bp_y.missing': 'absent'}
 #: The ``lp`` curve masked by one of its own values-parameters, so every check an entry can carry is on it.
 LP_MASKED = varied(LP, **RAGGED, **{'piecewise.cost_curve.where': 'bp_x'})
 #: Two dims in the frame, so the emitted ``dims`` has an order to get wrong.
@@ -113,9 +116,9 @@ def test_an_emitted_set_may_not_collide_with_a_declared_one():
         pytest.param(
             {
                 'sos.pick': {'variable': 'p', 'along': 'snapshot', 'type': 1},
-                'parameters.pick_seg': {'dims': ['snapshot']},
+                'parameters.pick_segment': {'dims': ['snapshot']},
             },
-            'pick_seg',
+            'pick_segment',
             'parameters',
             id='a-set-writes-a-variable-too',
         ),
@@ -130,6 +133,51 @@ def test_an_emitted_variable_may_not_take_any_name_the_file_declares(patch, writ
         SchemaError, match=f"writes variable '{written}', which this file already declares under '{declared}:'"
     ):
         spec_of(NONCONVEX_YAML, **patch)
+
+
+@pytest.mark.parametrize('method', ['sos2', 'adjacency'])
+@pytest.mark.parametrize(
+    ('declared', 'kind'),
+    [
+        pytest.param(
+            {'variables.cost_curve_segment_ending': {'dims': ['snapshot', 'generator', 'bp']}},
+            'variable',
+            id='the-ending-binary',
+        ),
+        pytest.param(
+            {'constraints.cost_curve_segment_ending_from': {'dims': ['snapshot', 'generator'], 'expression': 'p >= 0'}},
+            'constraint',
+            id='its-row-from-the-element-before',
+        ),
+        pytest.param(
+            {
+                'constraints.cost_curve_segment_ending_through': {
+                    'dims': ['snapshot', 'generator'],
+                    'expression': 'p >= 0',
+                }
+            },
+            'constraint',
+            id='its-row-through-a-left-out-element',
+        ),
+    ],
+)
+def test_a_masked_curve_reserves_what_its_set_writes_for_a_left_out_element(method, declared, kind):
+    """A masked curve's set writes `_segment_ending` and two rows, and the curve did not reserve them: `expand()` overwrote the file's entries under `adjacency`, and refused them late under `sos2`."""
+    name = next(iter(declared)).split('.')[1]
+    with pytest.raises(SchemaError, match=f"writes {kind} '{name}'"):
+        spec_of(MASKED, **{'piecewise.cost_curve.method': method, **declared})
+
+
+@pytest.mark.parametrize(
+    'link', [pytest.param('lam', id='the-weights'), pytest.param('segment_ending', id='the-ending-binary')]
+)
+def test_a_link_may_not_take_the_name_of_what_its_entry_writes(link):
+    """A link named `segment_ending` wrote a row under the name of the binary a masked curve's set writes, and loaded."""
+    raw = copy.deepcopy(MASKED)
+    links = raw['piecewise']['cost_curve']['links']
+    links[link] = links.pop('p')
+    with pytest.raises(SchemaError, match=f"link '{link}' has the row 'cost_curve_{link}'"):
+        spec_of(raw)
 
 
 def test_a_written_name_is_refused_once_the_rest_of_the_file_lowers():
@@ -620,8 +668,6 @@ def test_a_file_supplied_mask_is_what_the_contiguity_condition_reads():
 @pytest.mark.parametrize(
     ('method', 'reason'),
     [
-        pytest.param('adjacency', 'nonzero only on two neighbouring breakpoints', id='adjacency'),
-        pytest.param('sos2', 'nonzero only on two neighbouring breakpoints', id='sos2'),
         pytest.param('convex', 'a bend across a gap goes unchecked', id='convex'),
         pytest.param('lp', 'the chord row joins a breakpoint to the one before it', id='lp'),
     ],
@@ -646,6 +692,16 @@ def test_a_gap_is_explained_by_the_rows_the_method_writes(method, reason):
     assert reason in spec.expand().program.assumptions['cost_curve_contiguous'].description
 
 
+@pytest.mark.parametrize('method', ['sos2', 'adjacency'])
+def test_a_set_crosses_a_gap_so_its_curve_needs_no_consecutive_run(method):
+    """The set of a curve makes the breakpoints either side of a gap neighbours, and the curve still assumed there was no gap."""
+    spec = spec_of(
+        NONCONVEX_YAML, **RAGGED, **{'piecewise.cost_curve.method': method, 'piecewise.cost_curve.where': 'bp_x'}
+    )
+
+    assert 'cost_curve_contiguous' not in spec.expand().program.assumptions, 'a gap is crossed, not refused'
+
+
 def test_an_entry_assumes_of_its_data_what_the_method_implies():
     """Every condition a curve puts on its data stands with the file's own, carrying its own subjects."""
     program = expanded(LP_MASKED, 'piecewise').program
@@ -665,9 +721,12 @@ def test_an_entry_assumes_of_its_data_what_the_method_implies():
     )
 
     plain = expanded(NONCONVEX_YAML, 'piecewise').program
-    assert list(plain.assumptions) == ['cost_curve_complete'], (
-        'adjacency is exact for a curve of any shape, so it states nothing about the shape — but every '
-        'curve states that its breakpoints are there, whatever the method'
+    assert list(plain.assumptions) == [], (
+        'adjacency is exact for a curve of any shape, and a table under refused has every breakpoint by its own missing:'
+    )
+    absent = expanded(NONCONVEX_YAML, 'piecewise', **ABSENT).program
+    assert list(absent.assumptions) == ['cost_curve_complete'], (
+        'a table that may miss a row is asked for every breakpoint, whatever the method'
     )
 
 
@@ -754,12 +813,12 @@ def test_the_row_the_set_states_needs_no_mask_of_its_own():
     and those carry the mask.
     """
     expanded = expand_piecewise(spec_of(MASKED))
-    assert expanded.constraints['cost_curve_pick'].expression == 'sum(cost_curve_seg, over=bp) <= 1'
-    assert expanded.constraints['cost_curve_pick'].where is None, 'the inequality holds off the mask on its own'
+    assert expanded.constraints['cost_curve_at_most_one'].expression == 'sum(cost_curve_segment, over=bp) <= 1'
+    assert expanded.constraints['cost_curve_at_most_one'].where is None, 'the inequality holds off the mask on its own'
 
 
 @pytest.mark.parametrize(
-    'emitted', [pytest.param('cost_curve_lam', id='lam'), pytest.param('cost_curve_seg', id='seg')]
+    'emitted', [pytest.param('cost_curve_lam', id='lam'), pytest.param('cost_curve_segment', id='segment')]
 )
 def test_a_where_reaches_the_weights(emitted):
     assert expand_piecewise(spec_of(MASKED)).variables[emitted].where == 'has_curve'
@@ -850,6 +909,46 @@ def test_segment_lines_carry_the_mask_that_no_weight_can_hand_them():
     assert expanded.constraints['cost_curve_chord'].where == '(has_curve) AND (position(bp) > 0)'
     assert expanded.constraints['cost_curve_domain_lo'].where == '(has_curve) AND (position(bp) == 0)'
     assert expanded.constraints['cost_curve_domain_hi'].where == '(has_curve) AND (position(bp) == -1)'
+
+
+def test_a_segment_line_bounds_the_linked_expression_per_unit_of_it():
+    """The chord row was multiplied through by its segment's run, so its dual was the price per unit of run times cost.
+
+    Moving a breakpoint changed the dual where the solution stayed, and it no
+    longer matched linopy's `_chord`, whose row has the bounded expression
+    alone on its side.
+    """
+    chord = expand_piecewise(spec_of(LP)).constraints['cost_curve_chord'].expression
+    assert chord.startswith('(op_cost) >= '), f'the bounded expression stands alone, at coefficient 1: {chord}'
+    assert '(op_cost) *' not in chord, f'no factor scales the bounded expression: {chord}'
+
+
+#: A label per breakpoint, so a ``missing: by:`` on the x values can read each label its own way.
+KIND = {'dimensions.kind': {'one_of': ['a', 'b']}, 'mappings.bp.kind': {'dim': 'kind', 'missing': 'absent'}}
+
+
+@pytest.mark.parametrize(
+    ('missing', 'guarded'),
+    [
+        pytest.param('refused', False, id='refused'),
+        pytest.param('absent', False, id='absent'),
+        pytest.param(0, True, id='a-number'),
+        pytest.param({'by': 'bp[kind]', 'fill': {'a': 'refused'}}, False, id='by-refused'),
+        pytest.param({'by': 'bp[kind]', 'fill': {'a': 'absent'}}, False, id='by-absent'),
+        pytest.param({'by': 'bp[kind]', 'fill': {'a': 0}}, True, id='by-a-number'),
+        pytest.param({'by': 'bp[kind]', 'fill': {'a': 'refused'}, 'otherwise': 0}, True, id='by-refused-and-a-number'),
+    ],
+)
+def test_a_segment_line_guards_its_run_where_a_missing_x_value_reads_as_a_number(missing, guarded):
+    """The guard was decided on the raw `missing:`, so a `by:` table that refuses every label was guarded too.
+
+    Its bare name is true at every coordinate, so the chord's `where:` was
+    refused and the curve did not expand.
+    """
+    where = expanded(LP, **KIND, **{'parameters.bp_x.missing': missing}).constraints['cost_curve_chord'].where
+    assert where.endswith('AND (bp_x)') == guarded, (
+        f'the chord is guarded by bp_x only where a row reads a number: {where}'
+    )
 
 
 @pytest.mark.parametrize(
@@ -1541,7 +1640,7 @@ def test_a_block_mask_reaches_a_walk_into_a_dimension_with_members():
     The block loaded without its `where:`, and with it the load failed on
     the assertion that what a method assumes is stated in the language.
     """
-    expanded = spec_of(INVESTED).expand()
+    expanded = spec_of(INVESTED, **{'parameters.cost_bp.missing': 'absent'}).expand()
     read = 'at(has_cost_curve, by=cost_of[cost_curve])'
     assert expanded.constraints['invest_curve_cost'].where == read, (
         'the cost row reads the mask at each flow and effect'
@@ -1618,7 +1717,8 @@ def test_a_mask_over_part_of_what_a_walk_reads_at_reaches_the_walked_row_through
     through the mapping at each run is the row a hand-written constraint
     with that where loads to.
     """
-    expanded = spec_of(CURVED, **RUNS, **{'piecewise.coupling.method': method}).expand()
+    patch = {'piecewise.coupling.method': method, 'parameters.bp_run.missing': 'absent'}
+    expanded = spec_of(CURVED, **RUNS, **patch).expand()
     assert expanded.constraints['coupling_power'].where == where
     assert expanded.assumptions['coupling_power_complete'].where == 'at(curved, by=run[generator])'
     assert to_spec(expanded.to_yaml()).program == expanded.program, 'the rows it writes load again'
@@ -1633,7 +1733,8 @@ def test_a_mask_over_part_of_what_a_walk_reads_at_reaches_the_walked_row_through
 )
 def test_a_walked_links_breakpoints_are_asked_only_at_the_rows_it_reads_the_curve_at(model, read):
     """Asked with the other links, `bp_power` was demanded at every flow, including those of a generator with no curve."""
-    assumptions = spec_of(model).expand('piecewise').program.assumptions
+    absent = {'parameters.bp_power.missing': 'absent', 'parameters.bp_fuel.missing': 'absent'}
+    assumptions = spec_of(model, **absent).expand('piecewise').program.assumptions
     walked = assumptions['coupling_power_complete']
     assert walked.holds.names_read == frozenset({'bp_power'}), 'the walked link asks for its own values alone'
     names_read = walked.where.names_read if walked.where is not None else frozenset()
@@ -1834,10 +1935,11 @@ def test_every_assumption_a_block_may_derive_is_a_name_it_reserves(method):
         if method in {'convex', 'lp'}
         else {'p': ['p', 'bp_x'], 'op_cost': ['op_cost', 'bp_y']}
     )
-    spec = spec_of(NONCONVEX_YAML, **{'piecewise.cost_curve.method': method, 'piecewise.cost_curve.links': links})
+    patch = {**ABSENT, 'piecewise.cost_curve.method': method, 'piecewise.cost_curve.links': links}
+    spec = spec_of(NONCONVEX_YAML, **patch)
     curve = spec.program.piecewise['cost_curve']
 
-    derived = set(assumptions_of('cost_curve', curve, spec.piecewise['cost_curve'].where))
+    derived = set(assumptions_of('cost_curve', curve, spec.piecewise['cost_curve'].where, spec))
     assert derived <= set(Emitted.of('cost_curve', curve).assumptions), (
         'a condition the block derives under no reserved name'
     )

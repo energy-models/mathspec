@@ -109,17 +109,6 @@ Condition 'always': the condition 'p_nom > 0 OR True' folds to true, so it admit
 `p_nom > 0 OR True` is true whatever the data is, so `always` admits every
 row.
 
-The `where:` of a variable may not test, through a named condition, whether
-that variable exists. With `built: p` under `conditions:` and
-`where: built` on the variable `p`, mathspec prints:
-
-```text
-Variable 'p': variable 'p' asks whether it exists in its own `where:`, through a named condition, which nothing can answer — its `where:` is what decides where it exists. Test a parameter, or another variable declared before it.
-```
-
-mathspec suggests two things that `p` may test instead: a parameter, or a
-variable declared before `p`.
-
 !!! info "See also"
 
     - [`given: conditions`](parameters-variables-constraints.md#given-conditions)

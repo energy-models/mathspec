@@ -12,36 +12,125 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 
 ## Upcoming version
 
+## 0.5.0a2 (2026-12-18)
+
+**This alpha will not load every file written for 0.5.0a1 or 0.4.x.**
+
+This second alpha of 0.5.0 replaces relations with mappings. A dimension with members lists the combinations that exist, and a mapping gives each label of a dimension one label of another. The language has no infinite value, every `missing:` defaults to `refused`, and a dimension's labels are never floats. A large spec loads 2.5 times as fast. The language version stays `0`.
+
+### What to change in a spec file
+
+- Replace `relations:` with a dimension with members, for the combinations that exist, and `mappings:`, for one label per label ([#1089](https://github.com/energy-models/mathspec/pull/1089)):
+
+  ```yaml
+  # before
+  relations:
+    gen_bus: { key: generator, values: bus }
+    connection: { key: [unit, port], values: bus, missing: absent }
+  # after
+  dimensions:
+    connection: { over: [unit, port], missing: absent }
+  mappings:
+    generator: { bus: { dim: bus } }
+    connection: { bus: { dim: bus } }
+  ```
+
+- Read a mapping as `subject[column]`, such as `by=generator[bus]`, and test the tuples of a dimension with members as `D[…]` with every member once, such as `where: "connection[port, unit]"` ([#1089](https://github.com/energy-models/mathspec/pull/1089), [#1090](https://github.com/energy-models/mathspec/pull/1090)).
+- Write `missing: absent` on a dimension with members that lists only some combinations. `refused` is now the default ([#1138](https://github.com/energy-models/mathspec/pull/1138)).
+- Replace `missing: .inf` and `missing: -.inf` with `missing: absent`, and delete `inf` from expressions. `inf` is now an ordinary name ([#1102](https://github.com/energy-models/mathspec/pull/1102)).
+- Give a bare `float` name in a `where:` a `missing: absent` or a value, or compare it, such as `where: "p_max > 0"`. Under `missing: refused` it is true everywhere and is refused ([#1125](https://github.com/energy-models/mathspec/pull/1125)).
+- Declare a dimension `int`, `str` or `datetime`, not `float` ([#1156](https://github.com/energy-models/mathspec/pull/1156)).
+- Rename a mapping of a dimension that has the name of one of its aliases ([#1124](https://github.com/energy-models/mathspec/pull/1124)).
+- In a `where:` OR whose expression spreads a value with `at`, write `missing=0` in the `at`, or test the dimension in every branch ([#1098](https://github.com/energy-models/mathspec/pull/1098)).
+- Break a cycle of variables whose `where:` names each other ([#1123](https://github.com/energy-models/mathspec/pull/1123)).
+- Write `count` in lower case, only the digits 0 to 9 in a number, and a space or an operator between a number and a name ([#1121](https://github.com/energy-models/mathspec/pull/1121), [#1122](https://github.com/energy-models/mathspec/pull/1122), [#1064](https://github.com/energy-models/mathspec/pull/1064)).
+- Rename an entry called `count`, `position`, `and`, `or`, `not`, `true` or `false` ([#1059](https://github.com/energy-models/mathspec/pull/1059), [#1063](https://github.com/energy-models/mathspec/pull/1063)).
+- Rename what a set or a curve names in `dual()`, a `where:` or a symbols file: `_seg` is `_segment`, `_carry` is `_segment_ending`, and a set's at-most-one row is `_at_most_one` ([#1144](https://github.com/energy-models/mathspec/pull/1144), [#1152](https://github.com/energy-models/mathspec/pull/1152)).
+- In a `type: 2` set over a variable with a `where:`, an element the `where:` leaves out no longer keeps its place: its two neighbours are adjacent. To keep the place, leave the element in and bound it by 0 ([#1144](https://github.com/energy-models/mathspec/pull/1144)).
+
+### What to change in data
+
+- Give a dimension with members its labels or tuples, and each mapping its own source, named `subject.mapping` ([#1089](https://github.com/energy-models/mathspec/pull/1089)).
+- Leave out a row whose value is `inf` or `-inf`, under `missing: absent`. A tool refuses an infinite value ([#1102](https://github.com/energy-models/mathspec/pull/1102)).
+
+### What to change in Python code
+
+- In `mathspec.program`, read `Program.dimension_tables` for `Program.relations`, and `DimensionTable` for `Relation`. The `Relation…` condition classes are `DimensionTable…`. `Symbols.table` is gone ([#1089](https://github.com/energy-models/mathspec/pull/1089), [#1099](https://github.com/energy-models/mathspec/pull/1099)).
+- Import from `mathspec.errors` and `mathspec.spec` only the names in their `__all__` ([#1110](https://github.com/energy-models/mathspec/pull/1110)).
+- Read `program.CountComparison.over` as a sorted tuple, not a string ([#1096](https://github.com/energy-models/mathspec/pull/1096)).
+- Expect `Program.dimension_tables` to hold a table for every dimension an alias names, with one column per alias ([#1124](https://github.com/energy-models/mathspec/pull/1124)).
+- Install pydantic 2.12 and pyyaml 6.0.1 or later ([#1109](https://github.com/energy-models/mathspec/pull/1109)).
+
+The pull requests in this release:
+
+### Language
+
+- feat(language)!: mappings replace relations ([#1089](https://github.com/energy-models/mathspec/pull/1089))
+- feat(language)!: a test of tuples names every member ([#1090](https://github.com/energy-models/mathspec/pull/1090))
+- feat(language)!: every missing: defaults to refused ([#1138](https://github.com/energy-models/mathspec/pull/1138))
+- feat(language)!: the language has no infinite value ([#1102](https://github.com/energy-models/mathspec/pull/1102))
+- feat(language)!: an always-true float name is refused ([#1125](https://github.com/energy-models/mathspec/pull/1125))
+- feat(language)!: a dimension's labels are never floats ([#1156](https://github.com/energy-models/mathspec/pull/1156))
+- feat(language)!: at renames an alias onto its dimension ([#1124](https://github.com/energy-models/mathspec/pull/1124))
+- feat(language)!: count takes a list of dimensions ([#1096](https://github.com/energy-models/mathspec/pull/1096))
+- fix(language)!: an OR branch with no rows is refused ([#1098](https://github.com/energy-models/mathspec/pull/1098))
+- fix(language)!: a cycle of variable `where:` is refused ([#1123](https://github.com/energy-models/mathspec/pull/1123))
 - fix(language)!: COUNT is refused as an unknown operator ([#1121](https://github.com/energy-models/mathspec/pull/1121))
 - fix(language)!: only the digits 0 to 9 make a number ([#1122](https://github.com/energy-models/mathspec/pull/1122))
-- refactor(api)!: errors and spec export only `__all__` ([#1110](https://github.com/energy-models/mathspec/pull/1110))
-- fix: mathspec requires pydantic 2.12 and pyyaml 6.0.1 ([#1109](https://github.com/energy-models/mathspec/pull/1109))
-- docs: the pages match the 0.5.0 language ([#1108](https://github.com/energy-models/mathspec/pull/1108))
-- refactor: no dead code is left from the 0.5.0 rewrites ([#1107](https://github.com/energy-models/mathspec/pull/1107))
-- feat(language)!: the language has no infinite value ([#1102](https://github.com/energy-models/mathspec/pull/1102))
-- docs: the reference lists every kind of join ([#1091](https://github.com/energy-models/mathspec/pull/1091))
-- fix(language)!: an OR branch with no rows is refused ([#1098](https://github.com/energy-models/mathspec/pull/1098))
-- feat(language): a lookup fills where it reads nothing ([#1097](https://github.com/energy-models/mathspec/pull/1097))
-- feat(language)!: count takes a list of dimensions ([#1096](https://github.com/energy-models/mathspec/pull/1096))
-- fix: Table is DimensionTable; a refusal fits its entry ([#1099](https://github.com/energy-models/mathspec/pull/1099))
-- feat(language)!: a test of tuples names every member ([#1090](https://github.com/energy-models/mathspec/pull/1090))
-- feat(language)!: mappings replace relations ([#1089](https://github.com/energy-models/mathspec/pull/1089))
-- feat(api): a tool imports is_name from mathspec.spec ([#1086](https://github.com/energy-models/mathspec/pull/1086))
-- feat(api): a tool reads the symbols typeset prints ([#1087](https://github.com/energy-models/mathspec/pull/1087))
-- feat(language): a missing row reads per relation label ([#1008](https://github.com/energy-models/mathspec/pull/1008))
-- feat(language): at spreads a tuple over its members ([#1025](https://github.com/energy-models/mathspec/pull/1025))
+- feat(language): a dimension may alias another's labels ([#1029](https://github.com/energy-models/mathspec/pull/1029))
+- feat(language): an alias reads its dimension's mappings ([#1134](https://github.com/energy-models/mathspec/pull/1134))
 - feat(language): a dimension lists its members ([#1014](https://github.com/energy-models/mathspec/pull/1014))
+- feat(language): at spreads a tuple over its members ([#1025](https://github.com/energy-models/mathspec/pull/1025))
 - feat(language): a bound reads a member's parameter ([#1013](https://github.com/energy-models/mathspec/pull/1013))
 - feat(language): a case may branch on at(…, by=…) ([#1012](https://github.com/energy-models/mathspec/pull/1012))
-- feat(language): a dimension may alias another's labels ([#1029](https://github.com/energy-models/mathspec/pull/1029))
-- perf(language): a large spec loads 2.5 times as fast ([#1045](https://github.com/energy-models/mathspec/pull/1045))
-- docs(language): the grammars come from the parser ([#1050](https://github.com/energy-models/mathspec/pull/1050))
-- refactor(language): one grammar reads every string ([#1058](https://github.com/energy-models/mathspec/pull/1058))
+- feat(language): a lookup fills where it reads nothing ([#1097](https://github.com/energy-models/mathspec/pull/1097))
+- feat(language): a missing row reads per relation label ([#1008](https://github.com/energy-models/mathspec/pull/1008))
+- fix(language): at(name) through an absent mapping loads ([#1142](https://github.com/energy-models/mathspec/pull/1142))
+- fix(language): a chained by= says to nest two calls ([#1145](https://github.com/energy-models/mathspec/pull/1145))
+- fix(language): a shift within D[A] is refused ([#1132](https://github.com/energy-models/mathspec/pull/1132))
+- fix(language): a refusal names the digits 0 to 9 ([#1130](https://github.com/energy-models/mathspec/pull/1130))
+- fix(language): a cycle refusal names the same cycle ([#1128](https://github.com/energy-models/mathspec/pull/1128))
 - fix(language): a word of the language names no entry ([#1059](https://github.com/energy-models/mathspec/pull/1059))
-- refactor(language): one parser reads every string ([#1060](https://github.com/energy-models/mathspec/pull/1060))
 - fix(language): no entry is named count or position ([#1063](https://github.com/energy-models/mathspec/pull/1063))
 - fix(language): a number is not written against a name ([#1064](https://github.com/energy-models/mathspec/pull/1064))
+
+### Sets and piecewise curves
+
+- refactor(sos)!: a set's segment binary is _segment ([#1152](https://github.com/energy-models/mathspec/pull/1152))
+- fix(sos)!: a left-out element's neighbours are adjacent ([#1144](https://github.com/energy-models/mathspec/pull/1144))
+- fix(sos): a set needs a bound at every element ([#1066](https://github.com/energy-models/mathspec/pull/1066))
+- fix(piecewise): an lp curve guards by what a row reads ([#1129](https://github.com/energy-models/mathspec/pull/1129))
+- fix(piecewise): an lp curve's duals match linopy's ([#1032](https://github.com/energy-models/mathspec/pull/1032))
+
+### Python API
+
+- refactor(api)!: errors and spec export only `__all__` ([#1110](https://github.com/energy-models/mathspec/pull/1110))
+- fix: Table is DimensionTable; a refusal fits its entry ([#1099](https://github.com/energy-models/mathspec/pull/1099))
+- feat(api): a tool imports is_name from mathspec.spec ([#1086](https://github.com/energy-models/mathspec/pull/1086))
+- feat(api): a tool reads the symbols typeset prints ([#1087](https://github.com/energy-models/mathspec/pull/1087))
+- fix(api): advice reads a named expression's sum ([#1135](https://github.com/energy-models/mathspec/pull/1135))
+- fix(api): separability sees a dimension's members ([#1127](https://github.com/energy-models/mathspec/pull/1127))
+- fix: mathspec requires pydantic 2.12 and pyyaml 6.0.1 ([#1109](https://github.com/energy-models/mathspec/pull/1109))
+
+### Performance and internals
+
+- perf(language): a large spec loads 2.5 times as fast ([#1045](https://github.com/energy-models/mathspec/pull/1045))
 - perf(language): checking a spec takes 25% less time ([#1083](https://github.com/energy-models/mathspec/pull/1083))
+- refactor(language): one grammar reads every string ([#1058](https://github.com/energy-models/mathspec/pull/1058))
+- refactor(language): one parser reads every string ([#1060](https://github.com/energy-models/mathspec/pull/1060))
+- refactor: no dead code is left from the 0.5.0 rewrites ([#1107](https://github.com/energy-models/mathspec/pull/1107))
+
+### Documentation
+
+- docs: the pages match the 0.5.0 language ([#1108](https://github.com/energy-models/mathspec/pull/1108))
+- docs: the reference lists every kind of join ([#1091](https://github.com/energy-models/mathspec/pull/1091))
+- docs(language): a tool chooses how its data is laid out ([#1137](https://github.com/energy-models/mathspec/pull/1137))
+- docs(language): the grammars come from the parser ([#1050](https://github.com/energy-models/mathspec/pull/1050))
+- docs(howto): how to allow at most one option ([#1143](https://github.com/energy-models/mathspec/pull/1143))
+
+### PyPSA example
+
+- docs(examples): pypsa loads an infinite line reactance ([#1140](https://github.com/energy-models/mathspec/pull/1140))
 
 ## 0.5.0a1 (2026-11-20)
 

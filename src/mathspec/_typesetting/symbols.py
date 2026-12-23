@@ -285,6 +285,7 @@ class SymbolTable:
                 curve.method,
                 gated=curve.activity is not None,
                 ungated=curve.activity is not None and curve.activity.exists is not None,
+                masked=curve.where is not None,
             )
             for name, curve in program.piecewise.items()
         )

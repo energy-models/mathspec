@@ -50,7 +50,7 @@ from mathspec.program import (
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-    from mathspec.program import Constraint, Program, TypedCondition
+    from mathspec.program import Constraint, LabelMissing, Program, TypedCondition
     from mathspec.spec import Spec, VariableSpec
 
 
@@ -150,11 +150,12 @@ def _join_refusal(
 ) -> str | None:
     """Why *operand* cannot be joined: it carries the dimension beside a member, lacks a dim joined on, or carries one added."""
     declared = spec.dimensions[columns.name]
-    fixed = {*declared.members, *((declared.alias,) if declared.alias is not None else ())}
+    kind = 'its member' if declared.members else 'its dimension' if declared.alias else 'its alias'
+    fixed = set(fixed_columns(columns.name, spec))
     if columns.name in inner and (both := sorted(inner & fixed)):
         return (
             f"{context}: {call} reads through '{columns.name}', and {operand} carries both '{columns.name}' and "
-            f'its member {both} (dims {sorted(inner)}). Sum {both} out of the operand first, or declare the '
+            f'{kind} {both} (dims {sorted(inner)}). Sum {both} out of the operand first, or declare the '
             f"operand over '{columns.name}' without {both}."
         )
     if missing := sorted(set(columns.dropped_dims) - inner):
@@ -263,7 +264,7 @@ def shared_refusal(
     for name, aliases in sorted(renamed.items()):
         declared += [f'{a}: {{alias: {aliased(m, spec)}}}' for m, a in aliases.items()]
         over = sorted(aliases.get(m, m) for m in spec.dimensions[name].members)
-        declared.append(f'{name}: {{over: [{", ".join(over)}]}}')
+        declared.append(f'{name}: {members_declared(over, spec.dimensions[name].missing)}')
     whose = 'its' if len(renamed) == 1 else 'their'
     which = 'the shared member' if len(shared) == 1 else 'each shared member'
     return (
@@ -272,6 +273,12 @@ def shared_refusal(
         f'{listed(shared, quoted=False)}. {rewrite}. If every pair is meant, {leave}let '
         f'{listed(sorted(renamed), quoted=False)} list {whose} own alias of {which}: {listed(declared, quoted=False)}.'
     )
+
+
+def members_declared(members: Iterable[str], missing: LabelMissing) -> str:
+    """A dimension with *members* as a file declares it, with its ``missing:`` where that is not the default."""
+    stated = ', missing: absent' if missing == 'absent' else ''
+    return f'{{over: [{", ".join(members)}]{stated}}}'
 
 
 def aliased(name: str, spec: Spec) -> str:
@@ -624,3 +631,16 @@ def _atom_text(atom: TypedCondition) -> str:
             return f"a condition read through '{atom.columns.name}'"
         case _:
             assert_never(atom)
+
+
+def fixed_columns(name: str, spec: Spec) -> tuple[str, ...]:
+    """The non-key columns of the dimension table of *name* that no mapping declares, each named after its dimension.
+
+    They are the members of *name*, the dimension it aliases, or each alias of
+    it, sorted by name. An alias of an alias and an alias of a dimension with
+    members are refused, so a dimension has at most one of the three.
+    """
+    declared = spec.dimensions[name]
+    if declared.alias is not None:
+        return (declared.alias,) if declared.alias in spec.dimensions else ()
+    return declared.members or tuple(sorted(a for a, d in spec.dimensions.items() if d.alias == name))

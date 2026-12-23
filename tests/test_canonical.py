@@ -288,15 +288,15 @@ def test_the_order_a_macro_lists_its_keywords_in_is_no_difference():
         pytest.param(
             DISPATCH_MODEL,
             'conditions.cheap',
-            'cost < 1 AND NOT p_max',
-            'not p_max and cost < 1',
+            'cost < 1 AND NOT p_max > 0',
+            'not p_max > 0 and cost < 1',
             id='a-condition-entry-written-as-a-string',
         ),
         pytest.param(
             DISPATCH_MODEL,
             'assumptions.a_fraction',
-            {'holds': 'p_max >= 0 AND p_max <= 1', 'where': 'p_max AND cost'},
-            {'holds': 'p_max <= 1 and p_max >= 0', 'where': 'cost and p_max'},
+            {'holds': 'p_max >= 0 AND p_max <= 1', 'where': 'p_max > 0 AND cost > 0'},
+            {'holds': 'p_max <= 1 and p_max >= 0', 'where': 'cost > 0 and p_max > 0'},
             id='an-assumption-and-its-where',
         ),
         pytest.param(

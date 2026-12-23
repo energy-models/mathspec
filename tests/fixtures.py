@@ -188,10 +188,10 @@ def comparison_of(text: str, ns: Namespace, context: str) -> tuple[Expression, s
     return left, ast.op, right
 
 
-def where_of(text: str | None, ns: Namespace, context: str, self_variable: str | None = None) -> Mask | None:
+def where_of(text: str | None, ns: Namespace, context: str) -> Mask | None:
     """Parse and resolve one where string into the mask an entry carries, raising every problem at once."""
     errors: list[str] = []
-    resolved = resolve_condition_text(text, ns, context, errors, self_variable)
+    resolved = resolve_condition_text(text, ns, context, errors)
     if errors:
         raise ns.error(errors)
     return mask_of(resolved)

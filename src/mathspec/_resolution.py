@@ -16,10 +16,11 @@ live in the language reference.
 
 from __future__ import annotations
 
+from graphlib import CycleError, TopologicalSorter
 from typing import TYPE_CHECKING, Literal, cast, get_args
 
 from mathspec._condition_resolver import ConditionResolver
-from mathspec._dimensions import sorted_dims
+from mathspec._dimensions import fixed_columns, sorted_dims
 from mathspec._exclusivity import overlapping
 from mathspec._expression_resolver import ExpressionResolver, check_expression
 from mathspec._frozen import Frozen
@@ -43,7 +44,7 @@ from mathspec.program import (
 from mathspec.spec import MissingBySpec
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
     from mathspec._exclusivity import Default
     from mathspec._syntax import ParsedNode
@@ -58,18 +59,19 @@ def labels_of(spec: Spec, name: str) -> DimensionSpec:
 
 
 def dimension_tables_of(spec: Spec) -> dict[str, DimensionTable]:
-    """The dimension table of each dimension that has an alias, members or mappings, under the name of the dimension.
+    """The dimension table of each dimension with members or mappings, and of each alias and its dimension.
 
-    Keyed by the dimension; its other columns are the dimension it aliases or
-    its members, and its mappings, a ``missing: absent`` one
-    [`partial`][mathspec.program.DimensionTable.partial]. A dimension with
-    members also has the [`flat`][mathspec.program.DimensionTable.flat] view,
-    keyed by the members.
+    Keyed by the dimension; its other columns are the
+    [`fixed_columns`][mathspec._dimensions.fixed_columns] and its mappings, a
+    ``missing: absent`` one [`partial`][mathspec.program.DimensionTable.partial].
+    An alias has no mappings of its own, and reads those of its dimension. A
+    dimension with members also has the [`flat`][mathspec.program.DimensionTable.flat]
+    view, keyed by the members.
     """
     tables: dict[str, DimensionTable] = {}
     for name, d in spec.dimensions.items():
-        mappings = spec.mappings.get(name, Frozen({}))
-        fixed = ((d.alias, d.alias),) if d.alias in spec.dimensions else tuple((m, m) for m in d.members)
+        mappings = spec.mappings.get(d.alias or name, Frozen({}))
+        fixed = tuple((c, c) for c in fixed_columns(name, spec))
         if not (fixed or mappings):
             continue
         mapped = tuple(sorted((role, m.dim) for role, m in mappings.items()))
@@ -174,8 +176,7 @@ class Namespace:
         """The refusal for reading *name* while it is being resolved, or ``None``; *through* names the macros the read went through."""
         if name not in self._loading:
             return None
-        chain = ' -> '.join([*self._loading[self._loading.index(name) :], *through, name])
-        return f'{context}: circular {noun} reference: {chain}. Remove one reference.'
+        return circular(context, noun, [*self._loading[self._loading.index(name) :], *through, name])
 
     def condition(self, name: str, context: str, frame: frozenset[str] | None = None) -> ConditionReference:
         """The ``conditions:`` entry *name* as the node that stands where its name is written in an entry over *frame*.
@@ -359,7 +360,6 @@ def resolve_condition(
     ns: Namespace,
     context: str,
     errors: list[str],
-    self_variable: str | None = None,
     frame: frozenset[str] | None = None,
 ) -> Condition | None:
     """Read a parsed where string over *frame* into typed conditions, folded as [`Mask`][] folds.
@@ -368,7 +368,7 @@ def resolve_condition(
         The typed tree, a mask admitting every row or none as one
         ``BooleanLiteral``, or ``None`` once anything failed.
     """
-    resolved = ConditionResolver(ns, context, errors, self_variable, frame).build(node)
+    resolved = ConditionResolver(ns, context, errors, frame).resolve(node)
     return None if resolved is None else Mask(resolved).root
 
 
@@ -377,7 +377,6 @@ def resolve_condition_text(
     ns: Namespace,
     context: str,
     errors: list[str],
-    self_variable: str | None = None,
     frame: Iterable[str] | None = None,
 ) -> Condition | None:
     """Parse and resolve one condition as [`resolve_condition`][] does; ``None`` where there is none, or it failed."""
@@ -388,7 +387,7 @@ def resolve_condition_text(
     except ValueError as e:
         errors.append(f'{context}: {e}')
         return None
-    return resolve_condition(node, ns, context, errors, self_variable, None if frame is None else frozenset(frame))
+    return resolve_condition(node, ns, context, errors, None if frame is None else frozenset(frame))
 
 
 def resolve_expression_text(
@@ -552,3 +551,25 @@ def _case_frame(entry: ExpressionSpec, ns: Namespace) -> frozenset[str] | None:
             return None
         dims |= set(value.dims)
     return frozenset(dims)
+
+
+def circular(context: str, noun: str, chain: list[str]) -> str:
+    """The refusal for the cycle *chain*, which starts and ends on one name."""
+    return f'{context}: circular {noun} reference: {" -> ".join(chain)}. Remove one reference.'
+
+
+def where_cycle(reads: Mapping[str, Iterable[str]]) -> str | None:
+    """The refusal for variables whose ``where:`` name each other in a cycle, or ``None``; *reads* maps each variable to those its ``where:`` names.
+
+    A variable's ``where:`` decides where the variable exists, so no variable
+    on a cycle has a ``where:`` that a tool can evaluate first. The cycle
+    starts at its first name in sorted order, so one file gets one message.
+    """
+    try:
+        TopologicalSorter({n: sorted(reads[n]) for n in sorted(reads)}).prepare()
+    except CycleError as e:
+        ring: list[str] = e.args[1][:0:-1]
+        start = ring.index(min(ring))
+        chain = [*ring[start:], *ring[:start], ring[start]]
+        return circular(f"Variable '{chain[0]}'", '`where:`', chain)
+    return None

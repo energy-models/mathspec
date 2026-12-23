@@ -22,8 +22,8 @@ and no label is invented.
 
 `balance` adds the imports of each region and commodity over the far end of
 each link. It reads the exports at the near end: it sums them to each
-`from_region` and `from_commodity`, and reads those back onto `region` and
-`commodity` through the [dimension table of each alias](../../reference/language/dimensions.md#the-dimension-table-of-the-alias).
+`from_region` and `from_commodity`, and `at` renames those onto `region` and
+`commodity` through the [column of each alias](../../reference/language/dimensions.md#the-dimension-table-of-the-alias).
 
 The vintage and the timeslice of `IRE_FLO` are left out.
 
@@ -72,8 +72,7 @@ constraints:
     expression: >-
       supply
       + sum(ire_flo * export, over=[from_region, from_commodity, process])
-      - sum(sum(sum(export, over=[region, commodity, process]), over=from_region, by=from_region[region]),
-        over=from_commodity, by=from_commodity[commodity])
+      - at(at(sum(export, over=[region, commodity, process]), by=region[from_region]), by=commodity[from_commodity])
       >= demand
 
 objective:
@@ -135,6 +134,6 @@ Trade between regions from TIMES: IRE\_FLO, the efficiency of a flow from one re
 **`balance`**
 
 ```math
-\mathit{supply}_{c,r} + \sum_{c' \in \mathcal{C},\ r' \in \mathcal{R},\ p \in \mathcal{P}} \mathrm{ire\_flo}_{c,c',r',p,r} \cdot \mathit{export}_{c,c',r',p,r} - \left( \sum_{c' \in \mathcal{C} \,:\, c' = c} \sum_{r' \in \mathcal{R} \,:\, r' = r} \sum_{c'' \in \mathcal{C},\ p \in \mathcal{P},\ r'' \in \mathcal{R}} \mathit{export}_{c'',c',r',p,r''} \right) \ge \mathrm{demand}_{c,r} \qquad \forall\, c \in \mathcal{C},\ r \in \mathcal{R}
+\mathit{supply}_{c,r} + \sum_{c' \in \mathcal{C},\ r' \in \mathcal{R},\ p \in \mathcal{P}} \mathrm{ire\_flo}_{c,c',r',p,r} \cdot \mathit{export}_{c,c',r',p,r} - \left( \sum_{c'' \in \mathcal{C},\ p \in \mathcal{P},\ r'' \in \mathcal{R}} \mathit{export}_{c'',c,r,p,r''} \right) \ge \mathrm{demand}_{c,r} \qquad \forall\, c \in \mathcal{C},\ r \in \mathcal{R}
 ```
 <!-- gallery:end -->

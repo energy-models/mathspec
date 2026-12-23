@@ -130,10 +130,12 @@ parameters:
       `DeprecationWarning` (`constraints.py:1797-1804`)
     dims: [scenario, line]
     missing: absent
-  Line_x_pu_eff:
+  Line_x_pu_eff_inv:
     description: >-
-      the line's effective series reactance. It is PyPSA's `x_pu_eff`, `x`
-      over the square of its bus's nominal voltage, data prep
+      one over the line's effective series reactance, data prep. It is one
+      over PyPSA's `x_pu_eff`, `x` over the square of its bus's nominal
+      voltage. An infinite `x_pu_eff` gives 0, so the angle rows pin the flow
+      to 0, as in PyPSA
     dims: [scenario, line]
   Line_cycle_weight:
     description: >-
@@ -312,14 +314,14 @@ constraints:
       difference is `x_pu_eff` times the flow in radians
     dims: [scenario, snapshot, line]
     where: Line_v_ang_max AND line[carrier] == 'AC' AND Line_active
-    expression: Line_s >= -Line_v_ang_max * (3.141592653589793 / 180) / Line_x_pu_eff
+    expression: Line_s >= -Line_v_ang_max * (3.141592653589793 / 180) * Line_x_pu_eff_inv
   Line_v_ang_upper:
     description: >-
       `Line-v_ang-upper` — an AC line carries at most the flow at which the
       voltage angle difference across it reaches its limit
     dims: [scenario, snapshot, line]
     where: Line_v_ang_max AND line[carrier] == 'AC' AND Line_active
-    expression: Line_s <= Line_v_ang_max * (3.141592653589793 / 180) / Line_x_pu_eff
+    expression: Line_s <= Line_v_ang_max * (3.141592653589793 / 180) * Line_x_pu_eff_inv
   Line_loss_upper:
     description: "`Line-loss_upper` — a line dissipates at most the loss at its rating"
     dims: [scenario, snapshot, line]

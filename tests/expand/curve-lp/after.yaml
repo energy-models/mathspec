@@ -14,9 +14,8 @@ constraints:
     dims: [bp]
     where: position(bp) > 0
     expression: >-
-      (y) * (x_bp - shift(x_bp, along=bp, offset=1, edge=0))
-      >= (y_bp - shift(y_bp, along=bp, offset=1, edge=0)) * ((x) - x_bp)
-      + y_bp * (x_bp - shift(x_bp, along=bp, offset=1, edge=0))
+      (y) >= (y_bp - shift(y_bp, along=bp, offset=1, edge=0))
+      / (x_bp - shift(x_bp, along=bp, offset=1, edge=0)) * ((x) - x_bp) + y_bp
   curve_domain_lo:
     dims: [bp]
     where: position(bp) == 0
@@ -27,12 +26,6 @@ constraints:
     expression: (x) <= x_bp
 
 assumptions:
-  curve_complete:
-    holds: x_bp AND y_bp
-    description: >-
-      piecewise 'curve': every breakpoint the curve runs through needs a row in
-      'x_bp', 'y_bp'. A missing row does not shorten the curve. Attach the rows,
-      or declare a where: that sets how far the curve runs.
   curve_increasing:
     where: position(bp) > 0
     holds: shift(x_bp, along=bp, offset=1, edge=0) < x_bp
@@ -52,7 +45,7 @@ assumptions:
       than loose. Use method: adjacency or sos2, which take a curve of any
       shape.
   curve_breakpoints:
-    holds: count(x_bp, over=bp) >= 2
+    holds: count(position(bp) > 0, over=bp) >= 1
     description: >-
       piecewise 'curve': method: lp needs at least two breakpoints per curve.
       Use method: adjacency, sos2 or convex, which hold the link to the points

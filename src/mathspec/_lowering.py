@@ -30,6 +30,7 @@ from mathspec._piecewise import (
     resolve_gate,
     resolve_links,
     resolve_walks,
+    set_assumptions_of,
 )
 from mathspec._resolution import (
     Namespace,
@@ -39,6 +40,7 @@ from mathspec._resolution import (
     resolve_constraint_text,
     resolve_expression,
     resolve_expression_text,
+    where_cycle,
 )
 from mathspec._validation import emitted_name_errors, reference_errors
 from mathspec.errors import SchemaError, did_you_mean
@@ -126,6 +128,9 @@ def lower(spec: Spec) -> Program:
         raise ns.error(errors)
 
     piecewise = _declared_curves(spec, curves, ns, assumptions)
+    for name, entry in spec.sos.items():
+        for assumed_name, assumed in set_assumptions_of(name, spec, variables[entry.variable]).items():
+            assumptions[assumed_name] = _method_assumption(assumed_name, assumed, ns)
     in_math = _read_in_math(constraints, objective, linked, terms)
     program = Program(
         parameters={
@@ -231,12 +236,17 @@ def _declared_curves(
     piecewise = {}
     for name, (links, walks, where, gate) in curves.items():
         piecewise[name] = declaration_of(name, spec.piecewise[name], links, walks, where, gate, spec)
-        for aname, assumed in assumptions_of(name, piecewise[name], spec.piecewise[name].where).items():
-            errors: list[str] = []
-            assumption = _assumption(aname, assumed, ns, errors)
-            assert assumption is not None and not errors, f'what a method assumes is stated in the language: {errors}'
-            assumptions[aname] = assumption
+        for aname, assumed in assumptions_of(name, piecewise[name], spec.piecewise[name].where, spec).items():
+            assumptions[aname] = _method_assumption(aname, assumed, ns)
     return piecewise
+
+
+def _method_assumption(name: str, entry: AssumptionSpec, ns: Namespace) -> Assumption:
+    """What a curve's method or a set assumes, which is stated in the language, so it always resolves."""
+    errors: list[str] = []
+    assumption = _assumption(name, entry, ns, errors)
+    assert assumption is not None and not errors, f'what a method assumes is stated in the language: {errors}'
+    return assumption
 
 
 def _read_in_math(
@@ -278,18 +288,12 @@ def _variables(
 ) -> tuple[dict[str, Variable], dict[str, tuple[Expression | None, Expression | None]]]:
     """Each variable, and the bounds it declares, which a binary's domain overrides in the program."""
     variables: dict[str, Variable] = {}
+    reads: dict[str, frozenset[str]] = {}
     declared: dict[str, tuple[Expression | None, Expression | None]] = {}
     for name, vdef in spec.variables.items():
         context = f"Variable '{name}'"
-        where = resolve_condition_text(vdef.where, ns, context, errors, name, vdef.dims)
-        if where is not None and any(
-            isinstance(atom, VariableDefined) and atom.name == name for atom in Mask(where).atoms
-        ):
-            errors.append(
-                f"{context}: variable '{name}' asks whether it exists in its own `where:`, through a named "
-                f'condition, which nothing can answer — its `where:` is what decides where it exists. Test a '
-                f'parameter, or another variable.'
-            )
+        where = mask_of(resolve_condition_text(vdef.where, ns, context, errors, vdef.dims))
+        reads[name] = frozenset() if where is None else where.names_read & spec.variables.keys()
         declared[name] = (
             _bound(vdef.bounds.lower, ns, f'{context} bounds.lower', errors),
             _bound(vdef.bounds.upper, ns, f'{context} bounds.upper', errors),
@@ -299,13 +303,15 @@ def _variables(
         )
         variables[name] = Variable(
             vdef.dims,
-            where=mask_of(where),
+            where=where,
             lower=lower_bound,
             upper=upper_bound,
             domain=vdef.domain,
             missing=vdef.missing,
             description=vdef.description,
         )
+    if (refusal := where_cycle(reads)) is not None:
+        errors.append(refusal)
     return variables, declared
 
 

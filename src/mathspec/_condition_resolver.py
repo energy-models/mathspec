@@ -75,13 +75,17 @@ from mathspec.program import (
     TranslatedCondition,
     VariableDefined,
     carries_variable,
+    condition_children,
     variables_of,
     walk,
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from mathspec._resolution import Namespace
-    from mathspec.program import DeclaredDtype, DimensionTable
+    from mathspec.program import DeclaredDtype, DimensionTable, JoinColumns
+    from mathspec.spec import ParameterSpec
 
 GIVEN_IN_A_CONDITION = (
     'A given expression may hold a variable, and a condition is read before variables exist — it may test '
@@ -110,20 +114,52 @@ class _Plain(NamedTuple):
     value: float | str | _Entry
 
 
+def has_every_row(declared: ParameterSpec) -> bool:
+    """Whether *declared* has a row at every coordinate, so its bare name drops none: ``missing:`` refuses every missing row, and no ``where:`` limits it."""
+    return set(declared.readings) == {'refused'} and declared.where is None
+
+
+def labelled(columns: JoinColumns) -> str | None:
+    """The condition that a join on *columns* finds a label, ``subject[mapping]`` for each mapping it reads that may give none.
+
+    ``None`` where every mapping it reads is under ``missing: refused``.
+    """
+    partial = [role for role in columns.dropped if role in columns.table.partial]
+    return ' AND '.join(f'{columns.name}[{role}]' for role in partial) or None
+
+
+def _bare_parameters(condition: Condition) -> Iterator[str]:
+    """The parameters *condition* names bare, less those under an ``at`` that may find no label.
+
+    ``at(ch, by=g[h])`` tests ``ch`` only where ``g[h]`` has a label, so a
+    mapping that may have none hides the name under it.
+    """
+    match condition:
+        case ParameterDefined(name=name):
+            yield name
+        case JoinedCondition(operand=Mask(root=ParameterDefined()), columns=by) if (
+            by.table.missing_at(by.dropped) != 'refused'
+        ):
+            return
+        case JoinedCondition(operand=mask) | TranslatedCondition(operand=mask) | CountComparison(condition=mask):
+            yield from _bare_parameters(mask.root)
+        case _:
+            for child in condition_children(condition):
+                yield from _bare_parameters(child)
+
+
 @dataclass(frozen=True)
 class ConditionResolver:
     """One resolution walk over a condition, and the things every step of it reads.
 
     A node that cannot be typed is ``None`` with its refusal appended, and every
-    sibling is still read. ``self_variable`` may not ask whether it exists.
-    ``frame`` is the dims of the entry, and decides the
+    sibling is still read. ``frame`` is the dims of the entry, and decides the
     [`view`][mathspec.program.DimensionTable.view] each dimension table is read in.
     """
 
     ns: Namespace
     context: str
     errors: list[str]
-    self_variable: str | None = None
     frame: frozenset[str] | None = None
 
     @property
@@ -141,6 +177,34 @@ class ConditionResolver:
     def _within(self, frame: frozenset[str] | None) -> ConditionResolver:
         """This walk at the operand of a call, whose frame is *frame*."""
         return replace(self, frame=frame)
+
+    def resolve(self, node: ParsedNode) -> Condition | None:
+        """The condition *node* stands for, or ``None`` with its refusals appended.
+
+        On top of what ``build`` refuses, a bare parameter that is true at
+        every coordinate is refused.
+        """
+        condition = self.build(node)
+        if condition is None:
+            return None
+        refusals = [refusal for name in _bare_parameters(condition) if (refusal := self._always_true_refusal(name))]
+        self.errors.extend(refusals)
+        return None if refusals else condition
+
+    def _always_true_refusal(self, name: str) -> str | None:
+        """The refusal of the bare name of a parameter that is not ``bool`` and has every row, or ``None``."""
+        declared = self.ns.spec.parameters.get(name)
+        if declared is None or declared.dtype == 'bool' or not has_every_row(declared):
+            return None
+        rewrite = (
+            f'Declare `missing: absent`, or compare the label: where: "{name} == \'...\'".'
+            if declared.dtype == 'str'
+            else f'Declare `missing: absent` or a value, or compare the value: where: "{name} > 0".'
+        )
+        return (
+            f"{self.context}: '{name}' is declared dtype: {declared.dtype}, and missing: refuses every "
+            f'missing row, so the bare name is true at every coordinate. {rewrite}'
+        )
 
     def build(self, node: ParsedNode) -> Condition | None:
         """The condition *node* stands for, or ``None`` with its refusal appended."""
@@ -205,38 +269,11 @@ class ConditionResolver:
             case None:
                 self.errors.append(ns.unknown(name, context, allow_dims=True))
             case 'parameter':
-                return self._parameter_defined(name)
+                return ParameterDefined(name, ns.leaf_dims[name])
             case 'dimension':
                 self._bare_dimension(name)
-            case 'variable' if name != self.self_variable:
-                return VariableDefined(name, ns.leaf_dims[name])
             case 'variable':
-                self.errors.append(
-                    f"{context}: variable '{name}' tests itself in its own where. Test a parameter, or another variable."
-                )
-        return None
-
-    def _parameter_defined(self, name: str) -> Condition | None:
-        """A bare parameter, refused where ``missing:`` gives it a row at every coordinate."""
-        ns, context = self.ns, self.context
-        declared = ns.spec.parameters.get(name)
-        if (
-            declared is None
-            or set(declared.readings) != {'refused'}
-            or declared.where is not None
-            or declared.dtype not in ('int', 'str')
-        ):
-            return ParameterDefined(name, ns.leaf_dims[name])
-        rewrite = (
-            f'Declare `missing: absent`, or compare the label: where: "{name} == \'...\'".'
-            if declared.dtype == 'str'
-            else f'Declare `missing: absent` or a value, or compare the value: where: "{name} > 0".'
-        )
-        self.errors.append(
-            f"{context}: '{name}' is declared dtype: {declared.dtype}, and missing: refuses every "
-            f'missing row, so it has a row at every coordinate and the bare name is true at every '
-            f'coordinate — the mask has no effect. {rewrite}'
-        )
+                return VariableDefined(name, ns.leaf_dims[name])
         return None
 
     def _bare_dimension(self, name: str) -> None:
@@ -789,10 +826,10 @@ class ConditionResolver:
             )
             return None
         if dtype in ('int', 'float', 'bool') and isinstance(value, str):
-            rewrite = NO_INFINITY if value == 'inf' else 'Drop the quotes if it is a number.'
+            rewrite = NO_INFINITY if value == 'inf' else _number_hint(value)
             self.errors.append(
                 f"{context}: '{left}' has dtype '{dtype}', so comparing it to the string "
-                f'{value!r} matches nothing. {rewrite}'
+                f'{value!r} matches nothing. {rewrite}'.rstrip()
             )
             return None
         return value
@@ -834,6 +871,18 @@ class ConditionResolver:
                 f"ISO date. Write '2030-01-01' or '2030-01-01T06:00'."
             )
             return None
+
+
+_ASCII_NUMBER = re.compile(r'-?[0-9]+(\.[0-9]*)?([eE][+-]?[0-9]+)?')
+
+
+def _number_hint(text: str) -> str:
+    """The rewrite for a quoted number, which only a number written with the digits 0 to 9 can take."""
+    if _ASCII_NUMBER.fullmatch(text):
+        return 'Drop the quotes if it is a number.'
+    if any(char.isdecimal() and not char.isascii() for char in text):
+        return 'A number is written with the digits 0 to 9, without quotes.'
+    return ''
 
 
 _ORDERED_DTYPES: tuple[DeclaredDtype, ...] = ('float', 'int', 'datetime')

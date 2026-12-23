@@ -67,7 +67,7 @@ def _masked(dtype: str) -> dict[str, object]:
     """One model per mask dtype: a bare parameter atom is the whole `where`."""
     return {
         'dimensions': {'g': {'dtype': 'str', 'ordered': True}},
-        'parameters': {'flag': {'dims': ['g'], 'dtype': dtype}},
+        'parameters': {'flag': {'dims': ['g'], 'dtype': dtype, 'missing': 'absent'}},
         'variables': {
             'keep': {'dims': ['g'], 'where': 'flag', 'bounds': {'lower': 0, 'upper': 1}},
             'drop': {'dims': ['g'], 'where': 'NOT flag', 'bounds': {'lower': 0, 'upper': 1}},
@@ -731,8 +731,8 @@ CONNECTED = {
         'unit': {},
         'port': {},
         't': {},
-        'connection': {'over': ['unit', 'port']},
-        'link': {'over': ['port', 't']},
+        'connection': {'over': ['unit', 'port'], 'missing': 'absent'},
+        'link': {'over': ['port', 't'], 'missing': 'absent'},
         'bus': {},
     },
     'mappings': {'connection': {'bus': {'dim': 'bus', 'missing': 'absent'}}},
@@ -979,7 +979,11 @@ def test_a_count_prints_as_the_size_of_the_set_the_condition_admits(name: Format
 def test_a_translated_condition_prints_at_the_index_it_reads(name: FormatName, fmt: Format):
     """The translation shows at the leaf, as it does for arithmetic — it emits no operator of its own."""
     model = varied(
-        DISPATCH_MODEL, **{'constraints.balance.where': 'load AND NOT shift(load, along=snapshot, offset=1)'}
+        DISPATCH_MODEL,
+        **{
+            'parameters.load.missing': 'absent',
+            'constraints.balance.where': 'load AND NOT shift(load, along=snapshot, offset=1)',
+        },
     )
     text = typeset(model, name, legend=False)
     assert f'{fmt.subscript(fmt.upright("load"), ["t"])} {fmt.prose(" is defined")}' in text

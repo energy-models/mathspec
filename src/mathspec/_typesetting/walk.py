@@ -249,10 +249,12 @@ class Walk:
     def _table_read(self, name: str, table: DimensionTable, at: Mapping[str, str], read: str) -> str:
         """Column *read* of the dimension table of *name* as a function at the key *at* fixes: ``bus(g)`` or ``zone(u, p)``.
 
-        *table* is the view read, and *at* maps each key column to its index. An
-        alias sends each label to itself, so its read is the index.
+        *table* is the view read, and *at* maps each key column to its index. A
+        column between a dimension and its alias sends each label to itself, so
+        its read is the index.
         """
-        if (dimension := self.program.dimensions.get(name)) is not None and dimension.alias == read:
+        dimensions = self.program.dimensions
+        if any((d := dimensions.get(a)) is not None and d.alias == b for a, b in ((name, read), (read, name))):
             return at[name]
         return self.format.apply(self.format.upright(read), self.format.joined([at[k] for k in table.key], ''))
 

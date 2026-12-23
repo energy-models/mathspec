@@ -82,7 +82,7 @@ BASE = {
     },
     'parameters': {
         'p_max': {'dims': ['generator']},
-        'cost': {'dims': ['generator']},
+        'cost': {'dims': ['generator'], 'missing': 'absent'},
         'load': {'dims': ['snapshot', 'bus']},
         'zone_cap': {'dims': ['zone']},
         'zone_load': {'dims': ['snapshot', 'zone']},
@@ -965,7 +965,7 @@ def test_every_dims_of_the_program_is_sorted_by_name(path):
 )
 def test_a_condition_on_a_table_states_its_key_dims_sorted_by_name(condition):
     """A condition on a mapping stated the dims in the order the mapping lists its key."""
-    backwards = {'over': ['snapshot', 'generator']}
+    backwards = {'over': ['snapshot', 'generator'], 'missing': 'absent'}
     patch = {
         'dimensions.zone_of': backwards,
         'dimensions.home_of': backwards,
@@ -978,3 +978,9 @@ def test_a_condition_on_a_table_states_its_key_dims_sorted_by_name(condition):
     assert [dims for _, dims in _dims_tuples(where.root)] == [('generator', 'snapshot')], (
         'the condition states the key dims of the flat view, sorted by name'
     )
+
+
+def test_a_dimension_takes_no_float_labels():
+    """A label is matched by equality, which a float computed two ways does not keep."""
+    with pytest.raises(SchemaError, match=r"dimensions\.snapshot\.dtype: Input should be 'int', 'str' or 'datetime'"):
+        _spec(**{'dimensions.snapshot.dtype': 'float'})

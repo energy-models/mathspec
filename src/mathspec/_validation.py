@@ -23,7 +23,7 @@ from collections import Counter
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
-from mathspec._dimensions import aliased, keyed, overlaps, shared_refusal, spreads
+from mathspec._dimensions import aliased, keyed, members_declared, overlaps, shared_refusal, spreads
 from mathspec._expression_resolver import NUMERIC_DTYPES
 from mathspec._grammar import NAME, NAME_RULE, OPERATOR_NAMES, columns_of, is_lexical_name, parse
 from mathspec._messages import listed, unordered
@@ -249,7 +249,7 @@ def _mappings(spec: Spec) -> Iterator[str]:
     """A mapping is under a dimension that is no alias, refers to a declared dimension, and is a column name of its own.
 
     A mapping is named after the dimension it refers to or after none, and takes
-    the name of no member and not the subject's, which is the key.
+    the name of no member and no alias, and not the subject's, which is the key.
     """
     for subject, mappings in spec.mappings.items():
         declared = spec.dimensions.get(subject)
@@ -281,6 +281,11 @@ def _mappings(spec: Spec) -> Iterator[str]:
                     f"{shown} has the name of a member of '{subject}', and {subject}[{name}] already reads the "
                     f'member. Rename the mapping after what it holds.'
                 )
+            elif name in spec.dimensions and spec.dimensions[name].alias == subject:
+                yield (
+                    f"{shown} has the name of '{name}', an alias of '{subject}', and {subject}[{name}] is already the "
+                    f'column of that alias. Give the mapping another name: {subject}: {{<name>: {{dim: {mapping.dim}}}}}.'
+                )
             elif name in spec.dimensions and name != mapping.dim:
                 yield (
                     f"{shown} is named after dimension '{name}', but its dim: is '{mapping.dim}'. Rename the "
@@ -303,7 +308,7 @@ def _aliases(spec: Spec) -> Iterator[str]:
         elif members := spec.dimensions[d.alias].members:
             yield (
                 f"{head} is a dimension with members. Declare '{name}' with the same members instead: "
-                f'{name}: {{over: [{", ".join(members)}]}}.'
+                f'{name}: {members_declared(members, spec.dimensions[d.alias].missing)}.'
             )
 
 

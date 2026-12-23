@@ -21,16 +21,26 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
+from mathspec._condition_resolver import has_every_row, labelled
 from mathspec._expression_resolver import ExpressionResolver
 from mathspec._grammar import NAME, columns_of, parse
 from mathspec._resolution import mask_of, resolve_condition_text, resolve_expression_text
 from mathspec._syntax import ColumnsNode, FunctionCallNode, NameNode
 from mathspec.errors import DimensionError, SchemaError
-from mathspec.program import Gate, Join, Link, Piecewise, PiecewiseMethod, Variable, carries_variable
-from mathspec.spec import AssumptionSpec, Curvature, MissingBySpec, PiecewiseSpec, Spec, VariableSpec
+from mathspec.program import (
+    Gate,
+    Join,
+    Link,
+    ParameterReference,
+    Piecewise,
+    PiecewiseMethod,
+    Variable,
+    carries_variable,
+)
+from mathspec.spec import AssumptionSpec, Curvature, MissingBySpec, PiecewiseSpec, SosSpec, Spec, VariableSpec
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Mapping
+    from collections.abc import Collection, Iterable, Iterator, Mapping
 
     from mathspec._resolution import Namespace
     from mathspec.program import Expression, JoinColumns, Mask, Program, SosType
@@ -98,13 +108,15 @@ def _edge(over: str, mask: str | None, end: Literal['first', 'last']) -> str:
 # ---------------------------------------------------------------------------
 
 
-def assumptions_of(name: str, curve: Piecewise, where: str | None) -> dict[str, AssumptionSpec]:
+def assumptions_of(name: str, curve: Piecewise, where: str | None, spec: Spec) -> dict[str, AssumptionSpec]:
     """What entry *name* assumes of its numbers, by the name the document prints and a refusal quotes.
 
     Every curve assumes its breakpoints are there, since a missing row does not
-    shorten a curve, a walked link under a name of its own. A curve tied by two
+    shorten a curve, a walked link under a name of its own; a table with a row
+    at every coordinate by its own ``missing:`` is not asked. A curve tied by two
     links assumes increasing breakpoints and a shape; ``lp`` a segment; a ragged
-    ``where:`` one run. A link bounded with ``>=`` drives the weights onto the
+    ``where:`` one run, except under a set, which crosses a gap. A link bounded
+    with ``>=`` drives the weights onto the
     lower hull, which is the curve only where it is convex, and ``lp`` and
     ``convex`` rest on that same shape; with both links pinned, the objective
     drives the weights, and the most a method states is a single bend. Each
@@ -114,7 +126,7 @@ def assumptions_of(name: str, curve: Piecewise, where: str | None) -> dict[str, 
     """
     d = curve.along
     mask, frame, exists = _masks(where, d, ragged=curve.ragged)
-    assumed = _row_assumptions(name, curve, where, mask)
+    assumed = _row_assumptions(name, curve, where, mask, spec)
     curvature: Curvature | None = None
     if curve.method in ('convex', 'lp'):
         sign = curve.curve[1].sign
@@ -132,25 +144,20 @@ def assumptions_of(name: str, curve: Piecewise, where: str | None) -> dict[str, 
         )
     if curve.method == 'lp':
         assumed[f'{name}_breakpoints'] = AssumptionSpec(
-            holds=f'count({mask or curve.curve[0].values}, over={d}) >= 2',
+            holds=f'count({mask}, over={d}) >= 2' if mask else f'count(position({d}) > 0, over={d}) >= 1',
             where=exists,
             description=f"piecewise '{name}': method: lp needs at least two breakpoints per curve. Use method: "
             f'adjacency, sos2 or convex, which hold the link to the points the curve does have.',
         )
-    if mask is not None:
-        neighbour = (
-            'the weights are nonzero only on two neighbouring breakpoints, and a gap leaves no neighbour across it'
-        )
-        gap: dict[PiecewiseMethod, str] = {
-            'adjacency': neighbour,
-            'sos2': neighbour,
-            'convex': 'the checks on the shape compare a breakpoint with its neighbours, so a bend across a gap goes '
-            'unchecked',
-            'lp': "the chord row joins a breakpoint to the one before it, and the domain rows sit on the curve's own "
-            'first and last',
-            'incremental': 'a segment is filled only once the one before it is full, and a gap leaves a segment with '
-            'no end',
-        }
+    gap: dict[PiecewiseMethod, str] = {
+        'convex': 'the checks on the shape compare a breakpoint with its neighbours, so a bend across a gap goes '
+        'unchecked',
+        'lp': "the chord row joins a breakpoint to the one before it, and the domain rows sit on the curve's own "
+        'first and last',
+        'incremental': 'a segment is filled only once the one before it is full, and a gap leaves a segment with '
+        'no end',
+    }
+    if mask is not None and curve.method in gap:
         assumed[f'{name}_contiguous'] = AssumptionSpec(
             holds=f'count({_edge(d, mask, "first")}, over={d}) == 1',
             where=exists,
@@ -160,8 +167,13 @@ def assumptions_of(name: str, curve: Piecewise, where: str | None) -> dict[str, 
     return assumed
 
 
-def _row_assumptions(name: str, curve: Piecewise, where: str | None, mask: str | None) -> dict[str, AssumptionSpec]:
-    """That every breakpoint the curve runs through has its row: one assumption for the unwalked links, one per walked link."""
+def _row_assumptions(
+    name: str, curve: Piecewise, where: str | None, mask: str | None, spec: Spec
+) -> dict[str, AssumptionSpec]:
+    """That every breakpoint the curve runs through has its row: one assumption for the unwalked links, one per walked link.
+
+    A table with a row at every coordinate by its own ``missing:`` is not asked.
+    """
     d = curve.along
     if mask is not None:
         rewrite = f'Attach the rows, or narrow where: {mask!r} to where the curve runs.'
@@ -169,15 +181,17 @@ def _row_assumptions(name: str, curve: Piecewise, where: str | None, mask: str |
         rewrite = f"Attach the rows, or test '{d}' in where: {where!r} too, so that it sets how far each curve runs."
     else:
         rewrite = 'Attach the rows, or declare a where: that sets how far the curve runs.'
+    whole = {p for p, declared in spec.parameters.items() if has_every_row(declared)}
+    asked = [link for link in curve.links if link.values not in whole]
     assumed: dict[str, AssumptionSpec] = {}
-    if values := [link.values for link in curve.links if not link.walks]:
+    if values := [link.values for link in asked if not link.walks]:
         assumed[f'{name}_complete'] = AssumptionSpec(
             holds=' AND '.join(dict.fromkeys(values)),
             where=where,
             description=f"piecewise '{name}': every breakpoint the curve runs through needs a row in "
             f'{", ".join(f"'{v}'" for v in dict.fromkeys(values))}. A missing row does not shorten the curve. {rewrite}',
         )
-    for link in curve.links:
+    for link in asked:
         if link.walks:
             assumed[f'{name}_{link.name}_complete'] = AssumptionSpec(
                 holds=link.values,
@@ -224,15 +238,6 @@ def _on_walk(text: str | None, link: Link, curve: Piecewise) -> str | None:
     if link.walk is None or link.reads or (found := labelled(link.walk)) is None:
         return through(text, link, curve)
     return _all_of(found, text)
-
-
-def labelled(walk: JoinColumns) -> str | None:
-    """The condition that *walk* finds a label, ``subject[mapping]`` for each mapping it reads that may give none.
-
-    ``None`` where every mapping it reads is under ``missing: refused``.
-    """
-    partial = [role for role in walk.dropped if role in walk.table.partial]
-    return ' AND '.join(f'{walk.name}[{role}]' for role in partial) or None
 
 
 def _back(parameter: str, over: str, offset: int) -> str:
@@ -335,11 +340,13 @@ class Emitted:
         """The second gate row, where the gate variable does not exist."""
         return self.convexity + _UNGATED
 
-    def written(self, method: PiecewiseMethod, *, gated: bool, ungated: bool) -> tuple[str, ...]:
+    def written(self, method: PiecewiseMethod, *, gated: bool, ungated: bool, masked: bool) -> tuple[str, ...]:
         """The variables and constraints [`expand`][mathspec.spec.Spec.expand] declares for an entry of *method*, the set included.
 
-        *gated* is whether the entry names an ``activity:``, and *ungated* whether
-        some curve does not read it, as [`leaves_ungated`][] says.
+        *gated* is whether the entry names an ``activity:``, *ungated* whether
+        some curve does not read it, as [`leaves_ungated`][] says, and *masked*
+        whether the entry has a ``where:``, under which the set writes
+        ``segment_ending``.
         """
         if method == 'lp':
             return (self.chord, self.domain_lo, self.domain_hi)
@@ -348,8 +355,9 @@ class Emitted:
             order = (self.delta_bound, self.fill_order, self.binary_order)
             return (self.delta, self.order, *order, *((self.active_bound,) if gated else ()), *links)
         convexity = (self.convexity, self.ungated) if ungated else (self.convexity,)
-        restriction = (self.set.seg, self.set.pick, self.set.link) if method in ('sos2', 'adjacency') else ()
-        return (self.lam, *convexity, *self.links, *restriction)
+        restriction = (self.set.segment, self.set.at_most_one, self.set.link) if method in ('sos2', 'adjacency') else ()
+        ending = (self.set.segment_ending, self.set.segment_ending_from, self.set.segment_ending_through)
+        return (self.lam, *convexity, *self.links, *restriction, *(ending if restriction and masked else ()))
 
     @property
     def rows(self) -> tuple[str, ...]:
@@ -357,9 +365,11 @@ class Emitted:
         return (
             self.convexity,
             self.ungated,
-            self.set.pick,
+            self.set.at_most_one,
             self.set.link,
             self.set.below,
+            self.set.segment_ending_from,
+            self.set.segment_ending_through,
             self.chord,
             self.domain_lo,
             self.domain_hi,
@@ -373,14 +383,22 @@ class Emitted:
     @property
     def reused(self) -> tuple[str, ...]:
         """Each link row whose name the entry's own rows, variables or assumptions already take."""
-        own = {self.lam, self.set.seg, self.delta, self.order, *self.rows, *self.assumptions}
+        own = {
+            self.lam,
+            self.set.segment,
+            self.set.segment_ending,
+            self.delta,
+            self.order,
+            *self.rows,
+            *self.assumptions,
+        }
         return tuple(row for row in self.links if row in own)
 
     @property
     def by_kind(self) -> tuple[tuple[str, tuple[str, ...]], ...]:
         """Each name by the kind of declaration it would collide with."""
         return (
-            ('variable', (self.lam, self.set.seg, self.delta, self.order)),
+            ('variable', (self.lam, self.set.segment, self.set.segment_ending, self.delta, self.order)),
             ('constraint', (*self.rows, *self.links)),
             ('sos', (self.name,)),
             ('assumption', self.assumptions),
@@ -719,7 +737,7 @@ class _Expansion:
         else:
             self._weights()
         assumptions = section(self.raw, 'assumptions')
-        for name, assumed in assumptions_of(self.name, self.curve, self.pw.where).items():
+        for name, assumed in assumptions_of(self.name, self.curve, self.pw.where, self.spec).items():
             assumptions[name] = assumed.model_dump()
 
     # -- emitters ----------------------------------------------------------
@@ -821,14 +839,42 @@ class _Expansion:
         exists = _walk_where(exists, gate.exists.dims if isinstance(gate.read, Join) else gate.read.dims, link)
         return (('', exists, read), (_UNGATED, f'NOT {_operand(exists)}', None))
 
+    def _on_a_row(self, values: str) -> str | None:
+        """*values* as a guard where a missing row of it may read as a number, so a run divided by never reads one.
+
+        A missing row read as ``0`` would make the run ``0``, and the divisor
+        is refused at load where nothing in the row's ``where`` rules that out.
+        Every reading of a ``missing: by:`` counts, so one label read as a
+        number is enough for the guard. The curve's ``_complete`` assumption
+        already asks for every row, so the guard leaves the rows of a complete
+        curve as they were.
+        """
+        readings = self.spec.parameters[values].readings
+        return values if any(not isinstance(r, str) for r in readings) else None
+
+    def _on_a_row(self, values: str) -> str | None:
+        """*values* as a guard where a missing row of it may read as a number, so a run divided by never reads one.
+
+        A missing row read as ``0`` would make the run ``0``, and the divisor
+        is refused at load where nothing in the row's ``where`` rules that out.
+        Every reading of a ``missing: by:`` counts, so one label read as a
+        number is enough for the guard. The curve's ``_complete`` assumption
+        already asks for every row, so the guard leaves the rows of a complete
+        curve as they were.
+        """
+        readings = self.spec.parameters[values].readings
+        return values if any(not isinstance(r, str) for r in readings) else None
+
     def _segment_lines(self) -> None:
         """The segment-line form: a row per segment, and the two domain rows.
 
         The chord sits at the later breakpoint, so the first has none, and its
-        ``where:`` and ``edge=0`` travel together. The row is multiplied through by
-        the run, which keeps its sense since the breakpoints are strictly monotone.
-        The domain rows are ``linopy``'s ``_add_lp``. A where over the frame alone
-        is conjoined onto each row.
+        ``where:`` and ``edge=0`` travel together. The bounded expression stands
+        alone at coefficient 1, as in ``linopy``'s ``_chord``, so the row's dual is
+        the share of that expression's price the segment carries; the run it
+        divides by is not 0 where the row stands, since the breakpoints strictly
+        increase. The domain rows are ``linopy``'s ``_add_lp``. A where over the
+        frame alone is conjoined onto each row.
         """
         pw, emitted, d = self.pw, self.emitted, self.pw.along
         x_link, y_link = pw.curve
@@ -839,9 +885,8 @@ class _Expansion:
         self._constraint(
             emitted.chord,
             dims,
-            f'({y_link.expression}) * {run} {y_link.sign} '
-            f'{rise} * (({x_link.expression}) - {x_link.values}) + {y_link.values} * {run}',
-            _all_of(frame, _present(d, mask, 1)),
+            f'({y_link.expression}) {y_link.sign} {rise} / {run} * (({x_link.expression}) - {x_link.values}) + {y_link.values}',
+            _all_of(frame, _present(d, mask, 1), self._on_a_row(x_link.values)),
         )
         for cname, sense, end in ((emitted.domain_lo, '>=', 'first'), (emitted.domain_hi, '<=', 'last')):
             self._constraint(
@@ -903,13 +948,21 @@ def expand_piecewise(spec: Spec) -> Spec:
 # ---------------------------------------------------------------------------
 
 
-def coefficients(
-    domain: str, lower: float | str | None, upper: float | str | None
-) -> tuple[float | str | None, float | str | None]:
+Coefficient = float | str
+Coefficients = tuple[Coefficient | None, Coefficient | None]
+
+
+def coefficients(domain: str, lower: Coefficient | None, upper: Coefficient | None) -> Coefficients:
     """What an element's two linking rows multiply its binary by, ``None`` on a side the spec leaves open.
 
-    The 0 and 1 of a binary's domain, else the element's own declared bounds; a
-    parameter is a coefficient like any other.
+    The 0 and 1 a binary's domain fixes, which no ``bounds:`` carries;
+    otherwise the element's own declared bounds, each a number, the name of a
+    parameter, or its lookup through a dimension table. A parameter is a coefficient
+    like any other: it is what the row multiplies by, and no rewrite needs to
+    know its value. Nothing else is a
+    coefficient: a number below the bound would cap a picked element the set
+    does not cap, and one above it is a looser row than the bound already
+    states.
     """
     if domain == 'binary':
         return 0.0, 1.0
@@ -918,17 +971,35 @@ def coefficients(
 
 @dataclass(frozen=True)
 class EmittedSet:
-    """Every name one set's expansion writes; ``below`` is the linking row from underneath."""
+    """Every name one set's expansion writes, spelled once for the emitter and the collision check.
 
-    seg: str
-    pick: str
+    The linking row is named after what it says, which the two types do not
+    share: type 2 admits an element in either half of one segment, and type 1
+    admits it alone. ``below`` is the same row from underneath, written only
+    where the element may be nonzero below zero, and ``bounds_complete`` is the
+    assumption, written only where a bound may have no value. ``segment_ending``
+    and its two rows are written only for type 2 over a variable with a
+    ``where:``, where an element's neighbour is the element before it that
+    exists.
+    """
+
+    segment: str
+    at_most_one: str
     link: str
+    bounds_complete: str
+    segment_ending: str
 
     @classmethod
-    def of(cls, name: str, order: SosType) -> EmittedSet:
-        """The names set *name* of *order* writes."""
-        admits = 'adjacency' if order == 2 else 'nonzero'
-        return cls(f'{name}_seg', f'{name}_pick', f'{name}_{admits}')
+    def of(cls, name: str, sos_type: SosType) -> EmittedSet:
+        """The names set *name* of *sos_type* writes."""
+        admits = 'adjacency' if sos_type == 2 else 'nonzero'
+        return cls(
+            f'{name}_segment',
+            f'{name}_at_most_one',
+            f'{name}_{admits}',
+            f'{name}_bounds_complete',
+            f'{name}_segment_ending',
+        )
 
     @property
     def below(self) -> str:
@@ -936,70 +1007,197 @@ class EmittedSet:
         return f'{self.link}_below'
 
     @property
+    def segment_ending_from(self) -> str:
+        """The ``segment_ending`` row where the element before exists."""
+        return f'{self.segment_ending}_from'
+
+    @property
+    def segment_ending_through(self) -> str:
+        """The ``segment_ending`` row where the element before is left out."""
+        return f'{self.segment_ending}_through'
+
+    @property
     def by_kind(self) -> tuple[tuple[str, tuple[str, ...]], ...]:
         """Each name by the kind of entry it would collide with."""
-        return (('variable', (self.seg,)), ('constraint', (self.pick, self.link, self.below)))
+        return (
+            ('variable', (self.segment, self.segment_ending)),
+            (
+                'constraint',
+                (self.at_most_one, self.link, self.below, self.segment_ending_from, self.segment_ending_through),
+            ),
+            ('assumption', (self.bounds_complete,)),
+        )
+
+
+_SEGMENTS = {
+    1: 'a binary per element, 1 where that element may be nonzero',
+    2: 'a binary per segment, 1 where the two elements it spans may be nonzero',
+}
 
 
 def expand_sets(spec: Spec) -> Spec:
     """*spec* with every ``sos:`` entry written out as binaries and the rows that link them.
 
-    An unpicked element is held at zero from both sides, so the rewrite states
-    the same feasible set whatever sign the element takes; the load refuses a
-    set whose element has no coefficient on a side. The curves an expansion
-    wrote out ride along.
+    The curves an expansion wrote out ride along, because a spec whose
+    curves are already written out is the one this is usually asked of.
     """
     raw = spec.model_dump()
-    for name in list(spec.sos):
+    program = spec.program
+    for name, entry in spec.sos.items():
         emit(raw, name)
+        for assumed_name, assumed in set_assumptions_of(name, spec, program.variables[entry.variable]).items():
+            section(raw, 'assumptions')[assumed_name] = assumed.model_dump()
     return Spec.model_validate(raw)
 
 
 def emit(raw: dict[str, object], name: str) -> None:
-    """Write what the set *name* states as entries of *raw*, a spec as data mid-expansion, and drop the entry."""
-    sets = section(raw, 'sos')
-    entry = sets.pop(name)
-    assert isinstance(entry, dict), 'a validated spec carries each set as a mapping'
-    variable, over, order = entry['variable'], entry['along'], entry['type']
-    member = section(raw, 'variables')[variable]
-    assert isinstance(member, dict), 'a validated spec carries each variable as a mapping'
-    dims = list(member['dims'])
-    emitted = EmittedSet.of(name, order)
+    """Write what the set *name* states as entries of *raw*, and drop the entry.
 
-    section(raw, 'variables')[emitted.seg] = {
+    Args:
+        raw: A spec as data, mid-expansion, declaring the set and the variable
+            it runs over.
+        name: Which set to lower.
+    """
+    entry = SosSpec.model_validate(section(raw, 'sos').pop(name))
+    variable, over = entry.variable, entry.along
+    declared = VariableSpec.model_validate(section(raw, 'variables')[variable])
+    dims = list(declared.dims)
+    emitted = EmittedSet.of(name, entry.type)
+
+    section(raw, 'variables')[emitted.segment] = {
         'dims': dims,
-        **({'where': member['where']} if member.get('where') else {}),
+        **({'where': declared.where} if declared.where else {}),
         'domain': 'binary',
-        'description': 'a binary per element, 1 where that element may be nonzero'
-        if order == 1
-        else 'a binary per segment, 1 where the two elements it spans may be nonzero',
+        'description': _SEGMENTS[entry.type],
     }
-    picked = emitted.seg if order == 1 else f'sum_back({emitted.seg}, along={over}, window=2)'
     constraints = section(raw, 'constraints')
-    constraints[emitted.pick] = {
+    if entry.type == 1:
+        admitted = emitted.segment
+    elif declared.where:
+        admitted = f'{emitted.segment} + {emitted.segment_ending}'
+        _segment_ending(raw, emitted, variable, over, dims)
+    else:
+        admitted = f'sum_back({emitted.segment}, along={over}, window=2)'
+    constraints[emitted.at_most_one] = {
         'dims': [d for d in dims if d != over],
-        'expression': f'sum({emitted.seg}, over={over}) <= 1',
+        'expression': f'sum({emitted.segment}, over={over}) <= 1',
     }
-    below, above = _coefficients(member)
-    constraints[emitted.link] = {'dims': dims, 'expression': f'{variable} <= {_scaled(above, picked)}'}
+    below, above = _coefficients(declared)
+    constraints[emitted.link] = {'dims': dims, 'expression': f'{variable} <= {_scaled(above, admitted)}'}
     if below != 0.0:
-        constraints[emitted.below] = {'dims': dims, 'expression': f'{variable} >= {_scaled(below, picked)}'}
+        constraints[emitted.below] = {'dims': dims, 'expression': f'{variable} >= {_scaled(below, admitted)}'}
 
 
-def _scaled(factor: float | str, picked: str) -> str:
-    """The binaries an element is admitted by, times *factor*, a coefficient of 1 left out."""
-    return f'({picked})' if factor == 1.0 else f'{factor} * ({picked})'
+def _segment_ending(raw: dict[str, object], emitted: EmittedSet, variable: str, over: str, dims: list[str]) -> None:
+    """Write, at each position, the binary of the segment that ends there, carried through the elements left out.
+
+    An element the ``where:`` of *variable* leaves out is not in the set, so
+    the two either side of it are consecutive. ``shift`` reads the position
+    before, which may be left out, so there the row passes that position's
+    own ``segment_ending`` on instead, and it is 0 before the first element.
+    """
+    section(raw, 'variables')[emitted.segment_ending] = {
+        'dims': dims,
+        'bounds': {'lower': 0, 'upper': 1},
+        'description': 'the binary of the segment that ends at this element, carried through the elements left out',
+    }
+    exists_before = f'shift({variable}, along={over}, offset=1)'
+    constraints = section(raw, 'constraints')
+    constraints[emitted.segment_ending_from] = {
+        'dims': dims,
+        'where': exists_before,
+        'expression': f'{emitted.segment_ending} == shift({emitted.segment}, along={over}, offset=1)',
+    }
+    constraints[emitted.segment_ending_through] = {
+        'dims': dims,
+        'where': f'NOT {exists_before}',
+        'expression': f'{emitted.segment_ending} == shift({emitted.segment_ending}, along={over}, offset=1, edge=0)',
+    }
 
 
-def _coefficients(member: dict[str, object]) -> tuple[float | str, float | str]:
-    """The two coefficients as an expression writes them, read off the member."""
-    declared = member.get('bounds')
-    assert declared is None or isinstance(declared, dict), 'a validated spec carries `bounds:` as a mapping'
-    lower, upper = (declared.get('lower'), declared.get('upper')) if declared else (None, None)
-    assert isinstance(lower, float | str | None) and isinstance(upper, float | str | None), (
-        'a bound is a number, a parameter or its lookup, or open'
-    )
-    below, above = coefficients(str(member.get('domain', 'continuous')), lower, upper)
+def set_assumptions_of(name: str, spec: Spec, lowered: Variable) -> dict[str, AssumptionSpec]:
+    """What set *name* of *spec* assumes of the bounds it links its elements through, by the name a refusal quotes.
+
+    *lowered* is the set's variable as lowered, which carries each bound as
+    the expression it reads. The linking row multiplies an element's binary
+    by its bound, so where the data gives a bound no value the row is
+    absent, and nothing holds an unpicked element at zero. Only the data
+    says where that happens, so the set states the condition and the tool
+    that attaches the data checks it. A bound that has a value at every
+    coordinate, a number or a parameter that refuses or fills a missing row,
+    needs none: the condition would hold everywhere. A ``given:`` parameter
+    needs none here either: the file that declares it states its ``missing:``,
+    and the spec they compose into derives the assumption. The variable's own
+    ``where:`` is the assumption's, so an element that does not exist needs no
+    bound. A ``where:`` that reads a variable is decided by the solve, not the
+    data, so the set assumes nothing there. A spec that still declares the set
+    derives the same text at load, so the data is held to what the expansion
+    needs on either side of [`Spec.expand`][mathspec.spec.Spec.expand].
+    """
+    variable = spec.sos[name].variable
+    declared = spec.variables[variable]
+    partial = {
+        parameter
+        for parameter, entry in spec.parameters.items()
+        if entry.where is not None or 'absent' in entry.readings
+    }
+    sides = ((declared.bounds.upper, lowered.upper), (declared.bounds.lower, lowered.lower))
+    conditions = {
+        text: needed
+        for text, bound in sides
+        if isinstance(text, str) and bound is not None and (needed := list(_where_defined(text, bound, partial)))
+    }
+    if not conditions or (lowered.where is not None and _reads_a_variable(lowered.where.names_read, spec)):
+        return {}
+    quoted = ' and '.join(f"'{text}'" for text in conditions)
+    return {
+        EmittedSet.of(name, spec.sos[name].type).bounds_complete: AssumptionSpec(
+            holds=' AND '.join(dict.fromkeys(c for needed in conditions.values() for c in needed)),
+            where=declared.where,
+            description=f"sos '{name}': each element of '{variable}' is linked to its binary through {quoted}, "
+            'and where that has no value the set does not hold the element at zero. Attach a row at every '
+            f"element, or leave the element out with a where: on '{variable}'.",
+        )
+    }
+
+
+def _reads_a_variable(names: Collection[str], spec: Spec) -> bool:
+    """Whether *names* include a variable *spec* declares or lists under ``given:``."""
+    return any(name in spec.variables or name in spec.given.variables for name in names)
+
+
+def _where_defined(text: str, bound: Expression, partial: Collection[str]) -> Iterator[str]:
+    """The conditions true where *bound*, written *text*, has a value, each one only where the data may give none.
+
+    Only a parameter in *partial* may lack a row. A lookup with a fill has a
+    value everywhere and needs no condition. A lookup through a
+    mapping that may give no label needs one condition for the label and one
+    for the parameter it reads there.
+    """
+    read = bound
+    if isinstance(bound, Join):
+        if bound.fill is not None:
+            return
+        if (label := labelled(bound.columns)) is not None:
+            yield label
+        read = bound.operand
+    if isinstance(read, ParameterReference) and read.name in partial:
+        yield text
+
+
+def _scaled(factor: Coefficient, admitted: str) -> str:
+    """The binaries an element is admitted by, times *factor*.
+
+    A coefficient of 1 is left out. It is the common one — a weight and a binary
+    are both bounded by 1 — and ``x <= 1 * (segment)`` is a factor every reader of
+    the row has to work out means nothing.
+    """
+    return f'({admitted})' if factor == 1.0 else f'{factor} * ({admitted})'
+
+
+def _coefficients(declared: VariableSpec) -> tuple[Coefficient, Coefficient]:
+    """The two coefficients as an expression writes them, read off the variable's declaration."""
+    below, above = coefficients(declared.domain, declared.bounds.lower, declared.bounds.upper)
     assert below is not None and above is not None, 'a set with a side left open is refused at load'
     return below, above
 
