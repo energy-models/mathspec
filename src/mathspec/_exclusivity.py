@@ -19,7 +19,7 @@ import itertools
 import math
 from dataclasses import dataclass, replace
 from enum import Enum
-from typing import TYPE_CHECKING, Literal, NoReturn, cast
+from typing import TYPE_CHECKING, Literal, NoReturn, assert_never, cast
 
 from mathspec._degree import holds
 from mathspec._messages import listed
@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping
 
     from mathspec.program import (
+        Atom,
         ComparisonOperator,
         DeclaredDtype,
         Expression,
@@ -314,7 +315,7 @@ def _check_expression_comparison(node: Comparison) -> NoReturn:
     raise Undecidable(msg)
 
 
-def _read_atom(node: Expression, subject: Subject, values: set[_Literal]) -> None:
+def _read_atom(node: Atom, subject: Subject, values: set[_Literal]) -> None:
     """Record what *node* says about its subject: a position, or a literal; a rank admits every comparator."""
     match node:
         case Comparison(left=Count()):
@@ -343,9 +344,7 @@ def _read_atom(node: Expression, subject: Subject, values: set[_Literal]) -> Non
             _check_expression_comparison(node)
 
 
-def _read_through(
-    atoms: Iterable[Expression], through: tuple[Lookup, ...]
-) -> Iterator[tuple[Expression, tuple[Lookup, ...]]]:
+def _read_through(atoms: Iterable[Atom], through: tuple[Lookup, ...]) -> Iterator[tuple[Atom, tuple[Lookup, ...]]]:
     """Every atom, and every atom a read through a dimension table holds, with the rows read to reach it."""
     for node in atoms:
         yield node, through
@@ -353,7 +352,7 @@ def _read_through(
             yield from _read_through(_atoms(node.operand), (*through, Lookup.of(node.columns)))
 
 
-def _rows_read(node: Expression) -> tuple[str, ...]:
+def _rows_read(node: Atom) -> tuple[str, ...]:
     """The dimension tables whose row *node* reads a column of, and so is false without: only a members-keyed view."""
     match node:
         case (
@@ -367,7 +366,7 @@ def _rows_read(node: Expression) -> tuple[str, ...]:
             return ()
 
 
-def _labels_read(node: Expression) -> tuple[Subject, ...]:
+def _labels_read(node: Atom) -> tuple[Subject, ...]:
     """The columns whose label *node* compares, and so is false without, beyond the label of its own subject."""
     match node:
         case Comparison(left=Label(column=Column() as column), right=Label(column=Column() as other)):
@@ -401,7 +400,7 @@ def _rows_of(subject: Subject) -> tuple[Subject, ...]:
     return rows
 
 
-def _subject_of(node: Expression) -> Subject:
+def _subject_of(node: Atom) -> Subject:
     match node:
         case ParameterReference(name=name) | Defined(operand=ParameterReference(name=name)):
             return Subject('param', name)
@@ -432,8 +431,10 @@ def _subject_of(node: Expression) -> Subject:
             return Subject('expression', 'a condition read at a neighbouring coordinate')
         case Join(columns=columns):
             return Lookup.of(columns).reached(())
-    msg = f'{node!r} is no atom of a condition'
-    raise AssertionError(msg)
+        case Defined():
+            msg = f"{node!r} tests a frame's own label, which is always there"
+            raise AssertionError(msg)
+    assert_never(node)
 
 
 def _cells_for(
@@ -618,7 +619,10 @@ def _holds_in(
             return _connective_holds(node, cell, grid, through)
         case ExpressionReference(body=body):
             return _holds_in(body, cell, grid, through)
-    return _atom(node, cell, grid, through)
+        case Comparison() | Defined() | ParameterReference() | Translate() | Join():
+            return _atom(node, cell, grid, through)
+    msg = f'{node!r} is no condition, and a mask holds conditions alone'
+    raise AssertionError(msg)
 
 
 def _connective_holds(
@@ -633,7 +637,7 @@ def _connective_holds(
     return (not decides) if first is (not decides) and second is (not decides) else None
 
 
-def _atom(node: Expression, cell: dict[Subject, Cell], grid: _Cells, through: tuple[Lookup, ...]) -> bool | None:
+def _atom(node: Atom, cell: dict[Subject, Cell], grid: _Cells, through: tuple[Lookup, ...]) -> bool | None:
     """*node*'s truth in *cell*: false without a row or a label it reads, and a joined condition reads on through its lookup."""
     rows = [cell.get(Subject('table', table, through=through)) for table in _rows_read(node)]
     labels = [cell.get(replace(label, through=through)) for label in _labels_read(node)]
@@ -646,24 +650,28 @@ def _atom(node: Expression, cell: dict[Subject, Cell], grid: _Cells, through: tu
 
 
 def _value_holds(
-    node: Expression, value: Cell, cell: dict[Subject, Cell], grid: _Cells, through: tuple[Lookup, ...]
+    node: Atom, value: Cell, cell: dict[Subject, Cell], grid: _Cells, through: tuple[Lookup, ...]
 ) -> bool | None:
     """*node*'s truth where its subject reads *value*."""
     match node:
         case Join(operand=operand, columns=columns):
             return value is not Special.NULL and _holds_in(operand, cell, grid, (*through, Lookup.of(columns)))
-        case ParameterReference() | Defined(operand=ParameterReference() | Label()):
-            return value if isinstance(value, bool) else value is not Special.NULL
         case Defined(operand=VariableReference()):
             return bool(value)
+        case ParameterReference() | Defined():
+            return value if isinstance(value, bool) else value is not Special.NULL
         case Comparison(left=Label(column=Column()), op=op, right=Label()):
             return bool(value) if op == '==' else not value
         case Comparison(left=Position() | Label(column=None), op=op, right=Constant(value=literal)):
             return _comparison_holds(value, op, cast('_Literal', literal))
         case Comparison(left=ParameterReference() | Label(), op=op, right=Constant(value=literal)):
             return value is not Special.NULL and _comparison_holds(value, op, cast('_Literal', literal))
-    msg = 'a comparison of expressions, a count or a neighbour is refused as undecidable before any cell is read'
-    raise AssertionError(msg)
+        case Comparison() | Translate():
+            msg = (
+                'a comparison of expressions, a count or a neighbour is refused as undecidable before any cell is read'
+            )
+            raise AssertionError(msg)
+    assert_never(node)
 
 
 def _read(node: Expression, value: Cell, grid: _Cells) -> Cell:

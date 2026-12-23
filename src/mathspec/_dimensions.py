@@ -15,7 +15,7 @@ to its own: a constraint's two sides together are indexed over exactly its
 from __future__ import annotations
 
 from itertools import combinations
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, assert_never
 
 from mathspec._messages import case_context, listed, spelled, tuples_of
 from mathspec.errors import DimensionError
@@ -44,7 +44,7 @@ from mathspec.program import (
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-    from mathspec.program import Constraint, LabelMissing, Program
+    from mathspec.program import Atom, Constraint, LabelMissing, Program
     from mathspec.spec import Spec, VariableSpec
 
 
@@ -598,7 +598,7 @@ def _check_condition_dims(mask: Mask | None, frame: frozenset[str], context: str
         )
 
 
-def _name_read(atom: Expression) -> str | None:
+def _name_read(atom: Atom) -> str | None:
     """The parameter or variable *atom* tests by name, which a member rewrite reads through; ``None`` for any other."""
     match atom:
         case (
@@ -611,7 +611,7 @@ def _name_read(atom: Expression) -> str | None:
     return None
 
 
-def _atom_text(atom: Expression) -> str:
+def _atom_text(atom: Atom) -> str:
     """What a refusal calls the name or the construct one atom of a condition tests."""
     if (name := _name_read(atom)) is not None:
         kind = 'variable' if isinstance(atom, Defined) and isinstance(atom.operand, VariableReference) else 'parameter'
@@ -627,7 +627,12 @@ def _atom_text(atom: Expression) -> str:
             return f"a condition translated along '{along}'"
         case Join(columns=columns):
             return f"a condition read through '{columns.name}'"
-    return 'a comparison of expressions'
+        case Comparison():
+            return 'a comparison of expressions'
+        case ParameterReference() | Defined():
+            msg = f'{atom!r} is read by name'
+            raise AssertionError(msg)
+    assert_never(atom)
 
 
 def fixed_columns(name: str, spec: Spec) -> tuple[str, ...]:

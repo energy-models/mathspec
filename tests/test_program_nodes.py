@@ -22,20 +22,33 @@ import pytest
 
 from mathspec import to_spec
 from mathspec.program import (
+    Add,
     And,
     Comparison,
     Constant,
     Count,
     Defined,
+    DimensionTable,
+    Divide,
+    Dual,
     Expression,
+    Join,
+    JoinColumns,
     Label,
+    Mask,
     Multiply,
+    Negate,
     Not,
     Or,
     ParameterReference,
+    Position,
+    Power,
     Program,
+    Region,
     Sum,
+    Translate,
     VariableReference,
+    WindowSum,
     walk,
     walk_regions,
 )
@@ -89,6 +102,7 @@ def test_the_fixture_carries_nothing_the_program_has_no_node_for(kinds):
 COST = ParameterReference('cost', dims=('g',))
 ON = ParameterReference('on', dims=('g',), dtype='bool')
 BUILT = VariableReference('x', dims=('g',))
+ZONES = JoinColumns('g', DimensionTable((('g', 'g'), ('zone', 'zone')), key=('g',)), ('zone',), ('g',))
 
 
 @pytest.mark.parametrize(
@@ -115,11 +129,49 @@ BUILT = VariableReference('x', dims=('g',))
         pytest.param(
             lambda: Comparison(COST, '==', Constant('a')), TypeError, 'Comparison', id='a-number-against-a-label'
         ),
+        pytest.param(
+            lambda: Comparison(Negate(Dual('c', dims=('g',))), '>', Constant(0.0)),
+            ValueError,
+            'Comparison',
+            id='a-dual-deep-in-a-side',
+        ),
+        pytest.param(lambda: Defined(Add(COST, COST)), TypeError, 'Defined', id='defined-of-arithmetic'),  # pyrefly: ignore[bad-argument-type]: the refused shape
+        pytest.param(lambda: Count(COST, ('g',)), TypeError, 'Count', id='a-count-of-a-number'),
+        pytest.param(lambda: Mask(Constant(1)), TypeError, 'Mask', id='a-mask-of-a-number'),
+        pytest.param(lambda: Mask(Add(COST, COST)), TypeError, 'Mask', id='a-mask-of-arithmetic'),
+        pytest.param(lambda: Mask(COST), TypeError, 'Mask', id='a-mask-of-a-parameter-value'),
     ],
 )
 def test_a_hand_built_condition_the_resolver_never_builds_is_refused(build, error, names):
     """A node built by hand is held to what resolution decides at load, which the node classes no longer type."""
     with pytest.raises(error, match=names):
+        build()
+
+
+@pytest.mark.parametrize(
+    ('build', 'names'),
+    [
+        pytest.param(lambda: Negate(ON), 'Negate', id='negate'),
+        pytest.param(lambda: Add(Not(ON), Constant(1)), 'Add', id='add-left'),
+        pytest.param(lambda: Add(Constant(1), Not(ON)), 'Add', id='add-right'),
+        pytest.param(lambda: Multiply(COST, Constant(True)), 'Multiply', id='multiply'),
+        pytest.param(lambda: Power(COST, ON), 'Power', id='power'),
+        pytest.param(lambda: Divide(COST, ON), 'Divide', id='divide'),
+        pytest.param(lambda: Sum(ON, ()), 'Sum', id='sum'),
+        pytest.param(lambda: WindowSum(ON, 'g', 2, wrap=False), 'WindowSum', id='window-sum'),
+        pytest.param(lambda: Region(Mask(ON), ON), 'Region', id='the-value-of-a-region'),
+        pytest.param(lambda: Add(Label('g', dims=('g',), dtype='int'), COST), 'Add', id='a-label'),
+        pytest.param(lambda: Add(Position('g'), COST), 'Add', id='a-position'),
+        pytest.param(lambda: Add(Count(ON, ('g',)), COST), 'Add', id='a-count'),
+        pytest.param(lambda: Translate(Constant('a'), 'g', 1, wrap=False), 'Translate', id='a-translated-label'),
+        pytest.param(lambda: Join(Position('g'), ZONES), 'Join', id='a-joined-position'),
+        pytest.param(lambda: Translate(ON, 'g', 1, wrap=False, fill=3.0), 'fill', id='a-translated-condition-filled'),
+        pytest.param(lambda: Join(ON, ZONES, fill=0.0), 'fill', id='a-joined-condition-filled'),
+    ],
+)
+def test_hand_built_arithmetic_the_resolver_never_builds_is_refused(build, names):
+    """Arithmetic over a condition was built without a word, and no file loads to it."""
+    with pytest.raises(TypeError, match=names):
         build()
 
 

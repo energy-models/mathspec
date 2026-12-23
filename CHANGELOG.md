@@ -12,7 +12,7 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 
 ## Upcoming version
 
-- refactor(program)!: a condition is a boolean expression ([#20](https://github.com/fluxopt/mathspec/pull/20))
+- refactor(program)!: a condition is a boolean expression ([#1166](https://github.com/energy-models/mathspec/pull/1166))
   - `Expression` holds every node. `Comparison`, `Defined`, `Label`, `Position` and `Count` replace
     `BooleanLiteral`, `ParameterDefined`, `VariableDefined`, `ParameterComparison`, `ExpressionComparison`,
     `DimensionComparison`, `DimensionPosition`, `DimensionTableComparison`, `DimensionTablePairComparison`,
@@ -25,8 +25,13 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
   - A node derives its `dims` from its operands, and only a leaf (`ParameterReference`, `VariableReference`, `Dual`,
     `Label`) takes `dims=`. `Constant`, `Negate`, `Add`, `Multiply`, `Divide`, `Power`, `Sum`, `Join`, `Translate`,
     `WindowSum`, `Cases` and `ExpressionReference` no longer take the `dims=` argument.
-  - `Not`, `And` and `Or` refuse an operand that is not of dtype `bool`, and `Comparison` refuses a side that reads a
-    variable's value or sides of dtypes that do not compare, so a node built by hand holds what a file loads to.
+  - A node built by hand is checked for the dtype of its operands. `Not`, `And`, `Or`, `Count` and `Mask` refuse
+    an operand that is not a condition. `Negate`, `Add`, `Multiply`, `Divide`, `Power`, `Sum`, `WindowSum` and
+    `Region` refuse one that is not a number. `Join` and `Translate` take either, and refuse a `fill` on a condition.
+    `Defined` refuses anything but a parameter, a variable or a `Label`. `Comparison` refuses a side that depends on
+    the value of a variable or a dual, and two sides whose dtypes do not compare.
+  - `Atom` is the union of the conditions in `Mask.atoms`, so a type checker can check that a `match` over them is
+    complete.
   - `fold` and `conjuncts` ask of any condition what `Mask` folds at construction and what `Mask.conjuncts` answers.
     `Mask` no longer takes `~`, `&` or `|`: build the `Not`, `And` or `Or` and `fold` it. `NamedCondition.condition`
     is the folded condition itself rather than a `Mask`.

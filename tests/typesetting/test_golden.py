@@ -200,6 +200,8 @@ def test_the_golden_model_calls_every_operator_in_the_language():
 UNREACHABLE = {
     walk: {
         'assert_never(check)',
+        'assert_never(node)',
+        'case Constant() | Label() | Position() | Count():',
         "msg = f'{node!r} is read only inside a comparison or a definedness test'",
         'raise AssertionError(msg)',
         'if block is None:',

@@ -270,7 +270,8 @@ A `Region`'s `when` is a `Mask` too, and every `Mask` has five attributes:
 - `.conjuncts` flattens the top-level chain of `AND`s, and stops at an `OR`
   or a `NOT`. `conjuncts(condition)` asks the same of any condition.
 - `.names_read` is the set of entries that the condition uses.
-- `.atoms` is the tuple of its leaves, without the connectives.
+- `.atoms` is the tuple of its leaves, without the connectives. Each one is an
+  [`Atom`](program.md#mathspec.program.Atom).
 - `.dims` is the tuple of dimensions that the condition is indexed over,
   sorted by name.
 

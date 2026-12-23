@@ -13,7 +13,7 @@ of it is about syntax, so none is duplicated per format.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, assert_never
 
 from mathspec._typesetting.format import Line, OperatorName, number
 from mathspec._typesetting.legend import TranslationPolicy, policy_of
@@ -300,8 +300,10 @@ class Walk:
                 return ' '.join(self.sides(node, ctx)), _PRECEDENCE['comparison']
             case Not() | And() | Or():
                 return self._connective(node, ctx)
-        msg = f'{node!r} is read only inside a comparison or a definedness test'
-        raise AssertionError(msg)
+            case Constant() | Label() | Position() | Count():
+                msg = f'{node!r} is read only inside a comparison or a definedness test'
+                raise AssertionError(msg)
+        assert_never(node)
 
     def _join(self, node: Join, ctx: _Context) -> tuple[str, int]:
         """``at``: the operand re-indexed at its leaves, and ``missing=`` as cases, the read or the fill."""

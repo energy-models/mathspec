@@ -6,21 +6,29 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, assert_never
 
 from mathspec.errors import LanguageError, SchemaError
 from mathspec.program import (
     Add,
+    And,
     Cases,
+    Comparison,
     Constant,
+    Count,
+    Defined,
     Divide,
     Dual,
     Expression,
     ExpressionReference,
     Join,
+    Label,
     Multiply,
     Negate,
+    Not,
+    Or,
     ParameterReference,
+    Position,
     Power,
     Sum,
     Translate,
@@ -147,8 +155,10 @@ def spelled(node: Expression) -> str:
             return _step_text(node)
         case Cases():
             return '<cases>'
-    msg = f'{node!r} is a condition or a literal no arithmetic spells'
-    raise AssertionError(msg)
+        case Constant() | Label() | Position() | Count() | Comparison() | Defined() | Not() | And() | Or():
+            msg = f'{node!r} is a condition or a literal no arithmetic spells'
+            raise AssertionError(msg)
+    assert_never(node)
 
 
 def _operand(node: Expression) -> str:

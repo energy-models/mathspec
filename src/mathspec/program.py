@@ -40,6 +40,7 @@ __all__ = [
     'AdviceKind',
     'And',
     'Assumption',
+    'Atom',
     'Axis',
     'Cases',
     'Column',
@@ -275,6 +276,9 @@ class Negate:
     operand: Expression
     dtype: ClassVar[DeclaredDtype] = 'float'
 
+    def __post_init__(self) -> None:
+        _numbers_only(self, self.operand)
+
     @cached_property
     def dims(self) -> tuple[str, ...]:
         """The operand's dims."""
@@ -286,6 +290,9 @@ class Add:
     left: Expression
     right: Expression
     dtype: ClassVar[DeclaredDtype] = 'float'
+
+    def __post_init__(self) -> None:
+        _numbers_only(self, self.left, self.right)
 
     @cached_property
     def dims(self) -> tuple[str, ...]:
@@ -304,6 +311,9 @@ class Multiply:
     left: Expression
     right: Expression
     dtype: ClassVar[DeclaredDtype] = 'float'
+
+    def __post_init__(self) -> None:
+        _numbers_only(self, self.left, self.right)
 
     @cached_property
     def dims(self) -> tuple[str, ...]:
@@ -324,6 +334,9 @@ class Power:
     exponent: Expression
     dtype: ClassVar[DeclaredDtype] = 'float'
 
+    def __post_init__(self) -> None:
+        _numbers_only(self, self.base, self.exponent)
+
     @cached_property
     def dims(self) -> tuple[str, ...]:
         """Every dim the base or the exponent carries, sorted by name."""
@@ -337,6 +350,9 @@ class Divide:
     numerator: Expression
     divisor: Expression
     dtype: ClassVar[DeclaredDtype] = 'float'
+
+    def __post_init__(self) -> None:
+        _numbers_only(self, self.numerator, self.divisor)
 
     @cached_property
     def dims(self) -> tuple[str, ...]:
@@ -389,6 +405,9 @@ class Sum:
     over: tuple[Axis, ...]
     dtype: ClassVar[DeclaredDtype] = 'float'
 
+    def __post_init__(self) -> None:
+        _numbers_only(self, self.operand)
+
     @cached_property
     def dims(self) -> tuple[str, ...]:
         """The operand's dims less those its plain axes name; a join's axis is no dim."""
@@ -431,6 +450,9 @@ class Join:
     on a join that opens axes.
     """
 
+    def __post_init__(self) -> None:
+        _one_family(self)
+
     @property
     def dtype(self) -> DeclaredDtype:
         """The operand's: a value read through the dimension table, or a condition read there."""
@@ -468,6 +490,9 @@ class Translate:
     wrap: bool
     fill: float | None = None
     partition: Partition | None = None
+
+    def __post_init__(self) -> None:
+        _one_family(self)
 
     @property
     def dtype(self) -> DeclaredDtype:
@@ -508,6 +533,9 @@ class WindowSum:
     partition: Partition | None = None
     dtype: ClassVar[DeclaredDtype] = 'float'
 
+    def __post_init__(self) -> None:
+        _numbers_only(self, self.operand)
+
     @cached_property
     def dims(self) -> tuple[str, ...]:
         """The operand's dims: the window keeps the dimension it sums along."""
@@ -524,6 +552,9 @@ class Region:
 
     when: Mask
     value: Expression
+
+    def __post_init__(self) -> None:
+        _numbers_only(self, self.value)
 
 
 @dataclass(frozen=True)
@@ -637,6 +668,9 @@ class Count:
     over: tuple[str, ...]
     dtype: ClassVar[DeclaredDtype] = 'int'
 
+    def __post_init__(self) -> None:
+        _conditions_only(self, self.operand)
+
     @cached_property
     def dims(self) -> tuple[str, ...]:
         """The operand's dims less ``over``."""
@@ -665,8 +699,8 @@ class Comparison:
 
     def __post_init__(self) -> None:
         for side in (self.left, self.right):
-            if _reads_a_variable(side):
-                raise ValueError(f'Comparison reads data alone, and its side {side!r} reads a variable')
+            if _reads_the_solve(side):
+                raise ValueError(f'Comparison reads data alone, and its side {side!r} reads a variable or a dual')
         if _family(self.left.dtype) != _family(self.right.dtype):
             raise TypeError(
                 f'Comparison holds sides of one dtype, and {self.left!r} has dtype {self.left.dtype!r} '
@@ -689,6 +723,10 @@ class Defined:
 
     operand: ParameterReference | VariableReference | Label
     dtype: ClassVar[DeclaredDtype] = 'bool'
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.operand, (ParameterReference, VariableReference, Label)):
+            raise TypeError(f'Defined reads the row of a parameter, a variable or a label, and not {self.operand!r}')
 
     @cached_property
     def dims(self) -> tuple[str, ...]:
@@ -742,18 +780,36 @@ def _union(*nodes: Expression) -> tuple[str, ...]:
     return tuple(sorted({dim for node in nodes for dim in node.dims}))
 
 
-def _conditions_only(node: Not | And | Or, *operands: Expression) -> None:
+def _conditions_only(node: Not | And | Or | Count | Mask, *operands: Expression) -> None:
     """Refuse an operand of *node* that is no condition, which resolution never builds and the node classes do not type."""
     for operand in operands:
         if operand.dtype != 'bool':
-            raise TypeError(f'{type(node).__name__} joins conditions, and {operand!r} has dtype {operand.dtype!r}')
+            raise TypeError(f'{type(node).__name__} takes conditions, and {operand!r} has dtype {operand.dtype!r}')
 
 
-def _reads_a_variable(expression: Expression) -> bool:
-    """Whether a variable's value stands under *expression*: under a [`Defined`][] its row is read, as a count may."""
-    if isinstance(expression, VariableReference):
+def _numbers_only(node: Expression | Region, *operands: Expression) -> None:
+    """Refuse an operand of *node* that is no number arithmetic reads, which resolution never builds and the node classes do not type."""
+    for operand in operands:
+        if operand.dtype not in ('int', 'float') or isinstance(operand, (Label, Position, Count)):
+            raise TypeError(
+                f'{type(node).__name__} takes numbers, and {operand!r} is a {type(operand).__name__} '
+                f'of dtype {operand.dtype!r}'
+            )
+
+
+def _one_family(node: Join | Translate) -> None:
+    """Hold *node* to a condition with no ``fill``, or to a number: it answers what its operand does, and no number fills a condition."""
+    if node.operand.dtype != 'bool':
+        _numbers_only(node, node.operand)
+    elif node.fill is not None:
+        raise TypeError(f'{type(node).__name__} of a condition takes no fill, and fill is {node.fill!r}')
+
+
+def _reads_the_solve(expression: Expression) -> bool:
+    """Whether the value of a variable or a dual stands under *expression*: under a [`Defined`][] a row is read, as a count may."""
+    if isinstance(expression, (VariableReference, Dual)):
         return True
-    return not isinstance(expression, Defined) and any(_reads_a_variable(child) for child in children(expression))
+    return not isinstance(expression, Defined) and any(_reads_the_solve(child) for child in children(expression))
 
 
 def _family(dtype: DeclaredDtype) -> str:
@@ -794,6 +850,12 @@ An [`ExpressionReference`][] has the ``dims`` of its body. A condition is a node
 condition, [`Not`][], [`And`][], [`Or`][], or a reference to a named condition. The position decides which a node may
 be: a ``where:`` takes a condition, and arithmetic a number. [`Program.roots`][], a bound and a named expression that
 is ``in_math`` are affine, except that at a [`QuadraticPosition`][] a [`Multiply`][] may have a variable on both sides.
+"""
+
+
+Atom = Comparison | Defined | ParameterReference | Translate | Join
+"""The union of the conditions that [`Mask.atoms`][] holds: every condition but a [`Constant`][], a [`Not`][], an [`And`][],
+an [`Or`][] and a reference to a named condition. The set is closed, so a walk over atoms can end in ``assert_never``.
 """
 
 
@@ -1762,18 +1824,25 @@ def variables_of(*expressions: Expression) -> frozenset[str]:
 # ---------------------------------------------------------------------------
 
 
-def _atoms(node: Expression) -> Iterator[Expression]:
-    """Every condition under *node* that is no connective, through a named condition; a literal yields nothing."""
+def _atoms(node: Expression) -> Iterator[Atom]:
+    """Every condition under *node* that is no connective, through a named condition; a literal yields nothing.
+
+    The caller holds *node* to dtype ``bool``, which every node here derives from its operands.
+    """
     if isinstance(node, (Not, And, Or, ExpressionReference)):
         for child in children(node):
             yield from _atoms(child)
     elif isinstance(node, Constant):
         return
-    elif isinstance(node, (Comparison, Defined, ParameterReference, Translate, Join)) and node.dtype == 'bool':
+    elif isinstance(node, Atom):
         yield node
+    elif isinstance(
+        node,
+        (VariableReference, Dual, Label, Position, Count, Negate, Add, Multiply, Power, Divide, Sum, WindowSum, Cases),
+    ):
+        raise TypeError(f'Mask takes conditions, and {node!r} is a {type(node).__name__}')
     else:
-        msg = f'{type(node).__name__} reached a condition walk unresolved.'
-        raise AssertionError(msg)
+        assert_never(node)
 
 
 def _names(root: Expression) -> frozenset[str]:
@@ -1860,13 +1929,13 @@ class Mask:
     def __post_init__(self) -> None:
         object.__setattr__(self, 'root', fold(self.root))
         _ = self.atoms
+        _conditions_only(self, self.root)
 
     @cached_property
-    def atoms(self) -> tuple[Expression, ...]:
+    def atoms(self) -> tuple[Atom, ...]:
         """The mask's conditions that are no connective, read through a named condition: the one walk most questions read.
 
-        A [`Comparison`][], a [`Defined`][], a ``bool`` [`ParameterReference`][], or a [`Translate`][] or a
-        [`Join`][] of a condition. Held rather than re-walked: construction takes this walk anyway, to refuse an
+        Held rather than re-walked: construction takes this walk anyway, to refuse an
         unresolved tree, and a mask cannot change afterwards.
         """
         return tuple(_atoms(self.root))
