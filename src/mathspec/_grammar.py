@@ -61,7 +61,8 @@ RESERVED_WORDS = f'one of {", ".join(RESERVED[:-1])} and {RESERVED[-1]}, which t
 """How a refusal says a word is reserved."""
 
 NAME_RULE = (
-    f'Start it with a letter or an underscore, then use only letters, digits or underscores. It may not be '
+    f'Start it with a letter (a to z, either case) or an underscore, then use only those letters, the digits 0 to 9 '
+    f'or underscores. It may not be '
     f'{RESERVED_WORDS}.'
 )
 """What a refusal of a name tells the file to write instead."""
@@ -347,8 +348,17 @@ def _hint(error: UnexpectedInput, text: str, at: int) -> str | None:
     elif before and before.group(1).upper() in ('NOT', 'TRUE', 'FALSE'):
         word = before.group(1)
     else:
-        return None
+        return _chained(text, at, rest)
     return f"'{word}' is {RESERVED_WORDS}, so it is the name of no entry. Write a name in its place, or delete it."
+
+
+def _chained(text: str, at: int, rest: str) -> str | None:
+    """The rewrite for ``dimension[mapping][mapping]``, which the parser stops at the second bracket of."""
+    first = re.search(rf'{NAME}\[[^\[\]]*\]\s*$', text[:at])
+    second = re.match(r'\[[^\[\]]*\]', rest)
+    if first is None or second is None:
+        return None
+    return f"'{first[0].strip()}{second[0]}' reads two mappings, and dimension[mapping] reads one. Nest two calls, one mapping each."
 
 
 # ---------------------------------------------------------------------------

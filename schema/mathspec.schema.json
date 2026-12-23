@@ -196,7 +196,6 @@
         "dtype": {
           "default": "str",
           "enum": [
-            "float",
             "int",
             "str",
             "datetime"
@@ -205,7 +204,7 @@
           "type": "string"
         },
         "missing": {
-          "default": "absent",
+          "default": "refused",
           "enum": [
             "refused",
             "absent"
@@ -638,7 +637,7 @@
     },
     "MappingSpec": {
       "additionalProperties": false,
-      "description": "A mapping: one label of the dimension ``dim:`` for each label of its subject, the dimension the entry is under.\n\nWritten in YAML under its subject, with ``dim:`` always written::\n\n    mappings:\n      generator:\n        bus: {dim: bus}\n      line:\n        bus0: {dim: bus}\n        bus1: {dim: bus, missing: absent}\n      connection:\n        bus: {dim: bus}\n\nThe name of the mapping is a column of the dimension table of its subject,\nbeside the members of the subject. A call reads it as ``subject[mapping]``:\n``sum(by=)`` totals along it, ``at(by=)`` reads through it, ``within=``\nworks in each group of labels it sends to one label, and a condition\ncompares it or tests that a label has one. The labels are data, and arrive\nin a source of their own, named ``subject.mapping``.",
+      "description": "A mapping: one label of the dimension ``dim:`` for each label of its subject, the dimension the entry is under.\n\nWritten in YAML under its subject, with ``dim:`` always written::\n\n    mappings:\n      generator:\n        bus: {dim: bus}\n      line:\n        bus0: {dim: bus}\n        bus1: {dim: bus, missing: absent}\n      connection:\n        bus: {dim: bus}\n\nThe name of the mapping is a column of the dimension table of its subject,\nbeside the members of the subject. A call reads it as ``subject[mapping]``:\n``sum(by=)`` totals along it, ``at(by=)`` reads through it, ``within=``\nworks in each group of labels it sends to one label, and a condition\ncompares it or tests that a label has one. The labels are data, laid out\nas the tool that reads them chooses.",
       "properties": {
         "description": {
           "anyOf": [
@@ -971,7 +970,7 @@
     },
     "SosSpec": {
       "additionalProperties": false,
-      "description": "A special-ordered set over one dimension of one variable.\n\nOne set per coordinate of the variable's ``dims`` minus ``along``; the\nmembers are the variable's *existing* coordinates along ``along``, in that\ndimension's declared order.\n\n``type: 1`` admits at most one nonzero member, ``type: 2`` at most two,\nand those two consecutive. A consumer with the concept takes the set as\none; [`Spec.expand`][] states it as binaries instead, and the rows it\nwrites multiply by the member's own ``bounds``, which is why a member\nneeds both.",
+      "description": "A special-ordered set over one dimension of one variable.\n\nOne set per coordinate of the variable's ``dims`` minus ``along``; the\nelements are the variable's coordinates along ``along``, in that\ndimension's declared order. A coordinate the variable's ``where:`` leaves\nout is absent and not an element, so under ``type: 2`` the elements either\nside of it are consecutive.\n\n``type: 1`` admits at most one nonzero element, ``type: 2`` at most two,\nand those two consecutive. A consumer with the concept takes the set as\none; [`Spec.expand`][] states it as binaries instead, and the rows it\nwrites multiply by the variable's own ``bounds``, which is why the\nvariable needs both.",
       "properties": {
         "along": {
           "title": "Along",

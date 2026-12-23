@@ -122,7 +122,7 @@ QuadraticPosition = Literal['objective', 'constraint']
 are affine.
 """
 
-DimensionDtype = Literal['float', 'int', 'str', 'datetime']
+DimensionDtype = Literal['int', 'str', 'datetime']
 """The dtypes a dimension may declare, which set what its labels are. Only a dimension may declare ``datetime``."""
 
 ParameterDtype = Literal['float', 'int', 'bool', 'str']
@@ -823,23 +823,22 @@ def children(expression: Expression) -> tuple[Expression, ...]:
 
 @dataclass(frozen=True)
 class DimensionTable:
-    """One row per label of a dimension, with a column per member or aliased dimension, and a column per mapping.
+    """One row per label of a dimension, with a column per member, aliased dimension or alias, and a column per mapping.
 
     ``columns`` maps each column to its dimension, the key's columns first and
     each side sorted by name. ``key`` is the columns a row is identified by,
     and [`values`][] the rest. [`Program.dimension_tables`][] holds the dimension table of a
     dimension under the name of the dimension, keyed by the dimension itself:
-    its non-key columns are the dimension it aliases or its members, each named
-    after its dimension, and its mappings.
+    its non-key columns are its members, the dimension it aliases or its
+    aliases, each named after its dimension, and its mappings. An alias has
+    the mappings of the dimension it aliases.
 
-    The data has one source per dimension, named after it, with its labels, or
-    one column per member and one row per tuple. Each mapping has its own
-    source, named ``subject.mapping``: the key of the subject and a column
-    named after the mapping, with one row per label at most. A label with no
-    row has no label, which a mapping in [`partial`][] allows. A tool refuses
-    a null, and a value that is no label of its column's dimension, which
-    keeps a mistyped label from silently dropping its terms in the join that
-    places them.
+    The data gives each label of a mapping's subject one label at most, laid
+    out as the tool that reads it chooses. The column of an alias named after
+    a mapping of its dimension holds that mapping's labels. A label with none
+    is allowed by a mapping in [`partial`][]. A tool refuses a value that is
+    no label of its column's dimension, which keeps a mistyped label from
+    silently dropping its terms in the join that places them.
     """
 
     columns: tuple[tuple[str, str], ...]
@@ -1050,7 +1049,9 @@ class Dimension:
     alias: str | None = None
     """The dimension whose labels this one has, or ``None``. A tool reads no labels for an alias: it has the labels,
     dtype and order of that dimension, which ``dtype``, ``one_of`` and ``ordered`` repeat. Its dimension table in
-    [`Program.dimension_tables`][mathspec.program.Program.dimension_tables] sends each label to itself.
+    [`Program.dimension_tables`][mathspec.program.Program.dimension_tables] sends each label to itself, and so does
+    the column named after the alias in the dimension table of that dimension. Each other column of its dimension table
+    is a mapping of that dimension, read from the source of the mapping.
     """
     description: str | None = None
     over: tuple[str, ...] = ()
@@ -1058,7 +1059,7 @@ class Dimension:
     member labels, which ``dtype`` does not describe. The dimension table of the same name in
     [`Program.dimension_tables`][mathspec.program.Program.dimension_tables] has one non-key column per member.
     """
-    missing: LabelMissing = 'absent'
+    missing: LabelMissing = 'refused'
     """Whether every combination of member labels needs a tuple: ``absent`` or ``refused``. It has no meaning for a
     dimension without members.
     """
@@ -1223,6 +1224,11 @@ class Sos:
     dims those are is the variable's own ``dims`` and is read from it: a
     copy here would be a second home for a fact
     ([`Program.variables`][]).
+
+    A coordinate the variable's mask leaves out is not an element, so under
+    ``sos_type`` 2 the elements either side of it are consecutive. A tool
+    that hands the set to a solver passes the elements that exist, which
+    states the same set [`Spec.expand`][mathspec.spec.Spec.expand] writes out.
     """
 
     variable: str
@@ -1477,6 +1483,10 @@ class Separability:
             couples the axis without building a row, so it stands in neither
             field. The form is exactly that where [`ahead`][] is ``0``: a
             positive lookahead is neighbouring blocks overlapping by that much.
+
+    A dimension with members runs over each member, so an entry over it is
+    indexed by each member, and a sum over it ties each member it does not
+    group by.
     """
 
     dimension: str
@@ -1544,10 +1554,10 @@ class Program:
     """
     dimensions: Mapping[str, Dimension] = Frozen({})
     dimension_tables: Mapping[str, DimensionTable] = Frozen({})
-    """The dimension table of each dimension that has an alias, members or mappings, under the name of the dimension and
-    keyed by it. The data has a dimension table for a dimension with members or mappings, and none for an alias without
-    mappings, whose rows a tool takes from the labels of the dimension. [`dimension_table`][] returns the view a
-    condition reads.
+    """The dimension table of each dimension with members or mappings, and of each alias and its dimension, under the
+    name of the dimension and keyed by it. The data has a dimension table for a dimension with members
+    or mappings. A column between an alias and its dimension has no data: a tool builds it from the labels, each sent to
+    itself. [`dimension_table`][] returns the view a condition reads.
     """
     sos: Mapping[str, Sos] = Frozen({})
     piecewise: Mapping[str, Piecewise] = Frozen({})
@@ -1590,7 +1600,10 @@ class Program:
         if (table := self.dimension_tables.get(dimension)) is None:
             return ()
         entry = self.dimensions[dimension]
-        return tuple(c for c in table.values if c not in entry.over and c != entry.alias)
+        if entry.alias is not None:
+            return ()
+        aliases = {name for name, d in self.dimensions.items() if d.alias == dimension}
+        return tuple(c for c in table.values if c not in {*entry.over, *aliases})
 
     def dimension_table(self, name: str, dims: Iterable[str]) -> DimensionTable:
         """The view of dimension table *name* that a read at *dims* uses, where *dims* is the ``dims`` of a condition atom.
@@ -1998,14 +2011,27 @@ class _Ties:
 
     def sum(self, node: Sum, label: str, *, reductions_couple: bool) -> None:
         for axis in node.over:
+            members = self.program.dimensions[axis.dimension].over
             if axis.column is not None:
                 assert isinstance(node.operand, Join), 'a join axis is opened by the join the sum stands over'
                 grouped = ', '.join(node.operand.columns.added_dims)
                 reason = f'groups {axis.dimension} into {grouped} (window that dimension instead, or cut only at the group edges)'
                 self.report('coupled', axis.dimension, label, reason)
+                for member in (m for m in members if m not in node.operand.columns.added_dims):
+                    reason = (
+                        f'groups {axis.dimension} into {grouped}, which sums over {member} (window {grouped} instead, '
+                        f'or cut only at the group edges)'
+                    )
+                    self.report('coupled', member, label, reason)
             elif reductions_couple:
                 reason = f'sums over {axis.dimension} (use sum_back(window=n) for a rolling sum)'
                 self.report('coupled', axis.dimension, label, reason)
+                for member in members:
+                    reason = (
+                        f'sums over {axis.dimension}, which sums over {member} (sum by {axis.dimension}[{member}] '
+                        f'for one total per {member})'
+                    )
+                    self.report('coupled', member, label, reason)
 
     def step(self, node: Translate | WindowSum, label: str) -> None:
         dimension = node.along
@@ -2021,6 +2047,10 @@ class _Ties:
             self.waits_on(dimension, label, node.offset, 'offset')
         else:
             self.ahead[dimension] = max(self.ahead[dimension], -node.offset)
+
+    def indexed(self, dims: tuple[str, ...], dimension: str) -> bool:
+        """Whether an entry over *dims* has one coordinate of *dimension* per row: over it, or over a dimension it is a member of."""
+        return any(dim == dimension or dimension in self.program.dimensions[dim].over for dim in dims)
 
     def joined(self, kind: str, dimension: str) -> dict[str, str]:
         return {label: ', '.join(dict.fromkeys(found)) for label, found in self.reasons[kind][dimension].items()}
@@ -2038,9 +2068,9 @@ class _Ties:
             linking_rows=tuple(
                 name
                 for name, constraint in program.constraints.items()
-                if dimension not in constraint.dims or name in coupled
+                if not self.indexed(constraint.dims, dimension) or name in coupled
             ),
             linking_columns=tuple(
-                name for name, variable in program.variables.items() if dimension not in variable.dims
+                name for name, variable in program.variables.items() if not self.indexed(variable.dims, dimension)
             ),
         )

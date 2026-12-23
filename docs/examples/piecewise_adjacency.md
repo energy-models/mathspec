@@ -12,7 +12,7 @@ rows that require the non-zero weights to lie on one segment.
 
 The typesetter prints the curve as a piecewise-linear function,
 $`\mathrm{pwl}`$, with no assumption about its shape. When the spec is
-expanded, `cost_curve_seg` is one binary per breakpoint. `cost_curve_pick`
+expanded, `cost_curve_segment` is one binary per breakpoint. `cost_curve_at_most_one`
 requires at most one of them to be 1. `cost_curve_adjacency` requires each
 weight to be zero unless the binary at its breakpoint or the one before is 1.
 The non-zero weights then lie at the picked breakpoint and the one after it.
@@ -145,13 +145,5 @@ The same least-cost dispatch as `piecewise.yaml`, with a cost curve that is not 
 
 ```math
 \left( \mathit{dispatch}_{g,t},\ \mathit{op\_cost}_{g,t} \right) \in \mathrm{pwl}_{b \in \mathcal{B}}(\mathrm{x}_{b,g},\ \mathrm{y}_{b,g}) \qquad \forall\, g \in \mathcal{G},\ t \in \mathcal{T}
-```
-
-#### Assumptions
-
-**`cost_curve_complete`**
-
-```math
-\mathrm{x}_{b,g} \text{ is defined} \wedge \mathrm{y}_{b,g} \text{ is defined} \qquad \forall\, b \in \mathcal{B},\ g \in \mathcal{G}
 ```
 <!-- gallery:end -->

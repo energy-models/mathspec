@@ -1324,7 +1324,8 @@ way.
 
 The angle difference is `x_pu_eff` times the flow, plus the shift in radians
 for a transformer. PyPSA divides through by `x_pu_eff`, so the flow takes
-coefficient one. A fixed shift moves the bounds: `Transformer-v_ang-lower` and
+coefficient one. The file multiplies by one over `x_pu_eff` instead, so an
+infinite `x_pu_eff` is 0, and the rows pin the flow to 0, as in PyPSA. A fixed shift moves the bounds: `Transformer-v_ang-lower` and
 `Transformer-v_ang-upper`. A decided shift is a variable of the row:
 `Transformer-v_ang-var-lower` and `Transformer-v_ang-var-upper`. PyPSA ignores
 `v_ang_min` and warns that it is deprecated, so the file has no parameter for

@@ -358,13 +358,23 @@ A condition treats a missing row in one of three ways:
 
 - Whatever the `missing:`, a bare numeric name is true where the data has a
   row. So `where: p_nom_max` selects the rows that the data contains. Unless the
-  parameter has a [`where:`](#where), mathspec refuses a bare `int` or `str`
-  name under `refused` at load, because the condition would be true everywhere.
+  parameter has a [`where:`](#where), mathspec refuses a bare name of any
+  `dtype` but `bool` under `refused` at load, because the condition would be
+  true everywhere.
 - A comparison uses the value. So `where: efficiency <= 1` is true at a
   missing row of `efficiency` above, which is `1` there. Under `absent`, a
   comparison at a missing row is false.
 - A bare `bool` name is its value. So `where: active` is true at a missing row
   of `active` above.
+
+With `where: cost` in place of `where: active` on `p` above, mathspec prints:
+
+```text
+Variable 'p': 'cost' is declared dtype: float, and missing: refuses every missing row, so the bare name is true at every coordinate. Declare `missing: absent` or a value, or compare the value: where: "cost > 0".
+```
+
+mathspec suggests two rewrites: a `missing:` under which the data may leave a
+row out, or a comparison of the value.
 
 A value has the `dtype` of the parameter:
 
@@ -471,7 +481,7 @@ dimensions:
   entity: { dtype: str }
   bus: { dtype: str }
   snapshot: { dtype: int }
-  connection: { over: [entity, bus] }
+  connection: { over: [entity, bus], missing: absent }
 parameters:
   efficiency: { dims: [entity, bus, snapshot], where: "connection[bus, entity]", missing: 1 }
 variables:
@@ -568,6 +578,19 @@ capacity of its generator.
 | `bounds.lower` / `bounds.upper` | a finite number, the name of a `float` or `int` parameter, or a [lookup](#a-bound-looked-up-through-a-mapping) of one. `null` leaves that side open | `null`       |
 | `domain`                        | `continuous`, `integer` or `binary`. `binary` has fixed bounds of 0 and 1                                                                           | `continuous` |
 | `missing`                       | `absent` or a finite number: what a coordinate outside the `where:` means ([absence](absence.md#missing-on-a-variable))                             | `absent`     |
+
+A `where:` may name another variable, and is true where that variable
+exists. mathspec refuses variables whose `where:` name each other in a cycle,
+because no `where:` on it can be evaluated first. With `where: q` on `p` and
+`where: p` on `q`, mathspec prints:
+
+```text
+Variable 'p': circular `where:` reference: p -> q -> p. Remove one reference.
+```
+
+The chain starts at its first name in sorted order and follows each `where:` to
+the variable it names. A variable named through a
+[named condition](named.md#conditions) is part of the chain too.
 
 A bound is never infinite, so an open side is `null`. mathspec refuses `.inf`
 and `-.inf` at load, and gives `null` as the rewrite:

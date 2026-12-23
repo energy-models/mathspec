@@ -122,7 +122,10 @@ def _unreached_dimensions(program: Program) -> list[Advice]:
 
 
 def _reached_dimensions(program: Program) -> set[str]:
-    """Every dimension an entry, a join or a mapping reaches, and what a reached dimension reaches in turn."""
+    """Every dimension an entry, a join or a mapping reaches, and what a reached dimension reaches in turn.
+
+    A named expression only read back after a solve is in no root, so its body is walked too.
+    """
     reached: set[str] = set()
     for entry in (
         *program.parameters.values(),
@@ -138,7 +141,7 @@ def _reached_dimensions(program: Program) -> set[str]:
         reached.update(where.names_read & program.dimensions.keys() if where is not None else ())
     reached.update(
         d
-        for node in walk(*program.roots)
+        for node in walk(*program.roots, *(entry.expression for entry in program.expressions.values()))
         if isinstance(node, Join)
         for d in (*node.columns.added_dims, node.columns.name)
     )

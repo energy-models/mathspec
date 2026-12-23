@@ -113,10 +113,11 @@ parameters:
       `v_ang_min` is ignored, as a line's
     dims: [scenario, transformer]
     missing: absent
-  Transformer_x_pu_eff:
+  Transformer_x_pu_eff_inv:
     description: >-
-      the transformer's effective series reactance. It is PyPSA's `x_pu_eff`,
-      `x` over its `s_nom` times its tap ratio, data prep
+      one over the transformer's effective series reactance, data prep. It is
+      one over PyPSA's `x_pu_eff`, `x` over its `s_nom` times its tap ratio.
+      An infinite `x_pu_eff` gives 0, as a line's
     dims: [scenario, transformer]
   Transformer_cycle_weight:
     description: >-
@@ -318,7 +319,7 @@ constraints:
       its limit. That difference is `x_pu_eff` times the flow plus the shift
     dims: [scenario, snapshot, transformer]
     where: Transformer_v_ang_max AND NOT Transformer_phase_shift_varying AND Transformer_active
-    expression: Transformer_s >= -(Transformer_v_ang_max + Transformer_phase_shift_fixed) * (3.141592653589793 / 180) / Transformer_x_pu_eff
+    expression: Transformer_s >= -(Transformer_v_ang_max + Transformer_phase_shift_fixed) * (3.141592653589793 / 180) * Transformer_x_pu_eff_inv
   Transformer_v_ang_upper:
     description: >-
       `Transformer-v_ang-upper` — a transformer with a fixed shift carries at
@@ -326,7 +327,7 @@ constraints:
       its limit. That difference includes the shift
     dims: [scenario, snapshot, transformer]
     where: Transformer_v_ang_max AND NOT Transformer_phase_shift_varying AND Transformer_active
-    expression: Transformer_s <= (Transformer_v_ang_max - Transformer_phase_shift_fixed) * (3.141592653589793 / 180) / Transformer_x_pu_eff
+    expression: Transformer_s <= (Transformer_v_ang_max - Transformer_phase_shift_fixed) * (3.141592653589793 / 180) * Transformer_x_pu_eff_inv
   Transformer_v_ang_var_lower:
     description: >-
       `Transformer-v_ang-var-lower` — for a transformer whose shift is a
@@ -334,7 +335,7 @@ constraints:
       limit over `x_pu_eff`
     dims: [scenario, snapshot, transformer]
     where: Transformer_v_ang_max AND Transformer_phase_shift_varying AND Transformer_active
-    expression: Transformer_s + Transformer_phase_shift * (3.141592653589793 / 180) / Transformer_x_pu_eff >= -Transformer_v_ang_max * (3.141592653589793 / 180) / Transformer_x_pu_eff
+    expression: Transformer_s + Transformer_phase_shift * (3.141592653589793 / 180) * Transformer_x_pu_eff_inv >= -Transformer_v_ang_max * (3.141592653589793 / 180) * Transformer_x_pu_eff_inv
   Transformer_v_ang_var_upper:
     description: >-
       `Transformer-v_ang-var-upper` — for a transformer whose shift is a
@@ -342,7 +343,7 @@ constraints:
       over `x_pu_eff`
     dims: [scenario, snapshot, transformer]
     where: Transformer_v_ang_max AND Transformer_phase_shift_varying AND Transformer_active
-    expression: Transformer_s + Transformer_phase_shift * (3.141592653589793 / 180) / Transformer_x_pu_eff <= Transformer_v_ang_max * (3.141592653589793 / 180) / Transformer_x_pu_eff
+    expression: Transformer_s + Transformer_phase_shift * (3.141592653589793 / 180) * Transformer_x_pu_eff_inv <= Transformer_v_ang_max * (3.141592653589793 / 180) * Transformer_x_pu_eff_inv
   Transformer_loss_upper:
     description: "`Transformer-loss_upper` — a transformer dissipates at most the loss at its rating"
     dims: [scenario, snapshot, transformer]

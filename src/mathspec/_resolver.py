@@ -22,7 +22,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Literal, NamedTuple, assert_never, cast
 
 from mathspec._degree import calls_dual, check_expression, zero_divisor_refusals
-from mathspec._dimensions import check_meeting, check_node, operand_over, sorted_dims
+from mathspec._dimensions import check_meeting, check_node, fixed_columns, operand_over, sorted_dims
 from mathspec._grammar import (
     AMOUNTS,
     BUILTINS,
@@ -96,10 +96,11 @@ from mathspec.program import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Iterator
 
     from mathspec._resolution import Namespace
     from mathspec.program import ComparisonOperator, DeclaredDtype, DimensionDtype, ParameterDtype
+    from mathspec.spec import ParameterSpec
 
 
 _Edge = tuple[bool, float | None]
@@ -122,6 +123,11 @@ MAX_RESOLVED_DEPTH = 3 * MAX_DEPTH
 
 NUMERIC_DTYPES: frozenset[ParameterDtype] = frozenset({'float', 'int'})
 
+_SINGLE_LABEL_GROUP = {
+    'shift': 'every shift lands at the edge',
+    'sum_back': 'every window ends at the edge',
+    'position': 'every label is at position 0',
+}
 
 GIVEN_IN_A_CONDITION = (
     'A given expression may hold a variable, and a condition is read before variables exist — it may test '
@@ -150,6 +156,39 @@ class _Plain(NamedTuple):
     value: float | str | _Entry
 
 
+def has_every_row(declared: ParameterSpec) -> bool:
+    """Whether *declared* has a row at every coordinate, so its bare name drops none: ``missing:`` refuses every missing row, and no ``where:`` limits it."""
+    return set(declared.readings) == {'refused'} and declared.where is None
+
+
+def labelled(columns: JoinColumns) -> str | None:
+    """The condition that a join on *columns* finds a label, ``subject[mapping]`` for each mapping it reads that may give none.
+
+    ``None`` where every mapping it reads is under ``missing: refused``.
+    """
+    partial = [role for role in columns.dropped if role in columns.table.partial]
+    return ' AND '.join(f'{columns.name}[{role}]' for role in partial) or None
+
+
+def _bare_parameters(condition: Expression) -> Iterator[str]:
+    """The parameters *condition* tests by their bare name alone, less those under an ``at`` that may find no label.
+
+    ``at(ch, by=g[h])`` tests ``ch`` only where ``g[h]`` has a label, so a
+    mapping that may have none hides the name under it. A ``bool`` parameter
+    is tested for its value, so it is not one of them.
+    """
+    match condition:
+        case Defined(operand=ParameterReference(name=name)):
+            yield name
+        case Join(operand=Defined(operand=ParameterReference()), columns=by) if (
+            by.table.missing_at(by.dropped) != 'refused'
+        ):
+            return
+        case _:
+            for child in children(condition):
+                yield from _bare_parameters(child)
+
+
 @dataclass(frozen=True)
 class Resolver:
     """One resolution walk over a string, and the things every step of it reads.
@@ -161,7 +200,7 @@ class Resolver:
     stands under is ``None`` with nothing appended. ``frame`` is the dims of the
     entry: it decides the rewrite where two operands meet, and the
     [`view`][mathspec.program.DimensionTable.view] each dimension table is read
-    in. ``self_variable`` may not ask whether it exists.
+    in.
     """
 
     ns: Namespace
@@ -169,7 +208,6 @@ class Resolver:
     errors: list[str]
     formals: frozenset[str] = frozenset()
     frame: frozenset[str] | None = None
-    self_variable: str | None = None
 
     def _is_arg(self, value: ParsedNode) -> bool:
         """Whether *value* is a formal, left for the call site to bind."""
@@ -197,6 +235,34 @@ class Resolver:
             f'precompute the deepest part as a parameter.'
         )
         return None
+
+    def condition(self, node: ParsedNode) -> Expression | None:
+        """The condition *node* stands for, folded ([`fold`][mathspec.program.fold]), or ``None`` with its refusals appended.
+
+        On top of what [`read`][] refuses, a bare parameter that is true at
+        every coordinate is refused.
+        """
+        condition = self.read(node, 'bool')
+        if condition is None:
+            return None
+        refusals = [refusal for name in _bare_parameters(condition) if (refusal := self._always_true_refusal(name))]
+        self.errors.extend(refusals)
+        return None if refusals else fold(condition)
+
+    def _always_true_refusal(self, name: str) -> str | None:
+        """The refusal of the bare name of a parameter that has every row, or ``None``."""
+        declared = self.ns.spec.parameters.get(name)
+        if declared is None or not has_every_row(declared):
+            return None
+        rewrite = (
+            f'Declare `missing: absent`, or compare the label: where: "{name} == \'...\'".'
+            if declared.dtype == 'str'
+            else f'Declare `missing: absent` or a value, or compare the value: where: "{name} > 0".'
+        )
+        return (
+            f"{self.context}: '{name}' is declared dtype: {declared.dtype}, and missing: refuses every "
+            f'missing row, so the bare name is true at every coordinate. {rewrite}'
+        )
 
     def read(self, node: ParsedNode, dtype: Literal['float', 'bool']) -> Expression | None:
         """The program node *node* stands for where *dtype* is expected, or ``None`` with its refusal appended.
@@ -732,8 +798,9 @@ class Resolver:
         else:
             read = operand_over((operand,), (shape.dim(r) for r in from_roles), name)
             rewrite = f'sum(at({read}, by={name}[{", ".join(from_roles)}]), over={name}, by={columns})'
+        kind = 'the dimension' if declared.alias else 'a member'
         return (
-            f"{self.context}: {call}: over={shown(from_roles)} names a member of '{name}', which is one "
+            f"{self.context}: {call}: over={shown(from_roles)} names {kind} of '{name}', which is one "
             f'dimension here. Write {rewrite}.'
         )
 
@@ -859,7 +926,9 @@ class Resolver:
 
         It steps along the key column over *along_dim* in the view *inner* selects,
         joins on the other key columns and groups by the columns named. ``None``
-        where the view has no key column over that dimension, or *columns* names one.
+        where the view has no key column over that dimension, or *columns* names
+        one, or the column between a dimension and its alias, whose groups each
+        have one label.
         """
         context = self.context
         name, within_roles = columns.table, columns.columns
@@ -884,6 +953,13 @@ class Resolver:
             self.errors.append(
                 f"{context}: {call}: within= names {keyed}, a key column of '{name}'. Name one of its other "
                 f'columns, {list(shape.values)}.'
+            )
+            return None
+        declared = self.ns.spec.dimensions[name]
+        if not declared.members and (same := [r for r in within_roles if r in fixed_columns(name, self.ns.spec)]):
+            self.errors.append(
+                f'{context}: {call}: {name}[{same[0]}] sends each label to itself, so each group has one label and '
+                f"{_SINGLE_LABEL_GROUP[operator]}. Delete within=, or group by a mapping of '{declared.alias or name}'."
             )
             return None
         (along,) = over_keys
@@ -949,39 +1025,12 @@ class Resolver:
             case None:
                 self.errors.append(ns.unknown(name, context, allow_dims=True))
             case 'parameter':
-                return self._parameter_defined(name)
+                read = ParameterReference(name, dims=ns.leaf_dims[name], dtype=cast('ParameterDtype', ns.dtypes[name]))
+                return read if read.dtype == 'bool' else Defined(read)
             case 'dimension':
                 self._bare_dimension(name)
-            case 'variable' if name != self.self_variable:
-                return Defined(VariableReference(name, dims=ns.leaf_dims[name]))
             case 'variable':
-                self.errors.append(
-                    f"{context}: variable '{name}' tests itself in its own where. Test a parameter, or another variable."
-                )
-        return None
-
-    def _parameter_defined(self, name: str) -> Expression | None:
-        """A bare parameter, refused where ``missing:`` gives it a row at every coordinate."""
-        ns, context = self.ns, self.context
-        declared = ns.spec.parameters.get(name)
-        if (
-            declared is None
-            or set(declared.readings) != {'refused'}
-            or declared.where is not None
-            or declared.dtype not in ('int', 'str')
-        ):
-            read = ParameterReference(name, dims=ns.leaf_dims[name], dtype=cast('ParameterDtype', ns.dtypes[name]))
-            return read if read.dtype == 'bool' else Defined(read)
-        rewrite = (
-            f'Declare `missing: absent`, or compare the label: where: "{name} == \'...\'".'
-            if declared.dtype == 'str'
-            else f'Declare `missing: absent` or a value, or compare the value: where: "{name} > 0".'
-        )
-        self.errors.append(
-            f"{context}: '{name}' is declared dtype: {declared.dtype}, and missing: refuses every "
-            f'missing row, so it has a row at every coordinate and the bare name is true at every '
-            f'coordinate — the mask has no effect. {rewrite}'
-        )
+                return Defined(VariableReference(name, dims=ns.leaf_dims[name]))
         return None
 
     def _bare_dimension(self, name: str) -> None:
@@ -1533,10 +1582,10 @@ class Resolver:
             )
             return None
         if dtype in ('int', 'float', 'bool') and isinstance(value, str):
-            rewrite = NO_INFINITY if value == 'inf' else 'Drop the quotes if it is a number.'
+            rewrite = NO_INFINITY if value == 'inf' else _number_hint(value)
             self.errors.append(
                 f"{context}: '{left}' has dtype '{dtype}', so comparing it to the string "
-                f'{value!r} matches nothing. {rewrite}'
+                f'{value!r} matches nothing. {rewrite}'.rstrip()
             )
             return None
         return value
@@ -1578,6 +1627,18 @@ class Resolver:
                 f"ISO date. Write '2030-01-01' or '2030-01-01T06:00'."
             )
             return None
+
+
+_ASCII_NUMBER = re.compile(r'-?[0-9]+(\.[0-9]*)?([eE][+-]?[0-9]+)?')
+
+
+def _number_hint(text: str) -> str:
+    """The rewrite for a quoted number, which only a number written with the digits 0 to 9 can take."""
+    if _ASCII_NUMBER.fullmatch(text):
+        return 'Drop the quotes if it is a number.'
+    if any(char.isdecimal() and not char.isascii() for char in text):
+        return 'A number is written with the digits 0 to 9, without quotes.'
+    return ''
 
 
 def _refusal(node: ParsedNode, dtype: Literal['float', 'bool']) -> str:

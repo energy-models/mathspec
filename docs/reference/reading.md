@@ -147,7 +147,7 @@ an assumption that the data does not meet:
 ```python
 from mathspec.program import Assumption, assumption_message
 
-sorted(program.assumptions)  # ['cost_is_never_negative', 'curve_complete', 'curve_curvature', 'curve_increasing']
+sorted(program.assumptions)  # ['cost_is_never_negative', 'curve_curvature', 'curve_increasing']
 isinstance(program.assumptions['curve_increasing'], Assumption)  # True
 message = assumption_message('curve_increasing', program.assumptions['curve_increasing'])
 message  # "assumption 'curve_increasing' does not hold for the data attached to 'bp_x': piecewise 'curve': method: convex requires strictly increasing breakpoints in 'bp_x' along 'bp'"
@@ -155,7 +155,7 @@ written = assumption_message('cost_is_never_negative', program.assumptions['cost
 written  # "assumption 'cost_is_never_negative' does not hold for the data attached to 'bp_y': a negative cost is a gain the objective would chase"
 ```
 
-The program contains the one assumption that the file declares, and three that
+The program contains the one assumption that the file declares, and two that
 the `convex` method derives for the curve. In the second message, the text after
 the colon is the description that the file sets.
 
@@ -171,8 +171,9 @@ names the label, and `otherwise` at every other coordinate. The program of
 `spec.expand(...)` has the same `missing` values.
 
 `program.dimension_tables` holds the [dimension table](language/mappings.md#the-dimension-table)
-of each dimension with members, an alias or mappings, under the name of the
-dimension. A `DimensionTable` has its `columns`, its `key` and its `missing`. Its
+of each dimension with members or mappings, and of each alias and its
+dimension, under the name of the dimension. A `DimensionTable` has its
+`columns`, its `key` and its `missing`. Its
 `partial` lists the mappings under `missing: absent`, whose column may have no
 label in a row. Its `flat` is the same dimension table keyed by the members of the
 dimension, or `None` for a dimension without members.
@@ -437,6 +438,11 @@ report has these attributes:
 
 A sum over the dimension in the objective ties nothing. The report does not
 state whether the windowed answer equals the whole-horizon answer.
+
+A dimension with members runs over each of its members. A variable over
+`unit`, with the members `plant` and `period`, is indexed by `period`. The sum
+`sum(x, over=unit, by=unit[plant])` in a constraint ties `period`, and
+`sum(x, over=unit, by=unit[period])` does not.
 
 ## `to_dict` and `to_yaml`
 

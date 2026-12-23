@@ -47,11 +47,11 @@ _TUPLES = {
     'dimensions.region': {},
     'dimensions.plant': {},
     'dimensions.site': {},
-    'dimensions.supply': {'over': ['region', 'plant']},
-    'dimensions.demand': {'over': ['region', 'site']},
+    'dimensions.supply': {'over': ['region', 'plant'], 'missing': 'absent'},
+    'dimensions.demand': {'over': ['region', 'site'], 'missing': 'absent'},
     'dimensions.unit': {},
     'dimensions.port': {},
-    'dimensions.connection': {'over': ['unit', 'port']},
+    'dimensions.connection': {'over': ['unit', 'port'], 'missing': 'absent'},
 }
 
 _PAIRED_REGION = (
@@ -59,7 +59,7 @@ _PAIRED_REGION = (
 )
 _OWN_REGION = (
     'If every pair is meant, let supply list its own alias of the shared member: supply_region: {alias: region} and '
-    'supply: {over: [plant, supply_region]}.'
+    'supply: {over: [plant, supply_region], missing: absent}.'
 )
 _SHARED_REGION = (
     f"Variable 'x' lists 'demand' and 'supply' in dims:, which share 'region'. {_PAIRED_REGION.format('entry')} Write "
@@ -435,6 +435,20 @@ class TestDimensionKwargs:
         datetime as "after the epoch" and silently drops every earlier coordinate."""
         with pytest.raises(LanguageError, match=match):
             _spec(**{'dimensions.g': {'dtype': dtype}, 'variables.p.where': where})
+
+    @pytest.mark.parametrize(
+        ('text', 'hint'),
+        [
+            pytest.param('3', 'Drop the quotes if it is a number.', id='an-ascii-number'),
+            pytest.param('-2.5', 'Drop the quotes if it is a number.', id='an-ascii-decimal'),
+            pytest.param('\u0663', 'A number is written with the digits 0 to 9, without quotes.', id='arabic-indic'),
+            pytest.param('x', '', id='a-word'),
+        ],
+    )
+    def test_a_quoted_number_on_an_int_dimension_is_hinted_only_if_dropping_the_quotes_works(self, text, hint):
+        """`t == '\u0663'` was told to drop the quotes, and `t == \u0663` does not parse."""
+        message = _refusal(**{'dimensions.g': {'dtype': 'int'}, 'variables.p.where': f"g == '{text}'"})
+        assert message.endswith(f'matches nothing. {hint}'.rstrip()), 'the hint is what the file can write'
 
     @pytest.mark.parametrize(
         ('patch', 'fragments'),
@@ -1657,9 +1671,9 @@ class TestRulesDecidedWithoutData:
                 {
                     'sos': {'s': {'variable': 'p', 'along': 'g', 'type': 1}},
                     'variables.p.bounds': {'lower': 0, 'upper': 10},
-                    'variables.s_seg': {'dims': ['g'], 'domain': 'binary'},
+                    'variables.s_segment': {'dims': ['g'], 'domain': 'binary'},
                 },
-                ("its expansion writes variable 's_seg'",),
+                ("its expansion writes variable 's_segment'",),
                 id='sos-whose-expansion-collides-with-an-entry',
             ),
             pytest.param(
@@ -1696,7 +1710,7 @@ class TestRulesDecidedWithoutData:
                 id='mapping-named-after-its-subject',
             ),
             pytest.param(
-                {'dimensions.pair': {'over': ['g', 'h']}, 'mappings.pair.g': {'dim': 'h'}},
+                {'dimensions.pair': {'over': ['g', 'h'], 'missing': 'absent'}, 'mappings.pair.g': {'dim': 'h'}},
                 ("Mapping 'pair[g]' has the name of a member of 'pair'", 'Rename the mapping after what it holds.'),
                 id='mapping-named-after-a-member-of-its-subject',
             ),
@@ -1744,7 +1758,7 @@ class TestRulesDecidedWithoutData:
             pytest.param(
                 {
                     'dimensions.z': {},
-                    'dimensions.rel': {'over': ['g', 'z']},
+                    'dimensions.rel': {'over': ['g', 'z'], 'missing': 'absent'},
                     'objective': {'expression': 'sum(sum(r, over=h, by=rel[z]))'},
                 },
                 (
@@ -1872,7 +1886,7 @@ class TestRulesDecidedWithoutData:
                 id='where-compares-a-dimension-with-members',
             ),
             pytest.param(
-                {'dimensions.rel': {'over': ['g', 'h']}, 'variables.q.where': "rel[g] == 'x'"},
+                {'dimensions.rel': {'over': ['g', 'h'], 'missing': 'absent'}, 'variables.q.where': "rel[g] == 'x'"},
                 (
                     "'g' is a key column of 'rel' here, where the entry is over the members",
                     "Compare the coordinate itself, g == <label>, or compare a mapping of 'rel'.",
@@ -1991,7 +2005,7 @@ class TestRulesDecidedWithoutData:
             ),
             pytest.param(
                 {'variables.p.where': 'p'},
-                ('tests itself in its own where',),
+                ('circular `where:` reference: p -> p. Remove one reference.',),
                 id='a-mask-naming-its-own-variable',
             ),
             pytest.param(
@@ -2114,12 +2128,35 @@ class TestRulesDecidedWithoutData:
                 id='where-a-bare-int-parameter-under-refused',
             ),
             pytest.param(
+                {'variables.p.where': 'c'},
+                (
+                    "'c' is declared dtype: float, and missing: refuses every missing row",
+                    'Declare `missing: absent` or a value, or compare the value: where: "c > 0"',
+                ),
+                id='where-a-bare-float-parameter-under-refused',
+            ),
+            pytest.param(
                 {'variables.p.where': 'tag'},
                 (
                     "'tag' is declared dtype: str, and missing: refuses every missing row",
                     'Declare `missing: absent`, or compare the label',
                 ),
                 id='where-a-bare-str-parameter-under-refused',
+            ),
+            pytest.param(
+                {'parameters.ch': {'dims': ['h']}, 'variables.p.where': 'at(ch, by=g[h])'},
+                ("'ch' is declared dtype: float, and missing: refuses every missing row",),
+                id='where-a-bare-parameter-through-a-total-mapping',
+            ),
+            pytest.param(
+                {'parameters.n': {'dims': ['g'], 'dtype': 'int'}, 'variables.p.where': 'count(n, over=g) >= 1'},
+                ("'n' is declared dtype: int, and missing: refuses every missing row",),
+                id='where-a-bare-parameter-counted',
+            ),
+            pytest.param(
+                {'parameters.n': {'dims': ['g'], 'dtype': 'int'}, 'variables.p.where': 'shift(n, along=g, offset=1)'},
+                ("'n' is declared dtype: int, and missing: refuses every missing row",),
+                id='where-a-bare-parameter-shifted',
             ),
             pytest.param(
                 {'parameters.n': {'dims': ['g'], 'dtype': 'int'}, 'conditions.held': 'NOT n'},
@@ -2220,7 +2257,7 @@ class TestRulesDecidedWithoutData:
             pytest.param(
                 {
                     **_TUPLES,
-                    'dimensions.depot': {'over': ['region', 'unit']},
+                    'dimensions.depot': {'over': ['region', 'unit'], 'missing': 'absent'},
                     'variables.x': {'dims': ['supply', 'demand', 'depot']},
                 },
                 (
@@ -2229,8 +2266,8 @@ class TestRulesDecidedWithoutData:
                     'whatever their region. Write the entry over the members, dims: [plant, region, site, unit], '
                     'with where: demand[region, site] AND depot[region, unit] AND supply[plant, region]. If every '
                     'pair is meant, let depot and supply list '
-                    'their own alias of the shared member: depot_region: {alias: region}, depot: {over: [depot_region, unit]}, supply_region: '
-                    '{alias: region} and supply: {over: [plant, supply_region]}.',
+                    'their own alias of the shared member: depot_region: {alias: region}, depot: {over: [depot_region, unit], missing: absent}, supply_region: '
+                    '{alias: region} and supply: {over: [plant, supply_region], missing: absent}.',
                 ),
                 id='dims-three-dimensions-that-share-a-member',
             ),
@@ -2238,8 +2275,8 @@ class TestRulesDecidedWithoutData:
                 {
                     **_TUPLES,
                     'dimensions.supply_region': {'alias': 'region'},
-                    'dimensions.supply': {'over': ['supply_region', 'plant']},
-                    'dimensions.demand': {'over': ['supply_region', 'site']},
+                    'dimensions.supply': {'over': ['supply_region', 'plant'], 'missing': 'absent'},
+                    'dimensions.demand': {'over': ['supply_region', 'site'], 'missing': 'absent'},
                     'variables.x': {'dims': ['supply', 'demand']},
                 },
                 (
@@ -2248,7 +2285,7 @@ class TestRulesDecidedWithoutData:
                     'supply_region. Write the entry over the members, dims: [plant, site, supply_region], with where: '
                     'demand[site, supply_region] AND supply[plant, supply_region]. If every pair '
                     'is meant, let supply list its own alias of the shared member: supply_supply_region: '
-                    '{alias: region} and supply: {over: [plant, supply_supply_region]}.',
+                    '{alias: region} and supply: {over: [plant, supply_supply_region], missing: absent}.',
                 ),
                 id='dims-two-dimensions-that-share-an-alias',
             ),
@@ -2284,7 +2321,7 @@ class TestRulesDecidedWithoutData:
                 {**_TUPLES, 'dimensions.c2': {'alias': 'connection'}},
                 (
                     "Dimension 'c2': alias: 'connection' is a dimension with members. Declare 'c2' with the same "
-                    'members instead: c2: {over: [port, unit]}.',
+                    'members instead: c2: {over: [port, unit], missing: absent}.',
                 ),
                 id='an-alias-of-a-dimension-with-members',
             ),
@@ -2350,7 +2387,7 @@ class TestRulesDecidedWithoutData:
         over it reads a member as `pair[g]`, and an entry over the members
         reads the coordinate `g`, so the refusal names the one that loads.
         """
-        patch = {'dimensions.pair': {'over': ['g', 'h']}}
+        patch = {'dimensions.pair': {'over': ['g', 'h'], 'missing': 'absent'}}
         message = _refusal(**patch, **{'variables.x': {'dims': dims, 'where': "pair == 'x'"}})
         named = re.search(r'Compare a member: (.+)\.$', message)
         assert named is not None, f'the refusal holds out no comparison to write instead: {message}'
@@ -2870,6 +2907,14 @@ class TestAnEntryIsNamed:
         with pytest.raises(LanguageError, match='is not a name'):
             to_spec(self._named(section, name))
 
+    def test_the_rule_for_a_name_says_the_digits_0_to_9(self):
+        """The refusal said "letters, digits or underscores", yet an Arabic-Indic digit is one and is refused."""
+        message = _refusal(self._named('parameters', 'cost\u0663'))
+        assert 'then use only those letters, the digits 0 to 9 or underscores' in message, 'the rule is exact'
+
+    def test_a_name_with_the_digits_0_to_9_loads(self):
+        assert 'cost3x' in to_spec(self._named('parameters', 'cost3x')).parameters
+
     @pytest.mark.parametrize('name', ['and', 'OR', 'Not', 'true', 'False'])
     @pytest.mark.parametrize('section', SECTIONS)
     def test_a_word_of_the_language_is_no_name(self, section: str, name: str):
@@ -2911,7 +2956,7 @@ class TestAnEntryIsNamed:
         """
         message = _refusal(**patch)
         assert f'{refused} is not a name.' in message, 'what was named, and how the file wrote it'
-        assert 'Start it with a letter or an underscore' in message, 'and what to write instead'
+        assert 'Start it with a letter (a to z, either case) or an underscore' in message, 'and what to write instead'
 
     @pytest.mark.parametrize('name', ['android', 'not_before', 'x_or_y', 'true_flag', 'inflow', 'Inf', 'falsetto'])
     def test_a_name_that_only_contains_a_word_loads(self, name: str):
@@ -2922,9 +2967,7 @@ class TestAnEntryIsNamed:
         model['parameters']['a b'] = {'dims': ['g']}
         message = _refusal(model)
         assert "'a b'" in message, 'the offending name is quoted'
-        assert 'letter or an underscore' in message, (
-            'the message says what a name may be, not only that this is not one'
-        )
+        assert 'or an underscore' in message, 'the message says what a name may be, not only that this is not one'
 
     def test_an_ordinary_name_still_loads(self):
         assert 'headroom_2' in _spec(**{'parameters.headroom_2': {'dims': ['g']}}).parameters
@@ -3030,8 +3073,8 @@ def test_each_entry_is_resolved_once_however_many_readers(monkeypatch):
                 },
                 'constraints.spare': {'dims': ['snapshot', 'generator'], 'expression': 'p <= headroom'},
                 'dimensions.bp': {'dtype': 'int', 'ordered': True},
-                'parameters.bp_x': {'dims': ['generator', 'bp']},
-                'parameters.bp_y': {'dims': ['generator', 'bp']},
+                'parameters.bp_x': {'dims': ['generator', 'bp'], 'missing': 'absent'},
+                'parameters.bp_y': {'dims': ['generator', 'bp'], 'missing': 'absent'},
                 'variables.op_cost': {'dims': ['snapshot', 'generator'], 'bounds': {'lower': 0}},
                 'piecewise.curve': {
                     'along': 'bp',
@@ -3240,7 +3283,24 @@ def test_a_parameter_missing_that_reads_nothing_is_refused(dtype, written, fragm
 CURVE_UNDER_WHERE = Path(__file__).parent / 'expand' / 'curve-lp-points' / 'before.yaml'
 
 
-@pytest.mark.parametrize('parameter', ['x_bp', 'y_bp'])
+@pytest.mark.parametrize(
+    ('parameter', 'fragments'),
+    [
+        pytest.param(
+            'x_bp',
+            ("'x_bp' is declared dtype: float, and missing: refuses every missing row", 'Declare `missing: absent`'),
+            id='the-mask',
+        ),
+        pytest.param(
+            'y_bp',
+            (
+                "'y_bp' is refused where a row is missing, and it is a values parameter of",
+                'Declare missing: absent, or a value of its dtype',
+            ),
+            id='a-table-the-mask-reads-beside',
+        ),
+    ],
+)
 @pytest.mark.parametrize(
     'declared',
     [
@@ -3248,21 +3308,22 @@ CURVE_UNDER_WHERE = Path(__file__).parent / 'expand' / 'curve-lp-points' / 'befo
         pytest.param({'dims': ['bp'], 'missing': 'refused'}, id='refused-written'),
     ],
 )
-def test_a_values_table_under_a_ragged_where_is_not_refused(parameter, declared):
+def test_a_values_table_under_a_ragged_where_is_not_refused(parameter, fragments, declared):
     """`where: x_bp` with `x_bp` declared `refused` loaded, and named a mask every breakpoint is in.
 
     `refused` says the table has a row at every breakpoint, so the curve never ran short of the dimension, and the
-    refusal of a curve parameter read outside the curve suggested that reading.
+    refusal of a curve parameter read outside the curve suggested that reading. The mask itself is a bare name that
+    is true at every breakpoint, so it is refused as a bare name before the curve is read.
     """
     message = _refusal(read_yaml(CURVE_UNDER_WHERE), **{f'parameters.{parameter}': declared})
-    assert f"'{parameter}' is refused where a row is missing, and it is a values parameter of" in message
-    assert 'Declare missing: absent, or a value of its dtype' in message, 'the refusal names the rewrite'
+    for fragment in fragments:
+        assert fragment in message
 
 
 @pytest.mark.parametrize(
     'patch',
     [
-        pytest.param({'parameters.n': {'dims': ['g']}}, id='a-float'),
+        pytest.param({'parameters.n': {'dims': ['g'], 'missing': 'absent'}}, id='a-float-under-absent'),
         pytest.param({'parameters.n': {'dims': ['g'], 'dtype': 'bool'}}, id='a-flag-reads-its-value'),
         pytest.param({'parameters.n': {'dims': ['g'], 'dtype': 'int', 'missing': 0}}, id='an-int-under-a-value'),
         pytest.param({'parameters.n': {'dims': ['g'], 'dtype': 'str', 'missing': 'absent'}}, id='a-label-under-absent'),
@@ -3280,7 +3341,7 @@ def test_a_bare_parameter_whose_answer_needs_the_data_loads(patch):
     assert spec.program.variables['p'].where is not None, 'the bare name stays a mask'
 
 
-@pytest.mark.parametrize('dtype', ['int', 'str'])
+@pytest.mark.parametrize('dtype', ['int', 'float', 'str'])
 def test_a_bare_parameter_refused_at_every_label_is_refused(dtype: str):
     """A `missing: {by: ...}` that reads `refused` at every label has a row at every coordinate, as `refused` does.
 
@@ -3426,7 +3487,7 @@ def test_a_parameter_reads_a_missing_row_by_one_of_several_mappings():
         pytest.param(
             {
                 'dimensions.b': {'one_of': ['x', 'y']},
-                'dimensions.pair': {'over': ['g', 'b']},
+                'dimensions.pair': {'over': ['g', 'b'], 'missing': 'absent'},
                 'parameters.w': {'dims': ['pair'], 'missing': {'by': 'pair[b]', 'fill': {'x': 0}, 'otherwise': 1}},
             },
             MissingBy('pair', 'b', {'x': 0}, 1),
@@ -3552,7 +3613,7 @@ def test_a_fill_label_is_checked_against_the_labels_an_alias_reads():
         pytest.param(
             {
                 'dimensions.b': {'one_of': ['north', 'south']},
-                'dimensions.pair': {'over': ['h', 'b']},
+                'dimensions.pair': {'over': ['h', 'b'], 'missing': 'absent'},
                 'mappings.g.pair': {'dim': 'pair'},
                 'parameters.c.missing.by': 'g[pair]',
             },
@@ -3655,10 +3716,10 @@ def test_a_values_table_refused_at_some_label_under_a_ragged_where_is_refused(mi
     patch = {
         'dimensions.kind': {'one_of': ['end']},
         'mappings.bp.kind': {'dim': 'kind'},
-        'parameters.x_bp.missing': missing,
+        'parameters.y_bp.missing': missing,
     }
     assert (
-        f"parameter 'x_bp' reads a missing row as refused under {keys}, and it is a values parameter of piecewise "
+        f"parameter 'y_bp' reads a missing row as refused under {keys}, and it is a values parameter of piecewise "
         f"'curve' under where: 'x_bp', which sets where each curve ends. Write absent, or a value of its dtype, under "
         f'{which}.'
     ) in _refusal(read_yaml(CURVE_UNDER_WHERE), **patch)
@@ -3930,7 +3991,7 @@ def test_a_mapping_says_whether_every_label_of_its_subject_needs_a_label(declare
 @pytest.mark.parametrize(
     ('declared', 'read'),
     [
-        pytest.param({'over': ['g', 'h']}, 'absent', id='left-out-is-absent'),
+        pytest.param({'over': ['g', 'h']}, 'refused', id='left-out-is-refused'),
         pytest.param({'over': ['g', 'h'], 'missing': 'absent'}, 'absent', id='absent'),
         pytest.param({'over': ['g', 'h'], 'missing': 'refused'}, 'refused', id='refused'),
     ],
@@ -3967,7 +4028,7 @@ def test_a_mapping_missing_that_reads_nothing_is_refused(written, fragment):
     ],
 )
 def test_a_variable_missing_that_reads_data_is_refused(written, fragment):
-    assert fragment in _refusal(**{'variables.p': {'dims': ['g'], 'where': 'c', 'missing': written}})
+    assert fragment in _refusal(**{'variables.p': {'dims': ['g'], 'where': 'c > 0', 'missing': written}})
 
 
 @pytest.mark.parametrize(
@@ -3985,7 +4046,7 @@ def test_a_variable_missing_that_reads_data_is_refused(written, fragment):
 )
 def test_a_variable_missing_outside_what_the_variable_takes_is_refused(declared, fragment):
     """The number stands for the variable where the mask leaves it out, so the file contradicted itself."""
-    assert fragment in _refusal(**{'variables.p': {'dims': ['g'], 'where': 'c', **declared}})
+    assert fragment in _refusal(**{'variables.p': {'dims': ['g'], 'where': 'c > 0', **declared}})
 
 
 def test_a_variable_missing_is_not_blamed_for_a_where_that_failed_to_load():
@@ -4008,7 +4069,7 @@ def test_a_variable_number_outside_its_bounds_loads(declared):
     A unit of one to four modules where it is a candidate has no modules elsewhere, so the number outside the mask
     lies outside the bounds by design. A parameter bound already loaded the same file.
     """
-    spec = to_spec(varied(SMALL_MODEL, **{'variables.p': {'dims': ['g'], 'where': 'c', **declared}}))
+    spec = to_spec(varied(SMALL_MODEL, **{'variables.p': {'dims': ['g'], 'where': 'c > 0', **declared}}))
     assert spec.program.variables['p'].missing == 0
 
 
@@ -4023,7 +4084,7 @@ def test_a_variable_number_outside_its_bounds_loads(declared):
     ],
 )
 def test_a_variable_missing_inside_what_the_variable_takes_loads(declared):
-    spec = to_spec(varied(SMALL_MODEL, **{'variables.p': {'dims': ['g'], 'where': 'c', **declared}}))
+    spec = to_spec(varied(SMALL_MODEL, **{'variables.p': {'dims': ['g'], 'where': 'c > 0', **declared}}))
     assert spec.program.variables['p'].missing == declared['missing']
 
 
@@ -4607,8 +4668,8 @@ _TWO_SETS: dict[str, Any] = {
         'port': {},
         'period': {},
         'region': {},
-        'connection': {'over': ['unit', 'port']},
-        'assignment': {'over': ['unit', 'period']},
+        'connection': {'over': ['unit', 'port'], 'missing': 'absent'},
+        'assignment': {'over': ['unit', 'period'], 'missing': 'absent'},
     },
     'variables': {
         'sent': {'dims': ['connection']},
@@ -4741,7 +4802,7 @@ _PLACED: dict[str, Any] = {
         'period': {},
         'zone': {},
         'bus': {},
-        'placement': {'over': ['generator', 'period']},
+        'placement': {'over': ['generator', 'period'], 'missing': 'absent'},
     },
     'mappings': {'placement': {'zone': {'dim': 'zone'}}},
     'parameters': {'price': {'dims': ['zone', 'period']}, 'limit': {'dims': ['zone']}, 'size': {'dims': ['generator']}},
@@ -4809,3 +4870,21 @@ def test_a_mapping_compared_with_a_dimension_names_what_to_write():
     assert "'g[h] == h' compares the column 'g[h]' against dimension 'h'" in message
     assert 'write at(<operand>, by=g[h])' in message
     assert 'write sum(<operand>, over=g, by=g[h])' in message
+
+
+@pytest.mark.parametrize(
+    'where',
+    [
+        pytest.param('at(ch, by=g[h])', id='a-lookup'),
+        pytest.param('NOT at(ch, by=g[h])', id='its-negation'),
+    ],
+)
+def test_a_lookup_through_an_absent_mapping_tests_where_the_mapping_has_a_label(where):
+    """`at(ch, by=g[h])` was refused as true at every coordinate, though it is false where `g[h]` has no label (#1139)."""
+    model = varied(
+        SMALL_MODEL,
+        **{'mappings.g.h.missing': 'absent', 'parameters.ch': {'dims': ['h']}, 'variables.p.where': where},
+    )
+    mask = to_spec(model).program.variables['p'].where
+    assert mask is not None
+    assert [type(atom).__name__ for atom in mask.atoms] == ['Join'], 'the one atom reads ch through g[h]'

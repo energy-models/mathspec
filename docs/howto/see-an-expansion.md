@@ -82,14 +82,6 @@ every `sos:` entry. Then write out both with `spec.expand()`:
         \left( x,\ y \right) \in \mathrm{pwl}_{b \in \mathcal{B}}(\mathrm{x}^{\mathrm{bp}}_{b},\ \mathrm{y}^{\mathrm{bp}}_{b})
         ```
 
-        _Assumptions_
-
-        **`curve_complete`**
-
-        ```math
-        \mathrm{x}^{\mathrm{bp}}_{b} \text{ is defined} \wedge \mathrm{y}^{\mathrm{bp}}_{b} \text{ is defined} \qquad \forall\, b \in \mathcal{B}
-        ```
-
 === "`expand('piecewise')`"
 
     === "YAML"
@@ -126,14 +118,6 @@ every `sos:` entry. Then write out both with `spec.expand()`:
             variable: curve_lam
             along: bp
             type: 2
-
-        assumptions:
-          curve_complete:
-            holds: x_bp AND y_bp
-            description: >-
-              piecewise 'curve': every breakpoint the curve runs through needs a row in
-              'x_bp', 'y_bp'. A missing row does not shorten the curve. Attach the rows,
-              or declare a where: that sets how far the curve runs.
         ```
 
     === "Math"
@@ -184,14 +168,6 @@ every `sos:` entry. Then write out both with `spec.expand()`:
         \left( \mathit{curve\_lam}_{b} \right)_{b \in \mathcal{B}} \in \mathrm{SOS}2
         ```
 
-        _Assumptions_
-
-        **`curve_complete`**
-
-        ```math
-        \mathrm{x}^{\mathrm{bp}}_{b} \text{ is defined} \wedge \mathrm{y}^{\mathrm{bp}}_{b} \text{ is defined} \qquad \forall\, b \in \mathcal{B}
-        ```
-
 === "`expand()`"
 
     === "YAML"
@@ -211,7 +187,7 @@ every `sos:` entry. Then write out both with `spec.expand()`:
             dims: [bp]
             bounds: { lower: 0, upper: 1 }
             description: convex-combination weight on a breakpoint
-          curve_seg:
+          curve_segment:
             dims: [bp]
             domain: binary
             description: a binary per segment, 1 where the two elements it spans may be nonzero
@@ -226,20 +202,12 @@ every `sos:` entry. Then write out both with `spec.expand()`:
           curve_y:
             dims: []
             expression: (y) == sum(curve_lam * y_bp, over=bp)
-          curve_pick:
+          curve_at_most_one:
             dims: []
-            expression: sum(curve_seg, over=bp) <= 1
+            expression: sum(curve_segment, over=bp) <= 1
           curve_adjacency:
             dims: [bp]
-            expression: curve_lam <= (sum_back(curve_seg, along=bp, window=2))
-
-        assumptions:
-          curve_complete:
-            holds: x_bp AND y_bp
-            description: >-
-              piecewise 'curve': every breakpoint the curve runs through needs a row in
-              'x_bp', 'y_bp'. A missing row does not shorten the curve. Attach the rows,
-              or declare a where: that sets how far the curve runs.
+            expression: curve_lam <= (sum_back(curve_segment, along=bp, window=2))
         ```
 
     === "Math"
@@ -252,10 +220,10 @@ every `sos:` entry. Then write out both with `spec.expand()`:
         0 \le \mathit{curve\_lam}_{b} \le 1 \qquad \forall\, b \in \mathcal{B}
         ```
 
-        **`curve_seg`**
+        **`curve_segment`**
 
         ```math
-        \mathit{curve\_seg}_{b} \in \{0, 1\} \qquad \forall\, b \in \mathcal{B}
+        \mathit{curve\_segment}_{b} \in \{0, 1\} \qquad \forall\, b \in \mathcal{B}
         ```
 
         **`x`**
@@ -275,19 +243,19 @@ every `sos:` entry. Then write out both with `spec.expand()`:
         **`curve_adjacency`**
 
         ```math
-        \mathit{curve\_lam}_{b} \le \sum_{b' \in \mathcal{B} \,:\, 0 \le b - b' < 2} \mathit{curve\_seg}_{b'} \qquad \forall\, b \in \mathcal{B}
+        \mathit{curve\_lam}_{b} \le \sum_{b' \in \mathcal{B} \,:\, 0 \le b - b' < 2} \mathit{curve\_segment}_{b'} \qquad \forall\, b \in \mathcal{B}
+        ```
+
+        **`curve_at_most_one`**
+
+        ```math
+        \sum_{b \in \mathcal{B}} \mathit{curve\_segment}_{b} \le 1
         ```
 
         **`curve_convexity`**
 
         ```math
         \sum_{b \in \mathcal{B}} \mathit{curve\_lam}_{b} = 1
-        ```
-
-        **`curve_pick`**
-
-        ```math
-        \sum_{b \in \mathcal{B}} \mathit{curve\_seg}_{b} \le 1
         ```
 
         **`curve_x`**
@@ -302,22 +270,12 @@ every `sos:` entry. Then write out both with `spec.expand()`:
         y = \sum_{b \in \mathcal{B}} \mathit{curve\_lam}_{b} \cdot \mathrm{y}^{\mathrm{bp}}_{b}
         ```
 
-        _Assumptions_
-
-        **`curve_complete`**
-
-        ```math
-        \mathrm{x}^{\mathrm{bp}}_{b} \text{ is defined} \wedge \mathrm{y}^{\mathrm{bp}}_{b} \text{ is defined} \qquad \forall\, b \in \mathcal{B}
-        ```
-
 <!-- expansion:curve:end -->
 <!-- prettier-ignore-end -->
 
 `expand('piecewise')` writes the curve out as the weights `curve_lam`, the row
 that makes them sum to one and one row per entry of `links:`. The call keeps the SOS that the curve states as an `sos:` entry,
-and `expand()` writes that SOS out too. `curve_complete`, a statement about the data
-([an assumption](../reference/language/assumptions.md)), stays in the spec
-after either call writes the curve out.
+and `expand()` writes that SOS out too.
 
 Keep this Python session open, because later steps use `spec` and `ms`.
 
@@ -402,18 +360,18 @@ requires at most one element of `p` to be non-zero:
           p:
             dims: [g]
             bounds: { lower: 0, upper: 10 }
-          pick_seg:
+          pick_segment:
             dims: [g]
             domain: binary
             description: a binary per element, 1 where that element may be nonzero
 
         constraints:
-          pick_pick:
+          pick_at_most_one:
             dims: []
-            expression: sum(pick_seg, over=g) <= 1
+            expression: sum(pick_segment, over=g) <= 1
           pick_nonzero:
             dims: [g]
-            expression: p <= 10.0 * (pick_seg)
+            expression: p <= 10.0 * (pick_segment)
         ```
 
     === "Math"
@@ -426,30 +384,30 @@ requires at most one element of `p` to be non-zero:
         0 \le p_{g} \le 10 \qquad \forall\, g \in \mathcal{G}
         ```
 
-        **`pick_seg`**
+        **`pick_segment`**
 
         ```math
-        \mathit{pick\_seg}_{g} \in \{0, 1\} \qquad \forall\, g \in \mathcal{G}
+        \mathit{pick\_segment}_{g} \in \{0, 1\} \qquad \forall\, g \in \mathcal{G}
         ```
 
         _Subject to_
 
+        **`pick_at_most_one`**
+
+        ```math
+        \sum_{g \in \mathcal{G}} \mathit{pick\_segment}_{g} \le 1
+        ```
+
         **`pick_nonzero`**
 
         ```math
-        p_{g} \le 10 \cdot \mathit{pick\_seg}_{g} \qquad \forall\, g \in \mathcal{G}
-        ```
-
-        **`pick_pick`**
-
-        ```math
-        \sum_{g \in \mathcal{G}} \mathit{pick\_seg}_{g} \le 1
+        p_{g} \le 10 \cdot \mathit{pick\_segment}_{g} \qquad \forall\, g \in \mathcal{G}
         ```
 
 <!-- expansion:set:end -->
 <!-- prettier-ignore-end -->
 
-`expand()` replaces `pick` with the binary variable `pick_seg` and two
+`expand()` replaces `pick` with the binary variable `pick_segment` and two
 constraints.
 
 ## Check the expanded spec

@@ -356,3 +356,51 @@ def test_a_coupling_carried_by_an_entry_that_builds_no_row_stays_off_the_border(
     verdict = _verdict(**patch)
     assert label in verdict.coupled, 'the coupling is reported against the entry that carries it'
     assert verdict.linking_rows == (), 'and the one constraint here is pointwise, so the border holds no row'
+
+
+#: A unit is one tuple of a plant and a period. `budget` caps each plant over
+#: the whole horizon, `meet` holds each period on its own, and `capped` is one
+#: row per unit, so one period's.
+MEMBERS: dict[str, Any] = {
+    'dimensions': {
+        'plant': {'dtype': 'str'},
+        'period': {'dtype': 'int', 'ordered': True},
+        'unit': {'over': ['plant', 'period'], 'missing': 'absent'},
+    },
+    'parameters': {'cap': {'dims': ['unit']}, 'limit': {'dims': ['plant']}, 'demand': {'dims': ['period']}},
+    'variables': {'x': {'dims': ['unit'], 'bounds': {'lower': 0}}},
+    'constraints': {
+        'budget': {'dims': ['plant'], 'expression': 'sum(x, over=unit, by=unit[plant]) <= limit'},
+        'meet': {'dims': ['period'], 'expression': 'sum(x, over=unit, by=unit[period]) >= demand'},
+        'capped': {'dims': ['unit'], 'expression': 'x <= cap'},
+    },
+    'objective': {'sense': 'minimize', 'expression': 'sum(x)'},
+}
+
+
+@pytest.mark.parametrize(
+    ('dimension', 'coupled', 'rows'),
+    [
+        pytest.param('period', ["constraint 'budget'"], ('budget',), id='a-total-per-plant-ties-the-periods'),
+        pytest.param('plant', ["constraint 'meet'"], ('meet',), id='a-total-per-period-ties-the-plants'),
+    ],
+)
+def test_a_sum_over_a_dimension_with_members_ties_each_member_it_sums_away(dimension, coupled, rows):
+    """A unit runs over a plant and a period, so a sum over the units by plant sums over the periods.
+
+    The verdict read a dimension with members as one axis of its own, so a
+    budget over the whole horizon windowed along the periods unrefused, and
+    every row and column over a unit stood on the border.
+    """
+    verdict = to_spec(MEMBERS).program.separability[dimension]
+    assert list(verdict.coupled) == coupled, 'the grouping that sums the member away, and not the one that keeps it'
+    assert verdict.linking_rows == rows, 'a row over the unit is one period and one plant, so one block holds it'
+    assert verdict.linking_columns == (), 'a column over the unit is one period and one plant, so no column links'
+
+
+@pytest.mark.parametrize('dimension', ['plant', 'period'])
+def test_a_total_over_a_dimension_with_members_ties_every_member(dimension):
+    """A total over the units sums every member away, and the verdict named only the units."""
+    spec = {**MEMBERS, 'constraints': {'all': {'dims': [], 'expression': 'sum(x, over=unit) <= 10'}}}
+    verdict = to_spec(spec).program.separability[dimension]
+    assert "constraint 'all'" in verdict.coupled, 'the total sums every member away with the dimension'

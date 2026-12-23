@@ -33,7 +33,7 @@ dimensions:
   generator: { dtype: str }
   snapshot: { dtype: int }
   bus: { dtype: str }
-  connection: { over: [generator, bus] }
+  connection: { over: [generator, bus], missing: absent }
 
 mappings:
   generator:

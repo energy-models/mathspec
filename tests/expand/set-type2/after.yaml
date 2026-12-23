@@ -5,15 +5,15 @@ variables:
   p:
     dims: [g]
     bounds: { lower: 0, upper: 10 }
-  pick_seg:
+  pick_segment:
     dims: [g]
     domain: binary
     description: a binary per segment, 1 where the two elements it spans may be nonzero
 
 constraints:
-  pick_pick:
+  pick_at_most_one:
     dims: []
-    expression: sum(pick_seg, over=g) <= 1
+    expression: sum(pick_segment, over=g) <= 1
   pick_adjacency:
     dims: [g]
-    expression: p <= 10.0 * (sum_back(pick_seg, along=g, window=2))
+    expression: p <= 10.0 * (sum_back(pick_segment, along=g, window=2))

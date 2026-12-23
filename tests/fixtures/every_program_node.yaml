@@ -12,7 +12,7 @@ mappings:
     zone: { dim: zone }
 
 parameters:
-  cost: { dims: [g] }
+  cost: { dims: [g], missing: absent }
   load: { dims: [zone] }
   rate: { dims: [] }
   lead: { dims: [g], dtype: int }

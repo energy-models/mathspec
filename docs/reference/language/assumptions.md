@@ -180,17 +180,17 @@ _Assumptions_ heading as the assumptions you write, and
 [`spec.expand()`](../spec.md#mathspec.spec.Spec.expand) writes them out as
 `assumptions:` entries with these names:
 
-| Entry                   | Added for                                                               | What it requires                                                                                                 |
-| ----------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `curve_complete`        | an entry with a link that does not walk a mapping                       | every values parameter of such a link has a row at every breakpoint the curve runs through                       |
-| `curve_<link>_complete` | a [link that walks a mapping](piecewise.md#a-link-that-walks-a-mapping) | the values parameter of the link has a row at every breakpoint, at every row of the link                         |
-| `curve_increasing`      | `convex`, `lp`                                                          | the breakpoints of the pinned link, or of the first link where both are pinned, strictly increase along `along`  |
-| `curve_curvature`       | `convex`, `lp`                                                          | with a `>=` link the curve is convex, with a `<=` link concave, and with both links pinned it bends one way only |
-| `curve_breakpoints`     | `lp`                                                                    | each curve has at least two breakpoints                                                                          |
-| `curve_contiguous`      | a [`where:` over `along`](piecewise.md#curves-of-unequal-length)        | the marked breakpoints form one consecutive run of at least one                                                  |
+| Entry                   | Added for                                                                                            | What it requires                                                                                                           |
+| ----------------------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `curve_complete`        | an entry with a link that does not walk a mapping                                                    | every values parameter of such a link not under `missing: refused` has a row at every breakpoint the curve runs through    |
+| `curve_<link>_complete` | a [link that walks a mapping](piecewise.md#a-link-that-walks-a-mapping)                              | the values parameter of the link, if not under `missing: refused`, has a row at every breakpoint, at every row of the link |
+| `curve_increasing`      | `convex`, `lp`                                                                                       | the breakpoints of the pinned link, or of the first link where both are pinned, strictly increase along `along`            |
+| `curve_curvature`       | `convex`, `lp`                                                                                       | with a `>=` link the curve is convex, with a `<=` link concave, and with both links pinned it bends one way only           |
+| `curve_breakpoints`     | `lp`                                                                                                 | each curve has at least two breakpoints                                                                                    |
+| `curve_contiguous`      | `convex`, `lp`, `incremental`, with a [`where:` over `along`](piecewise.md#curves-of-unequal-length) | the marked breakpoints form one consecutive run of at least one                                                            |
 
-For an [`lp`](piecewise.md#method) entry named `cost_curve`, with its second link signed `>=`, the
-typesetter prints the first three added assumptions as:
+For an [`lp`](piecewise.md#method) entry named `cost_curve`, with its second link signed `>=` and
+both values parameters under `missing: absent`, the typesetter prints the first three added assumptions as:
 
 ```math
 \mathrm{bp\_x}_{b,g} \text{ is defined} \wedge \mathrm{bp\_y}_{b,g} \text{ is defined} \qquad \forall\, b \in \mathcal{B},\ g \in \mathcal{G}
@@ -207,6 +207,30 @@ typesetter prints the first three added assumptions as:
 The first requires a row in both tables at every breakpoint. The second
 requires that `bp_x` rise from one breakpoint to the next. The third requires
 that each segment be no steeper than the one after it, which makes the curve convex.
+
+## What a set assumes
+
+An [`sos:`](piecewise.md#sos) entry named `set` adds one assumption where the
+data may give a bound of its variable no value. The
+[rows it is written out as](piecewise.md#what-a-set-is-written-out-as) multiply
+by that bound, so an element with no bound has no row, and the set does not
+hold it at zero. A parameter under [`missing: absent`](absence.md#missing), or
+a [lookup](parameters-variables-constraints.md#a-bound-looked-up-through-a-mapping)
+through a mapping under `missing: absent`, may give no value. A number, or a
+parameter that refuses or fills a missing row, has a value at every element and adds
+no assumption. A parameter under `given:` adds none either: the file that
+declares it states its `missing:`, and the composed spec derives the
+assumption. The assumption has the `where:` of the variable, so a tool
+checks it only at the elements of the set. A `where:` that reads another
+variable is decided by the solve, not the data, so the set adds no assumption
+there.
+[`to_spec`](../api.md#mathspec.to_spec) derives it, and
+[`spec.expand('sos')`](../spec.md#mathspec.spec.Spec.expand) writes it out
+under the same name:
+
+| Entry                 | Added for                                                     | What it requires                             |
+| --------------------- | ------------------------------------------------------------- | -------------------------------------------- |
+| `set_bounds_complete` | a variable with a `lower:` or `upper:` that may have no value | each such bound has a value at every element |
 
 !!! info "See also"
 

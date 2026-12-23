@@ -1272,10 +1272,12 @@ parameters:
       `DeprecationWarning` (`constraints.py:1797-1804`)
     dims: [scenario, line]
     missing: absent
-  Line_x_pu_eff:
+  Line_x_pu_eff_inv:
     description: >-
-      the line's effective series reactance. It is PyPSA's `x_pu_eff`, `x`
-      over the square of its bus's nominal voltage, data prep
+      one over the line's effective series reactance, data prep. It is one
+      over PyPSA's `x_pu_eff`, `x` over the square of its bus's nominal
+      voltage. An infinite `x_pu_eff` gives 0, so the angle rows pin the flow
+      to 0, as in PyPSA
     dims: [scenario, line]
   Cycle_in_basis:
     description: >-
@@ -1375,10 +1377,11 @@ parameters:
       `v_ang_min` is ignored, as a line's
     dims: [scenario, transformer]
     missing: absent
-  Transformer_x_pu_eff:
+  Transformer_x_pu_eff_inv:
     description: >-
-      the transformer's effective series reactance. It is PyPSA's `x_pu_eff`,
-      `x` over its `s_nom` times its tap ratio, data prep
+      one over the transformer's effective series reactance, data prep. It is
+      one over PyPSA's `x_pu_eff`, `x` over its `s_nom` times its tap ratio.
+      An infinite `x_pu_eff` gives 0, as a line's
     dims: [scenario, transformer]
   Transformer_cycle_weight:
     description: >-
@@ -4261,14 +4264,14 @@ constraints:
       difference is `x_pu_eff` times the flow in radians
     dims: [scenario, snapshot, line]
     where: Line_v_ang_max AND line[carrier] == 'AC' AND Line_active
-    expression: Line_s >= -Line_v_ang_max * (3.141592653589793 / 180) / Line_x_pu_eff
+    expression: Line_s >= -Line_v_ang_max * (3.141592653589793 / 180) * Line_x_pu_eff_inv
   Line_v_ang_upper:
     description: >-
       `Line-v_ang-upper` — an AC line carries at most the flow at which the
       voltage angle difference across it reaches its limit
     dims: [scenario, snapshot, line]
     where: Line_v_ang_max AND line[carrier] == 'AC' AND Line_active
-    expression: Line_s <= Line_v_ang_max * (3.141592653589793 / 180) / Line_x_pu_eff
+    expression: Line_s <= Line_v_ang_max * (3.141592653589793 / 180) * Line_x_pu_eff_inv
   Line_loss_upper:
     description: "`Line-loss_upper` — a line dissipates at most the loss at its rating"
     dims: [scenario, snapshot, line]
@@ -4342,7 +4345,7 @@ constraints:
       its limit. That difference is `x_pu_eff` times the flow plus the shift
     dims: [scenario, snapshot, transformer]
     where: Transformer_v_ang_max AND NOT Transformer_phase_shift_varying AND Transformer_active
-    expression: Transformer_s >= -(Transformer_v_ang_max + Transformer_phase_shift_fixed) * (3.141592653589793 / 180) / Transformer_x_pu_eff
+    expression: Transformer_s >= -(Transformer_v_ang_max + Transformer_phase_shift_fixed) * (3.141592653589793 / 180) * Transformer_x_pu_eff_inv
   Transformer_v_ang_upper:
     description: >-
       `Transformer-v_ang-upper` — a transformer with a fixed shift carries at
@@ -4350,7 +4353,7 @@ constraints:
       its limit. That difference includes the shift
     dims: [scenario, snapshot, transformer]
     where: Transformer_v_ang_max AND NOT Transformer_phase_shift_varying AND Transformer_active
-    expression: Transformer_s <= (Transformer_v_ang_max - Transformer_phase_shift_fixed) * (3.141592653589793 / 180) / Transformer_x_pu_eff
+    expression: Transformer_s <= (Transformer_v_ang_max - Transformer_phase_shift_fixed) * (3.141592653589793 / 180) * Transformer_x_pu_eff_inv
   Transformer_v_ang_var_lower:
     description: >-
       `Transformer-v_ang-var-lower` — for a transformer whose shift is a
@@ -4358,7 +4361,7 @@ constraints:
       limit over `x_pu_eff`
     dims: [scenario, snapshot, transformer]
     where: Transformer_v_ang_max AND Transformer_phase_shift_varying AND Transformer_active
-    expression: Transformer_s + Transformer_phase_shift * (3.141592653589793 / 180) / Transformer_x_pu_eff >= -Transformer_v_ang_max * (3.141592653589793 / 180) / Transformer_x_pu_eff
+    expression: Transformer_s + Transformer_phase_shift * (3.141592653589793 / 180) * Transformer_x_pu_eff_inv >= -Transformer_v_ang_max * (3.141592653589793 / 180) * Transformer_x_pu_eff_inv
   Transformer_v_ang_var_upper:
     description: >-
       `Transformer-v_ang-var-upper` — for a transformer whose shift is a
@@ -4366,7 +4369,7 @@ constraints:
       over `x_pu_eff`
     dims: [scenario, snapshot, transformer]
     where: Transformer_v_ang_max AND Transformer_phase_shift_varying AND Transformer_active
-    expression: Transformer_s + Transformer_phase_shift * (3.141592653589793 / 180) / Transformer_x_pu_eff <= Transformer_v_ang_max * (3.141592653589793 / 180) / Transformer_x_pu_eff
+    expression: Transformer_s + Transformer_phase_shift * (3.141592653589793 / 180) * Transformer_x_pu_eff_inv <= Transformer_v_ang_max * (3.141592653589793 / 180) * Transformer_x_pu_eff_inv
   Transformer_loss_upper:
     description: "`Transformer-loss_upper` — a transformer dissipates at most the loss at its rating"
     dims: [scenario, snapshot, transformer]
@@ -5200,7 +5203,7 @@ assumptions:
       where a risk preference is set
   GlobalConstraint_tech_capacity_expansion_limit_without_scenarios:
     holds: "GlobalConstraint_type != 'tech_capacity_expansion_limit'"
-    where: "count(scenario_weight, over=scenario) > 1"
+    where: "count(scenario_weight > 0, over=scenario) > 1"
     description: >-
       PyPSA does not build a `tech_capacity_expansion_limit` row on a network
       with scenarios and refuses it (`global_constraints.py:68-70`). The spec

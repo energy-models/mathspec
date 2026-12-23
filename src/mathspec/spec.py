@@ -114,8 +114,8 @@ _ByName = Annotated[Frozen[str, _T], AfterValidator(_by_name)]
 def is_name(text: str) -> bool:
     """Whether `to_spec` accepts *text* as an entry's name in every section.
 
-    A name starts with a letter or an underscore, and contains only letters,
-    digits and underscores after it. It is not a reserved word (``AND``,
+    A name starts with a letter (``a`` to ``z``, either case) or an underscore,
+    and contains only those letters, the digits ``0`` to ``9`` and underscores after it. It is not a reserved word (``AND``,
     ``OR``, ``NOT``, ``True`` or ``False``) in any case. It is also not the name of an
     operator, such as ``sum``, ``count`` or ``position``. Operators are
     spelled in lower case, so ``Sum`` is a name.
@@ -230,8 +230,8 @@ class MappingSpec(_StrictSpec):
     beside the members of the subject. A call reads it as ``subject[mapping]``:
     ``sum(by=)`` totals along it, ``at(by=)`` reads through it, ``within=``
     works in each group of labels it sends to one label, and a condition
-    compares it or tests that a label has one. The labels are data, and arrive
-    in a source of their own, named ``subject.mapping``.
+    compares it or tests that a label has one. The labels are data, laid out
+    as the tool that reads them chooses.
     """
 
     _label: ClassVar[str] = 'a mapping entry'
@@ -292,9 +292,9 @@ class DimensionSpec(_StrictSpec):
     then one tuple of member labels, and its dimension table has one column per member.
     The order of the members has no meaning.
     """
-    missing: LabelMissing = 'absent'
-    """Whether every combination of member labels needs a tuple. Under ``absent``, the data lists the tuples that exist.
-    Under ``refused``, a tool refuses data that leaves a combination out.
+    missing: LabelMissing = 'refused'
+    """Whether every combination of member labels needs a tuple. Under ``refused``, a tool refuses data that leaves a
+    combination out. Under ``absent``, the data lists the tuples that exist.
     """
     alias: str | None = None
     """The dimension whose labels this one has, under a second name, so an entry can be over the same labels twice. It
@@ -1168,8 +1168,8 @@ class PiecewiseSpec(_StrictSpec):
         if unnamed := [key for key in v if not re.fullmatch(NAME, key)]:
             msg = (
                 f'links: {unnamed} {"is" if len(unnamed) == 1 else "are"} not a name. The name of a link is part of '
-                f'the name of its row, <entry>_<link>, so it starts with a letter or an underscore, followed by '
-                f'letters, digits or underscores.'
+                f'the name of its row, <entry>_<link>, so it starts with a letter (a to z, either case) or an underscore, '
+                f'followed by those letters, the digits 0 to 9 or underscores.'
             )
             raise ValueError(msg)
         if len(v) < 2 and not any(link.walks for link in v.values()):
@@ -1191,14 +1191,16 @@ class SosSpec(_StrictSpec):
     """A special-ordered set over one dimension of one variable.
 
     One set per coordinate of the variable's ``dims`` minus ``along``; the
-    members are the variable's *existing* coordinates along ``along``, in that
-    dimension's declared order.
+    elements are the variable's coordinates along ``along``, in that
+    dimension's declared order. A coordinate the variable's ``where:`` leaves
+    out is absent and not an element, so under ``type: 2`` the elements either
+    side of it are consecutive.
 
-    ``type: 1`` admits at most one nonzero member, ``type: 2`` at most two,
+    ``type: 1`` admits at most one nonzero element, ``type: 2`` at most two,
     and those two consecutive. A consumer with the concept takes the set as
     one; [`Spec.expand`][] states it as binaries instead, and the rows it
-    writes multiply by the member's own ``bounds``, which is why a member
-    needs both.
+    writes multiply by the variable's own ``bounds``, which is why the
+    variable needs both.
     """
 
     _label: ClassVar[str] = 'a sos entry'

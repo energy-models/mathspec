@@ -53,9 +53,10 @@ At load, mathspec refuses a mapping in five cases:
   its own. An alias can still be the `dim:` of a mapping.
 - `dim:` names no declared dimension.
 - The mapping is named after a dimension that `dim:` does not name.
-- The mapping has the name of its subject or of one of its
-  [members](dimensions.md#over), which are already columns of
-  [its dimension table](#the-dimension-table).
+- The mapping has the name of its subject, of one of its
+  [members](dimensions.md#over) or of one of its
+  [aliases](dimensions.md#the-dimension-table-of-the-alias), which are already
+  columns of [its dimension table](#the-dimension-table).
 
 With `generator: { period: { dim: zone } }`, mathspec prints:
 
@@ -88,15 +89,17 @@ last row, never two mappings.
 
 ## The dimension table
 
-Each dimension with mappings, [members](dimensions.md#over) or an
-[alias](dimensions.md#alias) has one **dimension table**, named after the dimension.
+Each dimension with mappings or [members](dimensions.md#over), and each
+[alias](dimensions.md#alias) and its dimension, has one **dimension table**,
+named after the dimension.
 A row is one label of the dimension, and the dimension table has these
 columns:
 
 - the column of the dimension itself, which is the key
-- one column per member, or one column of the dimension that the alias
-  aliases, each named after its dimension
-- one column per mapping, named after the mapping
+- one column per member, one column of the dimension that the alias aliases,
+  or one column per alias of the dimension, each named after its dimension
+- one column per mapping, named after the mapping; an alias has one per
+  mapping of its dimension
 
 A call reads any column but the key as `subject[column]`. With
 `connection: { over: [unit, port] }` and a mapping `bus` of `connection`, the
@@ -109,35 +112,34 @@ dimension table `connection` has the key `connection` and the columns `port`, `u
 | `(heat, u1)` | `heat` | `u1`   | `south` |
 | `(out, u2)`  | `out`  | `u2`   | `south` |
 
-`connection[unit]` reads a member, `connection[bus]` reads a mapping, and
-`from_region[region]` reads the dimension of the alias `from_region`. An entry
-over the members of `connection`, and not over `connection`, reads the same
+`connection[unit]` reads a member, `connection[bus]` reads a mapping,
+`from_region[region]` reads the dimension of the alias `from_region`, and
+`region[from_region]` reads the alias. An entry over the members of `connection`, and not over `connection`, reads the same
 dimension table keyed by `port` and `unit`
 ([the two views of the dimension table](dimensions.md#the-two-views-of-the-dimension-table)).
 
-### The data contract
+### What the data holds
 
 With data attached, a piece of software that reads a spec
-([a tool](../glossary.md#tool)) assembles the dimension table from
-sources of data. The source named after the dimension contains only its labels
-([or its tuples](dimensions.md#the-data-contract)), and an alias has no source.
-Each mapping has its own source, named `subject.mapping`: its subject and its
-name, joined by a dot. Its columns are the key of the subject, which is the column of the
-dimension or one column per member, and one column named after the mapping.
-So `line.bus1` has the columns `line` and `bus1`, and `connection.bus` has
-the columns `port`, `unit` and `bus`. A tool requires four things of the
-source of a mapping:
+([a tool](../glossary.md#tool)) fills the dimension table from the data. How
+the data is laid out, in which tables or files and under which names, is the
+tool's choice. An alias has no data of its own: a tool builds the column
+between an alias and its dimension from the labels, and the column of an
+alias named after a mapping of its dimension from that mapping:
+`from_region[zone]` holds the labels of `region[zone]`. Whatever the layout, a
+tool requires three things of a mapping:
 
-- Each label of the subject has one row at most, so a generator with two
-  rows, on two buses, is refused.
-- Every key is a label of the subject, and every value is a label of the
-  dimension of the mapping. A value that matches no label is refused.
-- A null is refused.
-- The order of the rows has no meaning, because the order comes from the
-  [dimension](dimensions.md#ordered).
+- Each label of the subject has one label of the mapping at most, so a
+  generator on two buses is refused.
+- Each label of the subject is a label of its dimension
+  ([or one of its tuples](dimensions.md#what-the-data-holds)), and each label
+  of the mapping is a label of the dimension of the mapping. A label that
+  matches none is refused.
+- The order in which the data lists the labels has no meaning, because the
+  order comes from the [dimension](dimensions.md#ordered).
 
-A label of the subject with no row has no label, and [`missing:`](#missing)
-sets what that means, so a gap is a row left out, as for a
+A label of the subject that the data gives no label of the mapping has none,
+and [`missing:`](#missing) sets what that means, as it does for a
 [parameter](absence.md#missing-on-a-parameter).
 
 A mapping has no `where:`, so its labels come from the data alone. A tool
@@ -378,6 +380,16 @@ Constraint 'd': shift(within=sp[period]): 'sp' has no mapping, so it makes no gr
 ```
 
 mathspec suggests the rewrite: a mapping that names the group.
+
+The column between a dimension and its [alias](dimensions.md#alias) sends each
+label to itself, so each of its groups has one label. With
+`from_region: { alias: region }`, mathspec refuses `within=region[from_region]`:
+
+```text
+Constraint 'd': shift(within=region[from_region]): region[from_region] sends each label to itself, so each group has one label and every shift lands at the edge. Delete within=, or group by a mapping of 'region'.
+```
+
+mathspec suggests the rewrite: no `within=`, or a mapping that names the group.
 
 ### Tests
 

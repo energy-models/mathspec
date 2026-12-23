@@ -12,7 +12,7 @@ ordered set of type 2).
 
 The two pages print the same math. They differ in what
 `spec.expand('piecewise')` writes. Here it writes the weights and an `sos:`
-entry over them, in place of the binary `cost_curve_seg` and its two rows.
+entry over them, in place of the binary `cost_curve_segment` and its two rows.
 
 <!-- gallery:begin -->
 ```yaml
@@ -141,13 +141,5 @@ A piecewise-linear cost curve whose weights form a special ordered set, so the s
 
 ```math
 \left( \mathit{dispatch}_{g,t},\ \mathit{op\_cost}_{g,t} \right) \in \mathrm{pwl}_{b \in \mathcal{B}}(\mathrm{x}_{b,g},\ \mathrm{y}_{b,g}) \qquad \forall\, g \in \mathcal{G},\ t \in \mathcal{T}
-```
-
-#### Assumptions
-
-**`cost_curve_complete`**
-
-```math
-\mathrm{x}_{b,g} \text{ is defined} \wedge \mathrm{y}_{b,g} \text{ is defined} \qquad \forall\, b \in \mathcal{B},\ g \in \mathcal{G}
 ```
 <!-- gallery:end -->
