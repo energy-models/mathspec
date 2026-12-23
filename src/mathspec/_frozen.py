@@ -19,12 +19,10 @@ if TYPE_CHECKING:
 class Frozen[K, V](Mapping[K, V]):
     """A mapping nothing can write to, which pickles.
 
-    What every group a program hands out is held behind, and a node's
-    keyword arguments with them: a consumer cannot rewrite what another
-    consumer reads, and the whole crosses a process — which is the one thing
-    [`types.MappingProxyType`][] cannot do. Equal to any mapping with the
-    same items, and hashable over them where they are, so a dataclass may
-    hold one as a default.
+    What every group a program hands out is held behind, so a consumer cannot
+    rewrite what another reads, and the whole crosses a process, which
+    [`types.MappingProxyType`][] cannot. Equal to any mapping with the same
+    items, and hashable where they are.
     """
 
     __slots__ = ('_items',)
@@ -66,11 +64,7 @@ class Frozen[K, V](Mapping[K, V]):
 
     @classmethod
     def __get_pydantic_core_schema__(cls, source: object, handler: GetCoreSchemaHandler) -> CoreSchema:
-        """Validated as the mapping it freezes, then frozen; written back out as a plain mapping.
-
-        So a pydantic model can hold one as a field, and its default, without
-        handing out a mapping a consumer can write to.
-        """
+        """Validated as the mapping it freezes, then frozen; written back out as a plain mapping."""
         from pydantic_core import core_schema
 
         key, value = get_args(source) or (Any, Any)

@@ -44,8 +44,8 @@ from typing import TYPE_CHECKING, Any
 import yaml
 
 from mathspec import merge, to_spec
-from mathspec._canonical import canonical_yaml
 from mathspec._piecewise import gate_of
+from mathspec._yaml import canonical_yaml
 from mathspec.errors import LanguageError
 
 if TYPE_CHECKING:

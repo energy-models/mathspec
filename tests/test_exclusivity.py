@@ -18,29 +18,28 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
 
-from mathspec._exclusivity import CELL_BUDGET, NoRow, Special, Subject, _evaluate, _Grid, overlapping
-from mathspec._grammar import parse
-from mathspec._resolution import Namespace, resolve_condition
+from mathspec._exclusivity import CELL_BUDGET, NoRow, Special, Subject, _Cells, _holds_in, overlapping
+from mathspec._resolution import Namespace, resolve_condition_text
 from mathspec._validation import to_spec
 from mathspec.program import (
     And,
-    ConditionReference,
-    DimensionComparison,
-    DimensionTableComparison,
-    DimensionTableDefined,
-    JoinedCondition,
-    Mask,
+    Column,
+    Comparison,
+    Constant,
+    Defined,
+    ExpressionReference,
+    Join,
+    Label,
     Not,
     Or,
-    ParameterComparison,
-    ParameterDefined,
+    ParameterReference,
 )
 from tests.fixtures import varied
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from mathspec.program import Condition
+    from mathspec.program import Expression
     from mathspec.spec import Spec
 
 #: A storage model carrying one atom of every kind a `when` can be built from.
@@ -111,10 +110,10 @@ def refusals(spec: Spec, cases: dict[str, str]) -> list[str]:
     )
 
 
-def _mask(text: str, namespace: Namespace, name: str) -> Condition:
+def _mask(text: str, namespace: Namespace, name: str) -> Expression:
     """Resolved but not folded, which is the shape a case's `when` reaches the prover in."""
     errors: list[str] = []
-    mask = resolve_condition(parse(text), namespace, f"case '{name}'", errors)
+    mask = resolve_condition_text(text, namespace, f"case '{name}'", errors)
     assert not errors, errors
     assert mask is not None
     return mask
@@ -144,7 +143,7 @@ def _fleets() -> Iterator[tuple[dict[str, str], dict[str, _Table]]]:
         yield {'unit': 'u', 'tech': own}, data
 
 
-def _holds(node: Condition, at: dict[str, str], data: dict[str, _Table]) -> bool:
+def _holds(node: Expression, at: dict[str, str], data: dict[str, _Table]) -> bool:
     """Whether *node* holds at the coordinate *at*, read off *data* without the prover."""
     match node:
         case Not(operand=operand):
@@ -153,25 +152,27 @@ def _holds(node: Condition, at: dict[str, str], data: dict[str, _Table]) -> bool
             return _holds(left, at, data) and _holds(right, at, data)
         case Or(left=left, right=right):
             return _holds(left, at, data) or _holds(right, at, data)
-        case ConditionReference(body=body):
+        case ExpressionReference(body=body):
             return _holds(body, at, data)
-        case ParameterDefined(name=name, dims=dims):
+        case Defined(operand=ParameterReference(name=name, dims=dims)):
             return _key(at, dims) in data[name]
-        case DimensionTableDefined(name=name, column=column, dims=dims):
+        case Defined(operand=Label(column=Column(table=name, name=column), dims=dims)):
             return data[name][_key(at, dims)][column] is not None
-        case ParameterComparison(name=name, op=op, value=value, dims=dims):
+        case Comparison(left=ParameterReference(name=name, dims=dims), op=op, right=Constant(value=value)):
             read = data[name].get(_key(at, dims))
             return read is not None and _OPERATORS[op](read, value)
-        case DimensionTableComparison(name=name, column=column, op=op, value=value, dims=dims):
+        case Comparison(
+            left=Label(column=Column(table=name, name=column), dims=dims), op=op, right=Constant(value=value)
+        ):
             label = data[name][_key(at, dims)][column]
             return label is not None and _OPERATORS[op](label, value)
-        case DimensionComparison(name=name, op=op, value=value):
+        case Comparison(left=Label(column=None, dimension=name), op=op, right=Constant(value=value)):
             return _OPERATORS[op](at[name], value)
-        case JoinedCondition(operand=operand, columns=columns):
+        case Join(operand=operand, columns=columns):
             row = data[columns.name][_key(at, tuple(columns.dim(role) for role in columns.table.key))]
             if None in (row[role] for role in columns.dropped):
                 return False
-            return _holds(operand.root, at | {columns.dim(role): row[role] for role in columns.dropped}, data)
+            return _holds(operand, at | {columns.dim(role): row[role] for role in columns.dropped}, data)
         case _:
             msg = f'{node} is not read off a fleet'
             raise TypeError(msg)
@@ -221,6 +222,12 @@ class TestProvesApart:
                 'the gap is a coordinate the subject cannot take, and the refusal it manufactures names 0.5 — '
                 'a value no data produces, with a rewrite the file has already followed',
                 id='an-integer-admits-no-value-between-its-bands',
+            ),
+            pytest.param(
+                {'big': '+capacity > 10', 'small': 'capacity <= 10'},
+                'a unary plus is the parameter it signs, so the case tests a parameter against a literal; it was '
+                'refused as a comparison of expressions while each comparison had a class of its own',
+                id='a-unary-plus-on-a-parameter',
             ),
         ],
     )
@@ -448,7 +455,7 @@ class TestSoundness:
             if list(overlapping({'a': first, 'b': second}, dtypes, defaults)):
                 continue
             proved += 1
-            cells = _Grid.of([Mask(first), Mask(second)], dtypes, defaults)
+            cells = _Cells.of([first, second], dtypes, defaults)
             points = {
                 name: [v for v in values if v is not Special.NULL] + self._no_row(defaults.get(name))
                 if name in self.READINGS
@@ -457,7 +464,7 @@ class TestSoundness:
             }
             for combination in itertools.product(*points.values()):
                 point = {subjects[name]: value for name, value in zip(points, combination, strict=True)}
-                both = _evaluate(first, point, cells) and _evaluate(second, point, cells)
+                both = _holds_in(first, point, cells) and _holds_in(second, point, cells)
                 assert not both, f'both cases claim {point} under {defaults} — the cells hid a witness'
         assert proved > 150, f'only {proved} pairs proved apart; the fuzz is not exercising the check'
 
@@ -499,9 +506,9 @@ class TestSoundness:
             if list(overlapping({'a': first, 'b': second}, namespace.dtypes, namespace.defaults)):
                 continue
             proved += 1
-            cells = _Grid.of([Mask(first), Mask(second)], namespace.dtypes, namespace.defaults)
+            cells = _Cells.of([first, second], namespace.dtypes, namespace.defaults)
             for point in grid:
-                both = _evaluate(first, point, cells) and _evaluate(second, point, cells)
+                both = _holds_in(first, point, cells) and _holds_in(second, point, cells)
                 assert not both, f'both cases claim {point} — the cells hid a witness'
         assert proved > 150, f'only {proved} pairs proved apart; the fuzz is not exercising the check'
 
@@ -540,7 +547,7 @@ class TestSoundness:
             id(atom): sum(1 << i for i, (at, data) in enumerate(fleets) if _holds(atom, at, data)) for atom in atoms
         }
 
-        def claimed(node: Condition) -> int:
+        def claimed(node: Expression) -> int:
             match node:
                 case Not(operand=operand):
                     return everywhere & ~claimed(operand)

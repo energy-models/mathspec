@@ -17,8 +17,8 @@ from __future__ import annotations
 import pytest
 
 from mathspec import advice, merge, override, to_markdown, to_spec, typeset, typeset_line
-from mathspec._canonical import canonical_yaml
 from mathspec._typesetting import FORMATS
+from mathspec._yaml import canonical_yaml
 from mathspec.errors import DimensionError, LanguageError
 from tests.fixtures import BALANCE, BUS_DIMS, BUS_FRAME, INJECTION, section, sets_reversed
 

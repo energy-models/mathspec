@@ -28,9 +28,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal, TypedDict, Unpack
 
-from mathspec._typesetting.latex import LatexFormat
-from mathspec._typesetting.legend import Legend, notice
-from mathspec._typesetting.markdown import MarkdownFormat
+from mathspec._typesetting.latex import LatexFormat, MarkdownFormat
+from mathspec._typesetting.legend import Legend, read_notes
 from mathspec._typesetting.symbols import Symbols, SymbolTable, resolve
 from mathspec._typesetting.typst import TypstFormat
 from mathspec._typesetting.walk import Walk
@@ -189,10 +188,10 @@ def typeset(
     blocks = [format_.note(format_.escape(program.description))] if program.description else []
     if legend:
         explained = Legend(program, walk.symbols, format_, walk.parameter_masks(), walk.variable_ranges())
-        noticed = notice(program)
+        notes = read_notes(program)
         blocks += [
             format_.section(title, format_.glossary(items))
-            for title, items in explained.glossaries(noticed, walk.defined())
+            for title, items in explained.glossaries(notes, walk.defined())
         ]
     return format_.document([*blocks, *rendered], standalone=standalone)
 

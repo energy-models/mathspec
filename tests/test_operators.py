@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from mathspec._operators import AMOUNTS, BUILTINS
+from mathspec._grammar import AMOUNTS, BUILTINS
 
 
 def test_the_amount_words_cover_every_operator_taking_an_amount():

@@ -24,7 +24,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields, replace
 from functools import cached_property
-from typing import TYPE_CHECKING, Literal, assert_never
+from typing import TYPE_CHECKING, ClassVar, Literal, assert_never
 
 from mathspec._frozen import Frozen
 from mathspec.errors import did_you_mean
@@ -40,31 +40,24 @@ __all__ = [
     'AdviceKind',
     'And',
     'Assumption',
+    'Atom',
     'Axis',
-    'BooleanLiteral',
     'Cases',
     'Column',
+    'Comparison',
     'ComparisonOperator',
-    'Condition',
-    'ConditionReference',
-    'Connective',
     'Constant',
     'Constraint',
     'ConstraintSense',
-    'CountComparison',
+    'Count',
     'DeclaredDtype',
+    'Defined',
     'Dimension',
-    'DimensionComparison',
     'DimensionDtype',
-    'DimensionPosition',
     'DimensionTable',
-    'DimensionTableComparison',
-    'DimensionTableDefined',
-    'DimensionTablePairComparison',
     'Divide',
     'Dual',
     'Expression',
-    'ExpressionComparison',
     'ExpressionReference',
     'Footprint',
     'Gate',
@@ -73,7 +66,7 @@ __all__ = [
     'GivenTargets',
     'Join',
     'JoinColumns',
-    'JoinedCondition',
+    'Label',
     'LabelMissing',
     'Link',
     'Mask',
@@ -87,8 +80,6 @@ __all__ = [
     'ObjectiveSense',
     'Or',
     'Parameter',
-    'ParameterComparison',
-    'ParameterDefined',
     'ParameterDtype',
     'ParameterMissing',
     'ParameterReading',
@@ -96,6 +87,7 @@ __all__ = [
     'Partition',
     'Piecewise',
     'PiecewiseMethod',
+    'Position',
     'Power',
     'Program',
     'QuadraticPosition',
@@ -106,10 +98,7 @@ __all__ = [
     'SosType',
     'Sum',
     'Translate',
-    'TranslatedCondition',
-    'TypedCondition',
     'Variable',
-    'VariableDefined',
     'VariableDomain',
     'VariableMissing',
     'VariableReference',
@@ -117,7 +106,8 @@ __all__ = [
     'assumption_message',
     'carries_variable',
     'children',
-    'condition_children',
+    'conjuncts',
+    'fold',
     'is_quadratic',
     'parameters_of',
     'variables_of',
@@ -140,8 +130,9 @@ ParameterDtype = Literal['float', 'int', 'bool', 'str']
 """The dtypes a parameter may declare, which set the dtype of its data column. Only a parameter may declare ``bool``."""
 
 DeclaredDtype = ParameterDtype | DimensionDtype
-"""The dtype of a name that a comparison in a condition tests. A parameter and a dimension declare it, and a dimension
-table column has the dtype of its dimension.
+"""The dtype of a node: what its value is at each coordinate. A parameter and a dimension declare theirs, a dimension
+table column has the dtype of its dimension, arithmetic is ``float``, a position and a count are ``int``, and a
+condition is ``bool``.
 """
 
 VariableDomain = Literal['continuous', 'integer', 'binary']
@@ -205,24 +196,53 @@ The language reference lists what each method adds ([`method`][method]).
 
 
 # --------------------------------------------------------------------------
-# Affine expressions
+# Expressions
 # --------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
 class Constant:
-    """A scalar constant."""
+    """A literal: a number, a quoted label, a date, or a truth.
 
-    value: float
-    dims: tuple[str, ...] = field(kw_only=True)
+    A label or a date stands only on a side of a [`Comparison`][], and a truth
+    only as a whole condition that folding left: ``True`` or ``False``.
+    """
+
+    value: float | str | bool | datetime.date
+
+    @property
+    def dtype(self) -> DeclaredDtype:
+        """``bool``, ``str``, ``datetime``, ``int`` or ``float``, by the type of [`value`][]."""
+        match self.value:
+            case bool():
+                return 'bool'
+            case str():
+                return 'str'
+            case int():
+                return 'int'
+            case float():
+                return 'float'
+            case _:
+                return 'datetime'
+
+    @cached_property
+    def dims(self) -> tuple[str, ...]:
+        """None: a literal is the same at every coordinate."""
+        return ()
 
 
 @dataclass(frozen=True)
 class ParameterReference:
-    """A parameter reference — contributes to the constant part."""
+    """A parameter's value at each coordinate, or where it has no row, the value its ``missing:`` names.
+
+    In arithmetic it is a number. A ``bool`` parameter, or a given condition, is
+    a condition on its own: true where its value is, and false where it has no
+    row and no value.
+    """
 
     name: str
     dims: tuple[str, ...] = field(kw_only=True)
+    dtype: ParameterDtype = field(default='float', kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -231,6 +251,7 @@ class VariableReference:
 
     name: str
     dims: tuple[str, ...] = field(kw_only=True)
+    dtype: ClassVar[DeclaredDtype] = 'float'
 
 
 @dataclass(frozen=True)
@@ -247,19 +268,36 @@ class Dual:
 
     constraint: str
     dims: tuple[str, ...] = field(kw_only=True)
+    dtype: ClassVar[DeclaredDtype] = 'float'
 
 
 @dataclass(frozen=True)
 class Negate:
     operand: Expression
-    dims: tuple[str, ...] = field(kw_only=True)
+    dtype: ClassVar[DeclaredDtype] = 'float'
+
+    def __post_init__(self) -> None:
+        _numbers_only(self, self.operand)
+
+    @cached_property
+    def dims(self) -> tuple[str, ...]:
+        """The operand's dims."""
+        return self.operand.dims
 
 
 @dataclass(frozen=True)
 class Add:
     left: Expression
     right: Expression
-    dims: tuple[str, ...] = field(kw_only=True)
+    dtype: ClassVar[DeclaredDtype] = 'float'
+
+    def __post_init__(self) -> None:
+        _numbers_only(self, self.left, self.right)
+
+    @cached_property
+    def dims(self) -> tuple[str, ...]:
+        """Every dim either operand carries, sorted by name."""
+        return _union(self.left, self.right)
 
 
 @dataclass(frozen=True)
@@ -267,35 +305,59 @@ class Multiply:
     """Product of two operands.
 
     Affine where at least one factor is variable-free; degree 2 where neither
-    is, which ``mathspec._degree`` admits in a [`QuadraticPosition`][] alone.
+    is, which the degree rules admit in a [`QuadraticPosition`][] alone.
     """
 
     left: Expression
     right: Expression
-    dims: tuple[str, ...] = field(kw_only=True)
+    dtype: ClassVar[DeclaredDtype] = 'float'
+
+    def __post_init__(self) -> None:
+        _numbers_only(self, self.left, self.right)
+
+    @cached_property
+    def dims(self) -> tuple[str, ...]:
+        """Every dim either factor carries, sorted by name."""
+        return _union(self.left, self.right)
 
 
 @dataclass(frozen=True)
 class Power:
     """``base ** exponent``, both variable-free wherever the math reads it.
 
-    The language refuses a variable anywhere under it (``mathspec._degree``),
+    The language refuses a variable anywhere under it,
     so in the program a solver sees it is degree 0 and folds to one number per
     coordinate like any other parameter arithmetic.
     """
 
     base: Expression
     exponent: Expression
-    dims: tuple[str, ...] = field(kw_only=True)
+    dtype: ClassVar[DeclaredDtype] = 'float'
+
+    def __post_init__(self) -> None:
+        _numbers_only(self, self.base, self.exponent)
+
+    @cached_property
+    def dims(self) -> tuple[str, ...]:
+        """Every dim the base or the exponent carries, sorted by name."""
+        return _union(self.base, self.exponent)
 
 
 @dataclass(frozen=True)
 class Divide:
-    """Quotient ``numerator / divisor``, the divisor variable-free wherever the math reads it (``mathspec._degree``)."""
+    """Quotient ``numerator / divisor``, the divisor variable-free wherever the math reads it."""
 
     numerator: Expression
     divisor: Expression
-    dims: tuple[str, ...] = field(kw_only=True)
+    dtype: ClassVar[DeclaredDtype] = 'float'
+
+    def __post_init__(self) -> None:
+        _numbers_only(self, self.numerator, self.divisor)
+
+    @cached_property
+    def dims(self) -> tuple[str, ...]:
+        """Every dim the numerator or the divisor carries, sorted by name."""
+        return _union(self.numerator, self.divisor)
 
 
 @dataclass(frozen=True)
@@ -341,7 +403,15 @@ class Sum:
 
     operand: Expression
     over: tuple[Axis, ...]
-    dims: tuple[str, ...] = field(kw_only=True)
+    dtype: ClassVar[DeclaredDtype] = 'float'
+
+    def __post_init__(self) -> None:
+        _numbers_only(self, self.operand)
+
+    @cached_property
+    def dims(self) -> tuple[str, ...]:
+        """The operand's dims less those its plain axes name; a join's axis is no dim."""
+        return tuple(d for d in self.operand.dims if d not in {a.dimension for a in self.over if a.column is None})
 
 
 @dataclass(frozen=True)
@@ -366,20 +436,33 @@ class Join:
     labels that is no label of the dimension, where the ``Sum`` over the same
     join is 0.
 
-    An axis is never a dim: a join that opens axes states the ``dims`` of the
+    An axis is never a dim: a join that opens axes has the ``dims`` of the
     sum that closes them, and that sum removes only the dims its plain axes
     name.
     """
 
     operand: Expression
     columns: JoinColumns
-    dims: tuple[str, ...] = field(kw_only=True)
     fill: float | None = field(default=None, kw_only=True)
     """What ``at(x, by=…, missing=)`` stands for where the bare ``Join`` is absent: where the dimension table has no row
     for the coordinate, where the row reads a coordinate the operand lacks, or where the operand is absent there.
     ``None`` leaves the result absent, so the row drops; a number makes it present with that value. Always ``None``
     on a join that opens axes.
     """
+
+    def __post_init__(self) -> None:
+        _one_family(self)
+
+    @property
+    def dtype(self) -> DeclaredDtype:
+        """The operand's: a value read through the dimension table, or a condition read there."""
+        return self.operand.dtype
+
+    @cached_property
+    def dims(self) -> tuple[str, ...]:
+        """The operand's dims less those joined on, and the dims grouped by, sorted by name."""
+        columns = self.columns
+        return tuple(sorted({*(d for d in self.operand.dims if d not in columns.joined_dims), *columns.grouped_dims}))
 
 
 @dataclass(frozen=True)
@@ -407,7 +490,19 @@ class Translate:
     wrap: bool
     fill: float | None = None
     partition: Partition | None = None
-    dims: tuple[str, ...] = field(kw_only=True)
+
+    def __post_init__(self) -> None:
+        _one_family(self)
+
+    @property
+    def dtype(self) -> DeclaredDtype:
+        """The operand's: a value read back along the dimension, or a condition read there."""
+        return self.operand.dtype
+
+    @cached_property
+    def dims(self) -> tuple[str, ...]:
+        """The operand's dims: a translation keeps the dimension it steps along."""
+        return self.operand.dims
 
 
 @dataclass(frozen=True)
@@ -436,7 +531,15 @@ class WindowSum:
     width: int | str
     wrap: bool
     partition: Partition | None = None
-    dims: tuple[str, ...] = field(kw_only=True)
+    dtype: ClassVar[DeclaredDtype] = 'float'
+
+    def __post_init__(self) -> None:
+        _numbers_only(self, self.operand)
+
+    @cached_property
+    def dims(self) -> tuple[str, ...]:
+        """The operand's dims: the window keeps the dimension it sums along."""
+        return self.operand.dims
 
 
 @dataclass(frozen=True)
@@ -450,6 +553,9 @@ class Region:
     when: Mask
     value: Expression
 
+    def __post_init__(self) -> None:
+        _numbers_only(self, self.value)
+
 
 @dataclass(frozen=True)
 class Cases:
@@ -461,23 +567,254 @@ class Cases:
     """
 
     regions: tuple[Region, ...]
-    dims: tuple[str, ...] = field(kw_only=True)
+    dtype: ClassVar[DeclaredDtype] = 'float'
+
+    @cached_property
+    def dims(self) -> tuple[str, ...]:
+        """Every dim a region's value or its ``when`` carries, sorted by name."""
+        return tuple(sorted({d for r in self.regions for d in (*r.value.dims, *r.when.dims)}))
 
 
 @dataclass(frozen=True)
 class ExpressionReference:
-    """A use of an ``expressions:`` entry, standing where its name was written, with the entry's body under it.
+    """A use of an ``expressions:`` or a ``conditions:`` entry, standing where its name was written, with the entry's body under it.
 
     Its value is its body's: a consumer building rows steps through it, as
     [`children`][] does. It is kept as a node rather than written in so the
     typesetter can print the symbol where the name stood and define it once.
-    Every use of one entry holds the one node resolution built for it, whose
-    [`body`][] is the [`NamedExpression.expression`][] of that entry.
+    Every use of one named expression holds the one node resolution built for
+    it, whose [`body`][] is the [`NamedExpression.expression`][] of that entry.
+    A named condition is resolved once per view of the dimension tables it reads
+    ([`DimensionTable.view`][]), and its body is a condition.
     """
 
     name: str
     body: Expression
+
+    @property
+    def dtype(self) -> DeclaredDtype:
+        """The body's: ``bool`` for a named condition."""
+        return self.body.dtype
+
+    @cached_property
+    def dims(self) -> tuple[str, ...]:
+        """The body's dims."""
+        return self.body.dims
+
+
+@dataclass(frozen=True)
+class Label:
+    """The label of a dimension at each coordinate: the coordinate's own, or the one a dimension table column gives it.
+
+    With ``column`` ``None`` it is the frame's own label of ``dimension``, and
+    ``dims`` is ``(dimension,)``. Otherwise it is the label in ``column``, read
+    at the key of the view of the dimension table that the frame reads
+    ([`Program.dimension_table`][]): ``dims`` is the dimensions of that key, and
+    ``dimension`` is the column's. It is absent where the dimension table has no
+    row, or the mapping gives the row no label. The dimension's own column read
+    at its members, ``Column(d, d)`` with the members as ``dims``, is the label
+    whose members the coordinate holds, so a [`Defined`][] of it is true at the
+    tuples the dimension lists. A label stands only on a side of a
+    [`Comparison`][] or under a [`Defined`][].
+    """
+
+    dimension: str
+    column: Column | None = None
     dims: tuple[str, ...] = field(kw_only=True)
+    dtype: DimensionDtype = field(default='str', kw_only=True)
+
+    @property
+    def tests_tuples(self) -> bool:
+        """Whether this is a dimension's own column read at its members, so a [`Defined`][] of it tests its tuples."""
+        return self.column is not None and self.column.name == self.column.table
+
+
+@dataclass(frozen=True)
+class Position:
+    """Where a coordinate sits along an ordered dimension, counted from 0: ``position(snapshot)``.
+
+    It stands only on the left of a [`Comparison`][] against a whole number,
+    and a negative number there counts from the end, so ``position(d) == -1``
+    holds at the last coordinate. With a ``partition`` the position is counted
+    within each group the dimension table makes ([`Partition`][]), whose joined
+    columns' dimensions the frame carries, and a coordinate in no group has
+    none.
+    """
+
+    dimension: str
+    partition: Partition | None = None
+    dtype: ClassVar[DeclaredDtype] = 'int'
+
+    @cached_property
+    def dims(self) -> tuple[str, ...]:
+        """The dimension, and the dimensions of the partition's joined columns, sorted by name."""
+        joined = self.partition.joined_dims if self.partition is not None else ()
+        return tuple(sorted({self.dimension, *joined}))
+
+
+@dataclass(frozen=True)
+class Count:
+    """How many coordinates along ``over`` the condition ``operand`` holds at: ``count(points, over=bp)``.
+
+    ``over`` is one dimension or several, sorted by name; over several, the
+    count is of the combinations of their labels. The count is one whole number
+    per coordinate of ``dims``, which is every dim the condition reads less
+    ``over``, and 0 where the condition holds nowhere, so a count is never
+    absent. It stands only on the left of a [`Comparison`][] against a whole
+    number.
+    """
+
+    operand: Expression
+    over: tuple[str, ...]
+    dtype: ClassVar[DeclaredDtype] = 'int'
+
+    def __post_init__(self) -> None:
+        _conditions_only(self, self.operand)
+
+    @cached_property
+    def dims(self) -> tuple[str, ...]:
+        """The operand's dims less ``over``."""
+        return tuple(d for d in self.operand.dims if d not in self.over)
+
+
+ComparisonOperator = Literal['<=', '>=', '==', '!=', '<', '>']
+
+
+@dataclass(frozen=True)
+class Comparison:
+    """``left op right`` at each coordinate of every dim either side carries: true, or false where a side is absent.
+
+    The sides are of one dtype: a parameter, a [`Label`][], a [`Position`][] or
+    a [`Count`][] against a [`Constant`][], two labels, or two arithmetic
+    expressions free of variables. A side reads a parameter's ``missing:`` value
+    where it has no row, and is absent where that is ``absent``; under a summing
+    operator an absent term is one fewer. A comparison is never absent itself,
+    so ``NOT`` of a comparison with an absent side is true.
+    """
+
+    left: Expression
+    op: ComparisonOperator
+    right: Expression
+    dtype: ClassVar[DeclaredDtype] = 'bool'
+
+    def __post_init__(self) -> None:
+        for side in (self.left, self.right):
+            if _reads_the_solve(side):
+                raise ValueError(f'Comparison reads data alone, and its side {side!r} reads a variable or a dual')
+        if _family(self.left.dtype) != _family(self.right.dtype):
+            raise TypeError(
+                f'Comparison holds sides of one dtype, and {self.left!r} has dtype {self.left.dtype!r} '
+                f'where {self.right!r} has dtype {self.right.dtype!r}'
+            )
+
+    @cached_property
+    def dims(self) -> tuple[str, ...]:
+        """Every dim either side carries, sorted by name."""
+        return _union(self.left, self.right)
+
+
+@dataclass(frozen=True)
+class Defined:
+    """True where ``operand`` has a row: a parameter's data, a variable built there, or a label its dimension table gives.
+
+    It reads the row and not the value, so a parameter's ``missing:`` value
+    does not make it true.
+    """
+
+    operand: ParameterReference | VariableReference | Label
+    dtype: ClassVar[DeclaredDtype] = 'bool'
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.operand, (ParameterReference, VariableReference, Label)):
+            raise TypeError(f'Defined reads the row of a parameter, a variable or a label, and not {self.operand!r}')
+
+    @cached_property
+    def dims(self) -> tuple[str, ...]:
+        """The operand's dims."""
+        return self.operand.dims
+
+
+@dataclass(frozen=True)
+class Not:
+    operand: Expression
+    dtype: ClassVar[DeclaredDtype] = 'bool'
+
+    def __post_init__(self) -> None:
+        _conditions_only(self, self.operand)
+
+    @cached_property
+    def dims(self) -> tuple[str, ...]:
+        return self.operand.dims
+
+
+@dataclass(frozen=True)
+class And:
+    left: Expression
+    right: Expression
+    dtype: ClassVar[DeclaredDtype] = 'bool'
+
+    def __post_init__(self) -> None:
+        _conditions_only(self, self.left, self.right)
+
+    @cached_property
+    def dims(self) -> tuple[str, ...]:
+        return _union(self.left, self.right)
+
+
+@dataclass(frozen=True)
+class Or:
+    left: Expression
+    right: Expression
+    dtype: ClassVar[DeclaredDtype] = 'bool'
+
+    def __post_init__(self) -> None:
+        _conditions_only(self, self.left, self.right)
+
+    @cached_property
+    def dims(self) -> tuple[str, ...]:
+        return _union(self.left, self.right)
+
+
+def _union(*nodes: Expression) -> tuple[str, ...]:
+    """Every dim of *nodes*, once, sorted by name."""
+    return tuple(sorted({dim for node in nodes for dim in node.dims}))
+
+
+def _conditions_only(node: Not | And | Or | Count | Mask, *operands: Expression) -> None:
+    """Refuse an operand of *node* that is no condition, which resolution never builds and the node classes do not type."""
+    for operand in operands:
+        if operand.dtype != 'bool':
+            raise TypeError(f'{type(node).__name__} takes conditions, and {operand!r} has dtype {operand.dtype!r}')
+
+
+def _numbers_only(node: Expression | Region, *operands: Expression) -> None:
+    """Refuse an operand of *node* that is no number arithmetic reads, which resolution never builds and the node classes do not type."""
+    for operand in operands:
+        if operand.dtype not in ('int', 'float') or isinstance(operand, (Label, Position, Count)):
+            raise TypeError(
+                f'{type(node).__name__} takes numbers, and {operand!r} is a {type(operand).__name__} '
+                f'of dtype {operand.dtype!r}'
+            )
+
+
+def _one_family(node: Join | Translate) -> None:
+    """Hold *node* to a condition with no ``fill``, or to a number: it answers what its operand does, and no number fills a condition."""
+    if node.operand.dtype != 'bool':
+        _numbers_only(node, node.operand)
+    elif node.fill is not None:
+        raise TypeError(f'{type(node).__name__} of a condition takes no fill, and fill is {node.fill!r}')
+
+
+def _reads_the_solve(expression: Expression) -> bool:
+    """Whether the value of a variable or a dual stands under *expression*: under a [`Defined`][] a row is read, as a count may."""
+    if isinstance(expression, (VariableReference, Dual)):
+        return True
+    return not isinstance(expression, Defined) and any(_reads_the_solve(child) for child in children(expression))
+
+
+def _family(dtype: DeclaredDtype) -> str:
+    """What a side of a comparison of *dtype* compares with: a number or a truth with either, a label or a date with its own."""
+    return 'number' if dtype in ('bool', 'int', 'float') else dtype
 
 
 Expression = (
@@ -485,6 +822,9 @@ Expression = (
     | ParameterReference
     | VariableReference
     | Dual
+    | Label
+    | Position
+    | Count
     | Negate
     | Add
     | Multiply
@@ -496,32 +836,44 @@ Expression = (
     | WindowSum
     | Cases
     | ExpressionReference
+    | Comparison
+    | Defined
+    | Not
+    | And
+    | Or
 )
-"""The union of every expression node, which a walk over an expression takes. The set is closed, so a walk can end in
-``assert_never``. Every node has ``dims``, the dimensions it is indexed over. Lowering sorts them by name, and a node
-built by hand has the dims it was given. An
-[`ExpressionReference`][] has the ``dims`` of its body. [`Program.roots`][], a bound and a named expression that is
-``in_math`` are affine, except that at a [`QuadraticPosition`][] a [`Multiply`][] may have a variable on both sides.
+"""The union of every node, which a walk over an expression or a condition takes. The set is closed, so a walk can end
+in ``assert_never``. Every node has ``dims``, the dimensions it is indexed over, and ``dtype``, what its value is.
+A leaf holds its ``dims``, and every other node derives its own from its operands.
+An [`ExpressionReference`][] has the ``dims`` of its body. A condition is a node of dtype ``bool``: a
+[`Comparison`][], a [`Defined`][], a ``bool`` [`ParameterReference`][], a [`Translate`][] or a [`Join`][] of a
+condition, [`Not`][], [`And`][], [`Or`][], or a reference to a named condition. The position decides which a node may
+be: a ``where:`` takes a condition, and arithmetic a number. [`Program.roots`][], a bound and a named expression that
+is ``in_math`` are affine, except that at a [`QuadraticPosition`][] a [`Multiply`][] may have a variable on both sides.
+"""
+
+
+Atom = Comparison | Defined | ParameterReference | Translate | Join
+"""The union of the conditions that [`Mask.atoms`][] holds: every condition but a [`Constant`][], a [`Not`][], an [`And`][],
+an [`Or`][] and a reference to a named condition. The set is closed, so a walk over atoms can end in ``assert_never``.
 """
 
 
 def children(expression: Expression) -> tuple[Expression, ...]:
-    """The sub-expressions of *expression* — what every walk recurses through."""
+    """The nodes directly under *expression*, a condition's operands included: what every walk recurses through."""
     if isinstance(expression, ExpressionReference):
         return (expression.body,)
-    if isinstance(expression, Negate):
+    if isinstance(expression, (Negate, Not, Defined, Count, Sum, Join, Translate, WindowSum)):
         return (expression.operand,)
-    if isinstance(expression, (Add, Multiply)):
+    if isinstance(expression, (Add, Multiply, And, Or, Comparison)):
         return (expression.left, expression.right)
     if isinstance(expression, Divide):
         return (expression.numerator, expression.divisor)
     if isinstance(expression, Power):
         return (expression.base, expression.exponent)
-    if isinstance(expression, (Sum, Join, Translate, WindowSum)):
-        return (expression.operand,)
     if isinstance(expression, Cases):
         return tuple(region.value for region in expression.regions)
-    if isinstance(expression, (Constant, ParameterReference, VariableReference, Dual)):
+    if isinstance(expression, (Constant, ParameterReference, VariableReference, Dual, Label, Position)):
         return ()
     assert_never(expression)
 
@@ -895,8 +1247,8 @@ class GivenTargets:
     expressions: Mapping[str, Given] = Frozen({})
     """The named expressions the host model defines, by name."""
     conditions: Mapping[str, Given] = Frozen({})
-    """The named conditions the host model defines, by name. In a condition, one is data: a [`ParameterDefined`][] of a
-    boolean over its dimensions.
+    """The named conditions the host model defines, by name. In a condition, one is data: a ``bool``
+    [`ParameterReference`][] over its dimensions.
     """
 
     def __post_init__(self) -> None:
@@ -984,12 +1336,13 @@ class NamedExpression:
 class NamedCondition:
     """A named condition — a ``conditions:`` entry, read wherever a ``where``, a ``when`` or a ``holds`` names it.
 
-    It builds nothing of its own: every use stands as a [`ConditionReference`][] with
+    It builds nothing of its own: every use stands as an [`ExpressionReference`][] with
     this condition under it, so a consumer reading a condition never looks the
     name up here.
     """
 
-    condition: Mask
+    condition: Expression
+    """The condition, folded: an [`Expression`][] of dtype ``bool``."""
     dims: tuple[str, ...]
     """The dimensions of the condition, sorted by name."""
     description: str | None = None
@@ -1284,7 +1637,7 @@ class Program:
     it refuses at load a file whose named expression is outside the language, even one the math does not use.
     """
     conditions: Mapping[str, NamedCondition] = Frozen({})
-    """The ``conditions:`` that the file declares. Each use in the program is a [`ConditionReference`][], so a tool that
+    """The ``conditions:`` that the file declares. Each use in the program is an [`ExpressionReference`][], so a tool that
     builds rows needs nothing from this mapping.
     """
     given: GivenTargets = GivenTargets()
@@ -1382,9 +1735,7 @@ class Program:
         rows sum over its breakpoint dimension; ask the program of
         ``spec.expand('piecewise')``.
         """
-        from mathspec._separability import separabilities
-
-        return Frozen(separabilities(self))
+        return Frozen(_separability_of(self))
 
 
 # --------------------------------------------------------------------------
@@ -1415,13 +1766,7 @@ def walk_regions(*expressions: Expression) -> Iterator[tuple[Expression, tuple[M
 def _walk_regions(
     expressions: tuple[Expression, ...], above: tuple[Mask, ...]
 ) -> Iterator[tuple[Expression, tuple[Mask, ...]]]:
-    """The recursion under [`walk_regions`][], with the regions above *expressions* carried down.
-
-    A ``Cases`` descends by its regions rather than by [`children`][], because
-    only the region pairs a value with its ``when``; every other node kind
-    descends by [`children`][], which stays the one home of what sits under
-    a node.
-    """
+    """The recursion under [`walk_regions`][]: a ``Cases`` descends by its regions, since only a region pairs a value with its ``when``."""
     for expression in expressions:
         yield expression, above
         if isinstance(expression, Cases):
@@ -1475,364 +1820,44 @@ def variables_of(*expressions: Expression) -> frozenset[str]:
 
 
 # ---------------------------------------------------------------------------
-# the resolved where vocabulary
+# a resolved where
 # ---------------------------------------------------------------------------
 
 
-ComparisonOperator = Literal['<=', '>=', '==', '!=', '<', '>']
+def _atoms(node: Expression) -> Iterator[Atom]:
+    """Every condition under *node* that is no connective, through a named condition; a literal yields nothing.
 
-
-@dataclass(frozen=True)
-class BooleanLiteral:
-    value: bool
-
-
-@dataclass(frozen=True)
-class ParameterDefined:
-    """True wherever the data of the named parameter has a row.
-
-    ``dims`` is the parameter's own, copied off the entry during
-    resolution; every leaf below that names an entry carries its dims
-    (or ``over``) the same way.
+    The caller holds *node* to dtype ``bool``, which every node here derives from its operands.
     """
-
-    name: str
-    dims: tuple[str, ...]
-
-
-@dataclass(frozen=True)
-class VariableDefined:
-    """True at the coordinates where the named variable exists."""
-
-    name: str
-    dims: tuple[str, ...]
-
-
-@dataclass(frozen=True)
-class ParameterComparison:
-    """Compare a parameter against a literal, element-wise."""
-
-    name: str
-    op: ComparisonOperator
-    value: float | str
-    dims: tuple[str, ...]
-
-
-@dataclass(frozen=True)
-class ExpressionComparison:
-    """Compare two variable-free expressions, coordinate by coordinate — ``p_min <= 0.5 * p_max``.
-
-    ``dims`` is every dim either side carries. A side whose value is absent at
-    a coordinate — a parameter row missing, a translation that vacated it —
-    makes the comparison false there, as a null does in every other
-    comparison; under a summing operator the absent term is one fewer.
-    """
-
-    left: Expression
-    op: ComparisonOperator
-    right: Expression
-    dims: tuple[str, ...]
-
-
-@dataclass(frozen=True)
-class DimensionComparison:
-    """Compare a dimension's own coordinates against a literal."""
-
-    name: str
-    op: ComparisonOperator
-    value: float | str | datetime.date
-
-
-@dataclass(frozen=True)
-class DimensionPosition:
-    """Compare where a row sits along a dimension against a position — ``position(snapshot) == 0``.
-
-    Both sides are integers, negative counting from the end. With a
-    ``partition`` the position is counted within each group the dimension table makes
-    ([`Partition`][]), whose joined columns' dimensions the frame carries.
-    """
-
-    name: str
-    op: ComparisonOperator
-    position: int
-    partition: Partition | None = None
-
-
-@dataclass(frozen=True)
-class DimensionTableComparison:
-    """Compare one non-key column of a dimension table against a literal — ``snapshot[period] == 2030``.
-
-    ``column`` is the column read, a member or a mapping, and ``dims`` the
-    dimensions of the key of the view read ([`Program.dimension_table`][]): the leaf is
-    read at them, one label per coordinate. It is false where the row is
-    missing, or the mapping gives the row no label.
-    """
-
-    name: str
-    column: str
-    op: ComparisonOperator
-    value: float | str | datetime.date
-    dims: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True)
-class DimensionTablePairComparison:
-    """Compare a non-key column of one dimension table with one of another, or of the same — ``line[bus0] != line[bus1]`` — row by row on the key.
-
-    Both keys are over the same ``dims``, and the two columns are over one
-    dimension, so a match is possible at all. Each dimension table is read in the view
-    whose key is over ``dims`` ([`Program.dimension_table`][]). The comparison is false
-    where either side has no label.
-    """
-
-    name: str
-    column: str
-    other: str
-    other_column: str
-    op: ComparisonOperator
-    dims: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True)
-class DimensionTableDefined:
-    """True where the dimension table has a row at the frame's coordinates, and with ``column`` set, a label in that mapping.
-
-    ``dims`` is what the frame supplies: the dimensions of the key of the view
-    read ([`Program.dimension_table`][]). A dimension with members named with every
-    member, such as ``connection[port, unit]`` in an entry over its members,
-    sets no ``column`` and is true at the tuples the dimension lists. ``subject[mapping]`` alone sets
-    ``column``, as ``outage[line]`` does.
-    """
-
-    name: str
-    dims: tuple[str, ...] = ()
-    column: str | None = None
-
-
-@dataclass(frozen=True)
-class CountComparison:
-    """How many coordinates *condition* admits along *over*, against a literal — ``count(points, over=bp) >= 2``.
-
-    *over* is one dimension or several, sorted by name; over several, the
-    count is of the combinations of their labels. The count is one number per
-    coordinate of ``dims``, which is every dim *condition* reads minus *over*,
-    so a claim about each curve is written without saying "each curve". A condition a leaf reads arrives as a
-    [`Mask`][], where a connective's operand is a bare [`Condition`][]:
-    a walk recurses through the second and stops at the first.
-    """
-
-    condition: Mask
-    over: tuple[str, ...]
-    op: ComparisonOperator
-    value: float
-    dims: tuple[str, ...]
-
-
-@dataclass(frozen=True)
-class TranslatedCondition:
-    """*operand* read ``offset`` coordinates back along one dimension — ``shift(points, along=bp, offset=1)``.
-
-    A negative ``offset`` reads forward. Where the shift reads past the edge,
-    the condition is false, as a missing row is false in any condition, so the
-    file states no ``edge=``.
-    """
-
-    operand: Mask
-    along: str
-    offset: int
-    dims: tuple[str, ...]
-
-
-@dataclass(frozen=True)
-class JoinedCondition:
-    """*operand* read through a dimension table, written ``at(has_curve, by=converter_of[converter])``: a lookup [`Join`][] of a condition.
-
-    True at a coordinate where the dimension table has a row and *operand* holds at
-    the coordinate that row reads. False where the dimension table has no row, which
-    is what a missing row already means in a mask. The dims ``columns``
-    joins on go and the dims it groups by arrive, as a lookup
-    [`Join`][]'s do. Where ``columns.spreads``, the condition is false at a
-    combination of member labels that is no label of the dimension.
-    """
-
-    operand: Mask
-    columns: JoinColumns
-    dims: tuple[str, ...]
-
-
-@dataclass(frozen=True)
-class Not:
-    operand: Condition
-
-
-@dataclass(frozen=True)
-class And:
-    left: Condition
-    right: Condition
-
-
-@dataclass(frozen=True)
-class Or:
-    left: Condition
-    right: Condition
-
-
-@dataclass(frozen=True)
-class ConditionReference:
-    """A use of a ``conditions:`` entry, standing where its name was written, with the entry's condition under it.
-
-    Its truth is its body's: a consumer steps through it, as
-    [`condition_children`][] does. It is kept as a node rather than written in so
-    the typesetter can print the symbol where the name stood and define it
-    once, as [`ExpressionReference`][] does for an expression.
-    """
-
-    name: str
-    body: Condition
-
-
-TypedCondition = (
-    ParameterComparison
-    | ExpressionComparison
-    | ParameterDefined
-    | VariableDefined
-    | DimensionComparison
-    | DimensionPosition
-    | DimensionTableComparison
-    | DimensionTablePairComparison
-    | DimensionTableDefined
-    | CountComparison
-    | TranslatedCondition
-    | JoinedCondition
-)
-"""The condition nodes that refer to an entry whose kind mathspec knows at load."""
-
-Connective = Not | And | Or
-"""The boolean connectives. With [`ConditionReference`][], they are the only condition nodes that contain other condition
-nodes, so a walk over a condition recurses only into these.
-"""
-
-Condition = BooleanLiteral | TypedCondition | Connective | ConditionReference
-"""The union of every condition node in a program. The parser's nodes are not part of it, because mathspec
-replaces them at load.
-"""
-
-
-def condition_children(condition: Condition) -> tuple[Condition, ...]:
-    """The conditions under *condition* — a connective's operands, a named condition's body, and nothing under a leaf.
-
-    What every walk over a condition recurses through, as [`children`][] is
-    for an expression.
-    """
-    if isinstance(condition, Not):
-        return (condition.operand,)
-    if isinstance(condition, (And, Or)):
-        return (condition.left, condition.right)
-    if isinstance(condition, ConditionReference):
-        return (condition.body,)
-    return ()
-
-
-def _atoms(where: Condition) -> Iterator[TypedCondition]:
-    """Every node in *where* that reads an entry, connectives removed.
-
-    A boolean literal yields nothing.
-
-    Raises:
-        AssertionError: An unresolved node reached the walk.
-    """
-    if isinstance(where, TypedCondition):
-        yield where
-    elif isinstance(where, BooleanLiteral | Connective | ConditionReference):
-        for child in condition_children(where):
+    if isinstance(node, (Not, And, Or, ExpressionReference)):
+        for child in children(node):
             yield from _atoms(child)
+    elif isinstance(node, Constant):
+        return
+    elif isinstance(node, Atom):
+        yield node
+    elif isinstance(
+        node,
+        (VariableReference, Dual, Label, Position, Count, Negate, Add, Multiply, Power, Divide, Sum, WindowSum, Cases),
+    ):
+        raise TypeError(f'Mask takes conditions, and {node!r} is a {type(node).__name__}')
     else:
-        msg = f'{type(where).__name__} reached a condition walk unresolved.'
-        raise AssertionError(msg)
+        assert_never(node)
 
 
-def _atom_dims(atom: TypedCondition) -> frozenset[str]:
-    """One leaf's dims — the rule [`Mask.dims`][] is the union of.
+def _names(root: Expression) -> frozenset[str]:
+    """The entries *root* reads: parameters, variables, the tables it reads a column of or through, offsets, widths, regions.
 
-    A parameter or variable leaf carries its own dims off the entry; a
-    comparison on a dimension is read through that dimension, and a dimension table
-    through the dimensions of the columns it is read at — its key for a
-    comparison, every column for a bare existence.
-    Separate from the union because the load-time frame check reports per
-    leaf. Closed by ``assert_never``: a condition node added without a reading
-    is a type error here, at the one place that has to grow a branch, rather
-    than a wrong dim set at the first spec to use it.
+    A dimension's own label and a position name no entry, since a coordinate is
+    not data to feed.
     """
-    match atom:
-        case (
-            ParameterComparison()
-            | ExpressionComparison()
-            | ParameterDefined()
-            | VariableDefined()
-            | CountComparison()
-            | TranslatedCondition()
-            | DimensionTableComparison()
-            | DimensionTablePairComparison()
-            | DimensionTableDefined()
-            | JoinedCondition()
-        ):
-            return frozenset(atom.dims)
-        case DimensionComparison():
-            return frozenset({atom.name})
-        case DimensionPosition():
-            return frozenset({atom.name, *(atom.partition.joined_dims if atom.partition is not None else ())})
-        case _:
-            assert_never(atom)
-
-
-def _atom_names(atom: TypedCondition) -> frozenset[str]:
-    """One leaf's entries, its dimension apart — the rule [`Mask.names_read`][] is the union of.
-
-    A comparison on a dimension names no entry — a coordinate is not
-    data to feed — a dimension table pair names both dimension tables it compares, and a
-    comparison of expressions names every parameter and dimension table its sides
-    read, answered on the program's form of it since only a program mask is
-    asked. ``assert_never``-closed for the reason [`_atom_dims`][] is: a condition
-    node added without a reading is a type error at this one branch rather
-    than a name silently dropped at the first spec to use it.
-    """
-    match atom:
-        case (
-            ParameterComparison()
-            | ParameterDefined()
-            | VariableDefined()
-            | DimensionTableComparison()
-            | DimensionTableDefined()
-        ):
-            return frozenset({atom.name})
-        case DimensionTablePairComparison():
-            return frozenset({atom.name, atom.other})
-        case ExpressionComparison():
-            return _names_under(atom.left, atom.right)
-        case CountComparison():
-            return atom.condition.names_read
-        case TranslatedCondition():
-            return atom.operand.names_read
-        case JoinedCondition():
-            return atom.operand.names_read | {atom.columns.name}
-        case DimensionComparison() | DimensionPosition():
-            return frozenset()
-        case _:
-            assert_never(atom)
-
-
-def _names_under(*expressions: Expression) -> frozenset[str]:
-    """Every parameter and dimension table the data has to supply for *expressions* — what a mask's ``names_read`` promises.
-
-    [`parameters_of`][] alone misses the data an operator reads beside its
-    operand: the dimension table a grouping or a lookup reads through, the one a
-    translation or a window is partitioned by, the parameter a named offset or
-    width is read from, and whatever decides which region of a cased value
-    applies.
-    """
-    names: set[str] = set(parameters_of(*expressions))
-    for node in walk(*expressions):
-        if isinstance(node, Cases):
+    names: set[str] = set()
+    for node in walk(root):
+        if isinstance(node, (ParameterReference, VariableReference)):
+            names.add(node.name)
+        elif isinstance(node, Label) and node.column is not None:
+            names.add(node.column.table)
+        elif isinstance(node, Cases):
             names.update(*(region.when.names_read for region in node.regions))
         elif isinstance(node, Join):
             names.add(node.columns.name)
@@ -1845,52 +1870,45 @@ def _names_under(*expressions: Expression) -> frozenset[str]:
     return frozenset(names)
 
 
-def _conjuncts(where: Condition) -> tuple[Condition, ...]:
-    """The flatten rule behind [`Mask.conjuncts`][] — the one home of the split.
+def conjuncts(condition: Expression) -> tuple[Expression, ...]:
+    """The conditions *condition* joins with ``AND``: its ``AND`` spine flattened, stopping at an ``OR`` or a ``NOT``.
 
-    ``a AND b AND c`` gives three, and a condition that is not an ``AND`` gives
-    itself. The walk stops at the first node that is not an ``AND``: the
-    conjuncts of ``a AND (b OR c)`` are ``a`` and ``b OR c``, and of
-    ``NOT (a AND b)`` the single ``NOT`` — neither an ``OR`` nor a ``NOT`` is a
-    claim the condition makes on its own, so neither is split.
+    The conjuncts of ``a AND (b OR c)`` are ``a`` and ``b OR c``, and a
+    condition that is no ``AND`` is its own one conjunct.
     """
-    if isinstance(where, And):
-        return _conjuncts(where.left) + _conjuncts(where.right)
-    return (where,)
+    if isinstance(condition, And):
+        return conjuncts(condition.left) + conjuncts(condition.right)
+    return (condition,)
 
 
-def _fold(node: Condition) -> Condition:
-    """*node* with every connective a literal or a double negation decides evaluated away.
+def fold(condition: Expression) -> Expression:
+    """*condition* with every connective that a literal or a double negation decides evaluated away.
 
-    ``X AND True`` is ``X``, ``X OR True`` is every row, ``X AND False`` is
-    none, ``NOT True`` is ``False`` and ``NOT NOT X`` is ``X``. What survives
-    is a condition over data, or the one literal the whole mask reduces to —
-    the invariant [`Mask`][] applies at construction, so it holds wherever
-    a mask is built. A [`ConditionReference`][] is left whole: its body was folded
-    when the entry was read, and refused there where it folded to a literal.
+    A ``True`` or ``False`` [`Constant`][] stands at the root of the result or
+    nowhere in it. A named condition's reference is left whole: its body was
+    folded when the entry was read. A [`Mask`][] folds its root at construction.
     """
-    if isinstance(node, Not):
-        operand = _fold(node.operand)
-        if isinstance(operand, BooleanLiteral):
-            return BooleanLiteral(not operand.value)
+    if isinstance(condition, Not):
+        operand = fold(condition.operand)
+        if isinstance(operand, Constant):
+            return Constant(not operand.value)
         if isinstance(operand, Not):
             return operand.operand
         return Not(operand)
-    if isinstance(node, And):
-        left, right = _fold(node.left), _fold(node.right)
-        if isinstance(left, BooleanLiteral):
-            return right if left.value else left
-        if isinstance(right, BooleanLiteral):
-            return left if right.value else right
-        return And(left, right)
-    if isinstance(node, Or):
-        left, right = _fold(node.left), _fold(node.right)
-        if isinstance(left, BooleanLiteral):
-            return left if left.value else right
-        if isinstance(right, BooleanLiteral):
-            return right if right.value else left
-        return Or(left, right)
-    return node
+    if isinstance(condition, (And, Or)):
+        return _fold_connective(condition)
+    return condition
+
+
+def _fold_connective(node: And | Or) -> Expression:
+    """An ``AND`` or an ``OR`` with a literal side decided: the literal where it decides, else the other side."""
+    left, right = fold(node.left), fold(node.right)
+    decides = isinstance(node, Or)
+    if isinstance(left, Constant):
+        return left if left.value is decides else right
+    if isinstance(right, Constant):
+        return right if right.value is decides else left
+    return And(left, right) if isinstance(node, And) else Or(left, right)
 
 
 @dataclass(frozen=True)
@@ -1898,60 +1916,49 @@ class Mask:
     """A resolved ``where`` and the questions the language answers about it.
 
     ``root`` is the condition a consumer dispatches on with ``isinstance``;
-    every question below is derived from it. Construction folds, so a boolean
-    literal stands at the root or nowhere in it, and refuses an unresolved
-    tree.
+    every question below is derived from it. Construction folds, so a
+    ``True`` or ``False`` [`Constant`][] stands at the root or nowhere in it,
+    and refuses an unresolved tree.
 
     Attributes:
-        root: The resolved condition the mask restricts rows by, folded.
+        root: The resolved condition the mask restricts rows by, folded: an [`Expression`][] of dtype ``bool``.
     """
 
-    root: Condition
+    root: Expression
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, 'root', _fold(self.root))
-        _ = self.atoms  # the walk is the refusal, and runs after the fold
+        object.__setattr__(self, 'root', fold(self.root))
+        _ = self.atoms
+        _conditions_only(self, self.root)
 
     @cached_property
-    def atoms(self) -> tuple[TypedCondition, ...]:
-        """The mask's leaves, connectives removed — the one walk the other questions read.
+    def atoms(self) -> tuple[Atom, ...]:
+        """The mask's conditions that are no connective, read through a named condition: the one walk most questions read.
 
-        Held rather than re-walked: construction takes this walk anyway, to
-        refuse an unresolved tree, and a mask cannot change afterwards.
+        Held rather than re-walked: construction takes this walk anyway, to refuse an
+        unresolved tree, and a mask cannot change afterwards.
         """
         return tuple(_atoms(self.root))
 
     @property
-    def conjuncts(self) -> tuple[Condition, ...]:
+    def conjuncts(self) -> tuple[Expression, ...]:
         """The conditions the mask joins with ``AND`` — its ``AND`` spine flattened, stopping at an ``OR`` or a ``NOT``."""
-        return _conjuncts(self.root)
+        return conjuncts(self.root)
 
-    @property
+    @cached_property
     def names_read(self) -> frozenset[str]:
         """The parameters, dimension tables and variables the mask names."""
-        return frozenset(name for atom in self.atoms for name in _atom_names(atom))
+        return _names(self.root)
 
     @property
     def dims(self) -> tuple[str, ...]:
-        """The dims the mask is read at, sorted by name — the union of what each leaf carries.
+        """The dims the mask is read at, sorted by name: the root's.
 
         Empty for a mask over nothing but literals. Read off the leaves, which
         resolution stamped with their entries' dims, so a condition built
         from resolved pieces answers exactly as an entry's own does.
         """
-        return tuple(sorted({dim for atom in self.atoms for dim in _atom_dims(atom)}))
-
-    def __invert__(self) -> Mask:
-        """The mask admitting exactly the rows this one refuses — construction folds a double negation or a literal flip."""
-        return Mask(Not(self.root))
-
-    def __and__(self, other: Mask) -> Mask:
-        """Both masks at once — construction absorbs a literal side rather than burying it."""
-        return Mask(And(self.root, other.root))
-
-    def __or__(self, other: Mask) -> Mask:
-        """Either mask — construction absorbs a literal side rather than burying it."""
-        return Mask(Or(self.root, other.root))
+        return self.root.dims
 
 
 # --------------------------------------------------------------------------
@@ -1983,3 +1990,156 @@ class Advice:
 
     def __str__(self) -> str:
         return self.text
+
+
+# ---------------------------------------------------------------------------
+# the walk behind Program.separability
+# ---------------------------------------------------------------------------
+
+
+def _separability_of(program: Program) -> dict[str, Separability]:
+    """Every axis's verdict, in one walk over every block that builds rows, since every construct that ties an axis names the axis it ties.
+
+    A named expression is reached through the sides that read it. A sum over the axis couples a constraint row to the whole horizon and leaves
+    an objective separable, so ``reductions_couple`` is the block's position.
+    Each coupling carries the one change to the spec that would lift it.
+    """
+    ties = _Ties(program)
+    for name, constraint in program.constraints.items():
+        ties.block(f"constraint '{name}'", name, (constraint.lhs, constraint.rhs), constraint.where)
+    for name, variable in program.variables.items():
+        bounds = tuple(side for side in (variable.lower, variable.upper) if side is not None)
+        ties.block(f"variable '{name}'", None, bounds, variable.where)
+    if program.objective is not None:
+        ties.block('the objective', None, (program.objective.expression,), None, reductions_couple=False)
+    for name, entry in program.sos.items():
+        ties.report(
+            'coupled', entry.along, f"set '{name}'", f'is a set along {entry.along} (cut only between whole sets)'
+        )
+    return {dimension: ties.verdict(dimension) for dimension in program.dimensions}
+
+
+class _Ties:
+    """What the walk has found to tie each axis so far, keyed by the block that ties it."""
+
+    def __init__(self, program: Program) -> None:
+        self.program = program
+        self.ahead = dict.fromkeys(program.dimensions, 0)
+        self.reasons: dict[str, dict[str, dict[str, list[str]]]] = {
+            kind: {dimension: {} for dimension in program.dimensions} for kind in ('coupled', 'restarts')
+        }
+        self.undecided: dict[str, dict[Reach, None]] = {dimension: {} for dimension in program.dimensions}
+        self.rows: dict[str, str] = {}
+
+    def report(self, kind: str, dimension: str, label: str, reason: str) -> None:
+        self.reasons[kind][dimension].setdefault(label, []).append(reason)
+
+    def waits_on(
+        self, dimension: str, label: str, name: str, kind: Literal['offset', 'partition', 'coordinate']
+    ) -> None:
+        self.undecided[dimension][Reach(label, name, kind)] = None
+
+    def block(
+        self,
+        label: str,
+        row: str | None,
+        nodes: tuple[Expression, ...],
+        mask: Mask | None,
+        *,
+        reductions_couple: bool = True,
+    ) -> None:
+        """One group of expressions judged together, labelled as the lowering's own messages label it.
+
+        *row* is the constraint whose rows the block builds, or ``None``: a
+        coupling reported against a block without a row is never a linking row.
+        """
+        if row is not None:
+            self.rows[label] = row
+        masks: list[Mask | None] = [mask]
+        for node in walk(*nodes):
+            if isinstance(node, Cases):
+                masks.extend(region.when for region in node.regions)
+            elif isinstance(node, Sum):
+                self.sum(node, label, reductions_couple=reductions_couple)
+            elif isinstance(node, Join) and not node.columns.axes:
+                self.lookup(node.columns, label)
+            elif isinstance(node, (Translate, WindowSum)):
+                self.step(node, label)
+        for candidate in masks:
+            for atom in candidate.atoms if candidate is not None else ():
+                if isinstance(atom, Comparison) and isinstance(position := atom.left, Position):
+                    dimension = position.dimension
+                    self.report('restarts', dimension, label, f'counts a position along {dimension}')
+
+    def lookup(self, columns: JoinColumns, label: str) -> None:
+        """A coordinate read through a dimension table waits on the table and the columns whose labels decide it."""
+        read = [role for role in (*columns.joined, *columns.grouped) if role in columns.table.values]
+        through = f'{columns.name}[{", ".join(read)}]' if read else columns.name
+        for dimension in columns.dropped_dims:
+            self.waits_on(dimension, label, through, 'coordinate')
+
+    def sum(self, node: Sum, label: str, *, reductions_couple: bool) -> None:
+        for axis in node.over:
+            members = self.program.dimensions[axis.dimension].over
+            if axis.column is not None:
+                assert isinstance(node.operand, Join), 'a join axis is opened by the join the sum stands over'
+                grouped = ', '.join(node.operand.columns.added_dims)
+                reason = f'groups {axis.dimension} into {grouped} (window that dimension instead, or cut only at the group edges)'
+                self.report('coupled', axis.dimension, label, reason)
+                for member in (m for m in members if m not in node.operand.columns.added_dims):
+                    reason = (
+                        f'groups {axis.dimension} into {grouped}, which sums over {member} (window {grouped} instead, '
+                        f'or cut only at the group edges)'
+                    )
+                    self.report('coupled', member, label, reason)
+            elif reductions_couple:
+                reason = f'sums over {axis.dimension} (use sum_back(window=n) for a rolling sum)'
+                self.report('coupled', axis.dimension, label, reason)
+                for member in members:
+                    reason = (
+                        f'sums over {axis.dimension}, which sums over {member} (sum by {axis.dimension}[{member}] '
+                        f'for one total per {member})'
+                    )
+                    self.report('coupled', member, label, reason)
+
+    def step(self, node: Translate | WindowSum, label: str) -> None:
+        dimension = node.along
+        if node.wrap:
+            reason = f'wraps around {dimension} (replace the wrap with an opening state at position({dimension}) == 0)'
+            self.report('coupled', dimension, label, reason)
+            return
+        if node.partition is not None:
+            self.waits_on(dimension, label, f'{node.partition.name}[{", ".join(node.partition.grouped)}]', 'partition')
+        if isinstance(node, WindowSum):
+            return
+        if isinstance(node.offset, str):
+            self.waits_on(dimension, label, node.offset, 'offset')
+        else:
+            self.ahead[dimension] = max(self.ahead[dimension], -node.offset)
+
+    def indexed(self, dims: tuple[str, ...], dimension: str) -> bool:
+        """Whether an entry over *dims* has one coordinate of *dimension* per row: over it, or over a dimension it is a member of."""
+        return any(dim == dimension or dimension in self.program.dimensions[dim].over for dim in dims)
+
+    def joined(self, kind: str, dimension: str) -> dict[str, str]:
+        return {label: ', '.join(dict.fromkeys(found)) for label, found in self.reasons[kind][dimension].items()}
+
+    def verdict(self, dimension: str) -> Separability:
+        """The axis's verdict; a linking row is a constraint the axis does not index, or one a coupling names."""
+        program = self.program
+        coupled = {self.rows[label] for label in self.reasons['coupled'][dimension] if label in self.rows}
+        return Separability(
+            dimension=dimension,
+            ahead=self.ahead[dimension],
+            coupled=self.joined('coupled', dimension),
+            undecided=tuple(self.undecided[dimension]),
+            restarts=self.joined('restarts', dimension),
+            linking_rows=tuple(
+                name
+                for name, constraint in program.constraints.items()
+                if not self.indexed(constraint.dims, dimension) or name in coupled
+            ),
+            linking_columns=tuple(
+                name for name, variable in program.variables.items() if not self.indexed(variable.dims, dimension)
+            ),
+        )

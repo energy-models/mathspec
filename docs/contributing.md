@@ -231,10 +231,10 @@ in order:
    [conditions](#what-a-new-operator-has-to-satisfy).
 1. Start with the grammar, which usually needs no change, because `f(x, k=v)`
    already parses.
-1. Declare the signature in `_operators.BUILTINS`. The signature lists the
+1. Declare the signature in `_grammar.BUILTINS`. The signature lists the
    keyword arguments by kind, and the usage line that a refusal quotes.
-1. Write the node in `program.py`, and how `_expression_resolver.py` builds
-   the node from the signature. Name the node class as
+1. Write the node in `program.py`, and how `_resolver.py` builds the node
+   from the signature. Name the node class as
    [Name the classes](#name-the-classes) sets.
 1. Write the dimension rule in `_dimensions.py`, and the degree rule in
    `_degree.py`.

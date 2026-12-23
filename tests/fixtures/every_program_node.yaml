@@ -12,7 +12,7 @@ mappings:
     zone: { dim: zone }
 
 parameters:
-  cost: { dims: [g] }
+  cost: { dims: [g], missing: absent }
   load: { dims: [zone] }
   rate: { dims: [] }
   lead: { dims: [g], dtype: int }
@@ -49,6 +49,10 @@ constraints:
   windowed:
     dims: [t, g]
     expression: "sum_back(p, along=t, window=width) <= 10"
+  narrowed:
+    dims: [t, g]
+    expression: "p <= 1"
+    where: "cost AND (g == 'a' OR count(cost > 0, over=g) >= 1)"
 objective:
   sense: minimize
   expression: "sum(p * cost)"

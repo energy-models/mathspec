@@ -5,7 +5,7 @@
 """The legend: the glossary of symbols, and a row for each notation the equations use.
 
 What the equations use is read off the program before anything prints
-([`notice`][]), so the legend explains every symbol the walk will print and
+([`read_notes`][]), so the legend explains every symbol the walk will print and
 nothing the walk decides is asked of it twice.
 """
 
@@ -16,24 +16,23 @@ from typing import TYPE_CHECKING, Literal
 
 from mathspec._typesetting.format import LegendItem, number
 from mathspec.program import (
-    CountComparison,
-    DimensionComparison,
-    DimensionPosition,
-    ExpressionComparison,
-    JoinedCondition,
+    Cases,
+    Comparison,
+    Constant,
+    Label,
     MissingBy,
+    Position,
     Translate,
-    TranslatedCondition,
     WindowSum,
-    walk_regions,
+    walk,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Iterable, Iterator, Mapping
 
     from mathspec._typesetting.format import Format, OperatorName
     from mathspec._typesetting.symbols import Symbols
-    from mathspec.program import Expression, Mask, ParameterMissing, ParameterReading, Program
+    from mathspec.program import Expression, ParameterMissing, ParameterReading, Program
 
 TranslationPolicy = Literal['plain', 'wrap', 'edge']
 
@@ -50,7 +49,7 @@ def policy_of(node: Translate | WindowSum) -> TranslationPolicy:
 
 
 @dataclass(frozen=True)
-class Noticed:
+class Notes:
     """What the equations use that the legend has to explain.
 
     Attributes:
@@ -68,64 +67,44 @@ class Noticed:
     numeric_coordinates: frozenset[str]
 
 
-def notice(program: Program) -> Noticed:
+def read_notes(program: Program) -> Notes:
     """What printing *program* uses, read off every tree the walk prints."""
     policies: set[TranslationPolicy] = set()
     grouped = False
     positions: set[PositionForm] = set()
     numeric: set[str] = set()
-
-    def expressions(*roots: Expression) -> None:
-        nonlocal grouped
-        for node, regions in walk_regions(*roots):
-            if isinstance(node, WindowSum) or (isinstance(node, Translate) and node.offset != 0):
+    for node in _printed(program):
+        match node:
+            case Translate(offset=0):
+                pass
+            case Translate() | WindowSum():
                 policies.add(policy_of(node))
                 grouped = grouped or node.partition is not None
-            for region in regions:
-                masks(region)
-
-    seen: set[int] = set()
-
-    def masks(mask: Mask) -> None:
-        if id(mask) in seen:
-            return
-        seen.add(id(mask))
-        for atom in mask.atoms:
-            if isinstance(atom, DimensionComparison) and isinstance(atom.value, int | float):
-                numeric.add(atom.name)
-            elif isinstance(atom, DimensionPosition):
-                positions.add('grouped' if atom.partition is not None else 'plain')
-                if atom.position < 0:
+            case Comparison(left=Label(column=None, dimension=name), right=Constant(value=int() | float())):
+                numeric.add(name)
+            case Comparison(left=Position(partition=partition), right=Constant(value=int() | float() as at)):
+                positions.add('grouped' if partition is not None else 'plain')
+                if at < 0:
                     positions.add('from_end')
-            elif isinstance(atom, ExpressionComparison):
-                expressions(atom.left, atom.right)
-            elif isinstance(atom, CountComparison):
-                masks(atom.condition)
-            elif isinstance(atom, TranslatedCondition | JoinedCondition):
-                masks(atom.operand)
-
-    expressions(*program.roots)
-    for entry in program.expressions.values():
-        expressions(entry.expression)
-    for curve in program.piecewise.values():
-        expressions(*(link.expression for link in curve.links))
-    for named in program.conditions.values():
-        masks(named.condition)
-    for entry in (*program.constraints.values(), *program.variables.values(), *program.parameters.values()):
-        if entry.where is not None:
-            masks(entry.where)
-    for assumption in program.assumptions.values():
-        masks(assumption.holds)
-        if assumption.where is not None:
-            masks(assumption.where)
-    return Noticed(frozenset(policies), grouped, frozenset(positions), frozenset(numeric))
+    return Notes(frozenset(policies), grouped, frozenset(positions), frozenset(numeric))
 
 
-_NO_ROW = 'where the data has no row'
-
-_NO_LABEL = 'where the data gives no label'
-
-_MASKED_OUT = 'where the mask leaves it out'
+def _printed(program: Program) -> Iterator[Expression]:
+    """Every node of every tree the walk prints, the ``when`` of each region of a case included."""
+    masked = (*program.constraints.values(), *program.variables.values(), *program.parameters.values())
+    pending = [
+        *program.roots,
+        *(entry.expression for entry in program.expressions.values()),
+        *(link.expression for curve in program.piecewise.values() for link in curve.links),
+        *(named.condition for named in program.conditions.values()),
+        *(assumption.holds.root for assumption in program.assumptions.values()),
+        *(entry.where.root for entry in (*masked, *program.assumptions.values()) if entry.where is not None),
+    ]
+    while pending:
+        for node in walk(pending.pop()):
+            yield node
+            if isinstance(node, Cases):
+                pending.extend(region.when.root for region in node.regions)
 
 
 @dataclass(frozen=True)
@@ -141,18 +120,16 @@ class Legend:
     def _op(self, name: OperatorName) -> str:
         return self.format.operators[name]
 
-    def glossaries(self, noticed: Noticed, defined: Iterable[str]) -> list[tuple[str, list[LegendItem]]]:
-        """The given entries, sets, parameters, conditions, variables and definitions, each with its symbol, its dims and its description, then the notation.
+    def glossaries(self, notes: Notes, defined: Iterable[str]) -> list[tuple[str, list[LegendItem]]]:
+        """The given entries, sets, parameters, conditions, variables and definitions, each with its symbol, dims and description, then the notation.
 
-        *defined* names the expressions that print under their own symbol, so
-        a legend row stands exactly where a symbol does.
+        *defined* names the expressions that print under their own symbol.
         """
         fmt, program = self.format, self.program
         sets = [
             self._item(
                 self.symbols.set[d],
-                f'index {fmt.math(self.symbols.index[d])} {fmt.dash} {fmt.mono(d)}{self._alias_of(d)}'
-                f'{self._coords(d, noticed)}',
+                f'index {fmt.math(self.symbols.index[d])} {fmt.dash} {fmt.mono(d)}{self._coordinates(d, notes)}',
                 entry.description,
             )
             for d, entry in program.dimensions.items()
@@ -160,7 +137,7 @@ class Legend:
         parameters = [
             self._item(
                 self.symbols.name[p],
-                f'{fmt.mono(p)}{self._over(list(entry.dims))}{self._only_where(p)}{self._missing(entry.missing)}',
+                f'{fmt.mono(p)}{self._over(list(entry.dims))}{"" if (mask := self.parameter_masks.get(p)) is None else f", only where {fmt.math(mask)}"}{self._missing(entry.missing)}',
                 entry.description,
             )
             for p, entry in program.parameters.items()
@@ -168,12 +145,36 @@ class Legend:
         variables = [
             self._item(
                 self.symbols.name[v],
-                f'{fmt.mono(v)}{self._over(self.variable_ranges.get(v, list(entry.dims)))}{self._missing(entry.missing, "absent", _MASKED_OUT)}',
+                f'{fmt.mono(v)}{self._over(self.variable_ranges.get(v, list(entry.dims)))}{self._missing(entry.missing, "absent", "where the mask leaves it out")}',
                 entry.description,
             )
             for v, entry in program.variables.items()
         ]
-        given = [
+        shown = set(defined)
+        definitions = [
+            self._item(self.symbols.name[e], f'{fmt.mono(e)}{self._over(list(entry.dims))}', entry.description)
+            for e, entry in program.expressions.items()
+            if e in shown
+        ]
+        conditions = [
+            self._item(self.symbols.name[m], f'{fmt.mono(m)}{self._over(list(entry.dims))}', entry.description)
+            for m, entry in program.conditions.items()
+        ]
+        groups = (
+            ('Given', self._given_items()),
+            ('Sets', sets),
+            ('Parameters', parameters),
+            ('Conditions', conditions),
+            ('Variables', variables),
+            ('Definitions', definitions),
+            ('Notation', self._notation(notes)),
+        )
+        return [(title, items) for title, items in groups if items]
+
+    def _given_items(self) -> list[LegendItem]:
+        """Each entry another file declares, saying what kind of entry it is; an expression names the terms this file adds."""
+        fmt, program = self.format, self.program
+        return [
             *(
                 self._item(
                     self.symbols.name[g],
@@ -216,26 +217,6 @@ class Legend:
                 for g, entry in program.given.conditions.items()
             ),
         ]
-        shown = set(defined)
-        definitions = [
-            self._item(self.symbols.name[e], f'{fmt.mono(e)}{self._over(list(entry.dims))}', entry.description)
-            for e, entry in program.expressions.items()
-            if e in shown
-        ]
-        conditions = [
-            self._item(self.symbols.name[m], f'{fmt.mono(m)}{self._over(list(entry.dims))}', entry.description)
-            for m, entry in program.conditions.items()
-        ]
-        groups = (
-            ('Given', given),
-            ('Sets', sets),
-            ('Parameters', parameters),
-            ('Conditions', conditions),
-            ('Variables', variables),
-            ('Definitions', definitions),
-            ('Notation', self._notation(noticed)),
-        )
-        return [(title, items) for title, items in groups if items]
 
     def _item(self, symbol: str, what: str, description: str | None) -> LegendItem:
         meaning = f'{what} {self.format.dash} {self.format.escape(description)}' if description else what
@@ -247,14 +228,23 @@ class Legend:
         product = self.format.joined([self.symbols.set[d] for d in dims], self._op('times'))
         return f' over {self.format.math(product)}'
 
-    def _only_where(self, parameter: str) -> str:
-        mask = self.parameter_masks.get(parameter)
-        return '' if mask is None else f', only where {self.format.math(mask)}'
+    def _missing(
+        self, value: ParameterMissing, default: str = 'refused', where: str = 'where the data has no row'
+    ) -> str:
+        """What *where* means: the reading or the value ``missing:`` names, and nothing for the *default* reading.
 
-    def _missing(self, value: ParameterMissing, default: str = 'refused', where: str = _NO_ROW) -> str:
-        """What *where* means: the reading or the value ``missing:`` names, and nothing for the *default* reading."""
+        A reading per label lists each reading with the labels of ``by[column]``
+        that take it, by label, and ``otherwise`` last.
+        """
         if isinstance(value, MissingBy):
-            return f', {where}: {self._by(value)}'
+            labels: dict[ParameterReading, list[str]] = {}
+            for label, reading in value.fill.items():
+                labels.setdefault(reading, []).append(self.format.mono(label))
+            column = self.format.mono(f'{value.by}[{value.column}]')
+            cases = [
+                f'{self._reading(reading)} where {column} is {" or ".join(named)}' for reading, named in labels.items()
+            ]
+            return f', {where}: {", ".join([*cases, f"{self._reading(value.otherwise)} otherwise"])}'
         if value == default:
             return ''
         return f', {self._reading(value)} {where}'
@@ -265,17 +255,6 @@ class Legend:
             return self.format.mono(str(value).lower())
         return self.format.math(number(value, self.format))
 
-    def _by(self, value: MissingBy) -> str:
-        """Each reading with the labels of ``by[column]`` that take it, by label, and ``otherwise`` last."""
-        labels: dict[ParameterReading, list[str]] = {}
-        for label, reading in value.fill.items():
-            labels.setdefault(reading, []).append(self.format.mono(label))
-        column = self.format.mono(f'{value.by}[{value.column}]')
-        cases = [
-            f'{self._reading(reading)} where {column} is {" or ".join(named)}' for reading, named in labels.items()
-        ]
-        return ', '.join([*cases, f'{self._reading(value.otherwise)} otherwise'])
-
     def _mappings(self, dim: str) -> list[tuple[str, str]]:
         """Each mapping from *dim* or onto it, as its subject and its name, in the order of the dimension tables."""
         return [
@@ -285,27 +264,19 @@ class Legend:
             if dim in (subject, table.dim(column))
         ]
 
-    def _signature(self, subject: str, mapping: str) -> str:
-        """A mapping in the legend: a function from its subject into its dimension, ``bus: G → B``."""
-        into = self.symbols.set[self.program.dimension_tables[subject].dim(mapping)]
-        return f'{self.format.upright(mapping)}: {self.symbols.set[subject]} {self._op("maps_to")} {into}'
+    def _coordinates(self, dim: str, notes: Notes) -> str:
+        """The dimension's carried structure: the dimension it aliases, its ``one_of`` labels, its members, its mappings, and each mapping that may give no label.
 
-    def _alias_of(self, dim: str) -> str:
-        """``, an alias of region`` for an alias, which shares the set symbol of the dimension it aliases."""
-        alias = self.program.dimensions[dim].alias
-        return '' if alias is None else f', an alias of {self.format.mono(alias)}'
-
-    def _coords(self, dim: str, noticed: Noticed) -> str:
-        """The dimension's carried structure: the labels its ``one_of`` allows, the product of its members, each mapping from it or onto it, and each mapping that may give no label.
-
-        The dtype is named only where an equation compared the index against a
-        number, the one place "position 3" and "the coordinate 3" are both
-        readings of a line.
+        An alias shares the set symbol of the dimension it aliases. A mapping is
+        a function from its subject into its dimension, ``bus: G → B``. The
+        dtype is named only where an equation compared the index against a number.
         """
         dimensions = self.program.dimensions
         carried = self._mappings(dim)
         clauses = []
-        if dim in noticed.numeric_coordinates:
+        if (alias := dimensions[dim].alias) is not None:
+            clauses.append(f', an alias of {self.format.mono(alias)}')
+        if dim in notes.numeric_coordinates:
             clauses.append(f' ({self.format.mono(self.program.dimensions[dim].dtype)} coordinates)')
         if (labels := self.program.dimensions[dim].one_of) is not None:
             clauses.append(f' (labels {", ".join(self.format.mono(m) for m in labels)})')
@@ -314,57 +285,60 @@ class Legend:
             holds = self._op('subset_of' if dimensions[dim].missing == 'absent' else 'equal')
             clauses.append(f', {self.format.math(f"{self.symbols.set[dim]} {holds} {product}")}')
         if carried:
-            maps = self.format.joined([self._signature(subject, mapping) for subject, mapping in carried], '')
+            maps = self.format.joined(
+                [
+                    f'{self.format.upright(mapping)}: {self.symbols.set[subject]} {self._op("maps_to")} '
+                    f'{self.symbols.set[self.program.dimension_tables[subject].dim(mapping)]}'
+                    for subject, mapping in carried
+                ],
+                '',
+            )
             clauses.append(f' with {self.format.math(maps)}')
             clauses.extend(
-                f', {self.format.mono(f"{subject}[{mapping}]")} is {self.format.mono("absent")} {_NO_LABEL}'
+                f', {self.format.mono(f"{subject}[{mapping}]")} is {self.format.mono("absent")} where the data gives no label'
                 for subject, mapping in carried
                 if mapping in self.program.dimension_tables[subject].partial
             )
         return ''.join(clauses)
 
-    def _notation(self, noticed: Noticed) -> list[LegendItem]:
-        """A row for each translation and position symbol printed; plain ``t-k`` needs none.
-
-        The meaning is the spec spelling the symbol stands for, so the row
-        holds no claim the language reference does not already make.
-        """
+    def _notation(self, notes: Notes) -> list[LegendItem]:
+        """A row for each translation and position symbol printed, meaning the spec spelling it stands for; plain ``t-k`` needs none."""
         fmt, dash = self.format, self.format.dash
         mapping = fmt.apply(fmt.upright('mapping'), 't')
         shifted, t = fmt.math('t-k'), fmt.math('t')
         items = []
-        if 'wrap' in noticed.policies:
+        if 'wrap' in notes.policies:
             cyclic = fmt.mono("edge='wrap'")
             items.append(LegendItem(f't {self._op("cyclic_minus")} k', f'{cyclic} {dash} {shifted}, cyclic'))
-        if 'edge' in noticed.policies:
+        if 'edge' in notes.policies:
             items.append(
                 LegendItem(
                     f't {fmt.subscript(self._op("edge_minus"), ["v"])} k',
                     f'{fmt.mono("edge=v")} {dash} {shifted}, and {fmt.math("v")} past the edge',
                 )
             )
-        if noticed.grouped:
+        if notes.grouped:
             items.append(
                 LegendItem(
                     f't {fmt.superscript(self._op("cyclic_minus"), mapping)} k',
                     f'{fmt.mono("within=dimension[...]")} {dash} {shifted} inside the group of {t}',
                 )
             )
-        if noticed.positions:
+        if notes.positions:
             items.append(
                 LegendItem(
                     fmt.apply(self._op('position'), 't'),
                     f'{fmt.mono("position()")} {dash} the position of {t}, counted from {fmt.math("0")}; {t} is the label',
                 )
             )
-        if 'grouped' in noticed.positions:
+        if 'grouped' in notes.positions:
             items.append(
                 LegendItem(
                     fmt.apply(fmt.subscript(self._op('position'), [mapping]), 't'),
                     f'{fmt.mono("position(within=dimension[...])")} {dash} the position of {t} inside its group',
                 )
             )
-        if 'from_end' in noticed.positions:
+        if 'from_end' in notes.positions:
             size = fmt.cardinality(fmt.script('T'))
             last = f'{size} {self._op("minus")} 1'
             items.append(

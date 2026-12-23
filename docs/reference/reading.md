@@ -211,17 +211,21 @@ Where a `where:`, a case or an absent variable leaves the row out, an engine
 refuses nothing, because no row exists. A reported quotient is absent where its
 divisor is `0`, and is not refused.
 
-A bare parameter name in a condition is a `ParameterDefined` node. The page on
-[conditions](language/expressions.md#conditions) defines where it is true.
+A bare parameter name in a condition is a `Defined` node over a
+`ParameterReference`, or the `ParameterReference` alone for a `bool` parameter.
+The page on [conditions](language/expressions.md#conditions) defines where it
+is true.
 
 ## Nodes and conditions
 
 The node classes in `mathspec.program` support `isinstance` tests, and their
-fields are public. [`children()`](program.md#mathspec.program.children) walks
-an expression node's operands, and
-[`condition_children()`](program.md#mathspec.program.condition_children) walks
-a condition's. [`walk()`](program.md#mathspec.program.walk) yields every node
-under an expression, parents first.
+fields are public. One union, `Expression`, holds every node, and a condition
+is an expression whose `dtype` is `'bool'`. Where a node stands decides how a
+tool reads it: a `where:` reads a condition, and a constraint side reads
+arithmetic. [`children()`](program.md#mathspec.program.children) walks a node's
+operands, a condition's included.
+[`walk()`](program.md#mathspec.program.walk) yields every node under an
+expression, parents first.
 [`walk_regions()`](program.md#mathspec.program.walk_regions) yields each node with the
 [`cases:`](language/named.md#cases) regions that contain it, outermost first.
 
@@ -241,61 +245,67 @@ A `Join` whose `columns.spreads` is true is
 It joins on the dimension, groups by every member, and opens no axis. A tool
 gives it one row for each label of the dimension, at the member labels of that
 label. With data attached, the result is absent at every other combination of
-member labels, and a `JoinedCondition` with such columns is false there.
+member labels, and a condition read through such columns is false there.
 
 The order of `dimensions:` and the order of an entry's `dims:` do not change
 a node's `dims`. An entry that declares `dims: [snapshot, generator]` has
 `program.expressions[name].dims == ('generator', 'snapshot')`, and each
 `ExpressionReference` to it has the same `dims`.
 
-A `ConditionReference` is the node for a use of a `conditions:` entry. Its
-`body` is the root of `program.conditions[name].condition`, and the reference
-is true where the body is true. `condition_children()` steps into the body, so
+An `ExpressionReference` is also the node for a use of a `conditions:` entry.
+Its `body` is `program.conditions[name].condition`, and the
+reference is true where the body is true. `children()` steps into the body, so
 `.atoms`, `.names_read` and `.dims` include the body's. An engine that builds
 rows therefore needs nothing from `program.conditions`.
 
 Every `where` arrives as a `Mask`, and `Mask(condition)` builds one from any
-resolved condition. `~` negates a
-`Mask`, and `&` and `|` combine two of them into a new `Mask`. mathspec simplifies a `Mask` as it
-builds one, so a boolean literal is either its root or does not appear in it.
+resolved condition. A condition a consumer builds, such as the complement of a
+region, is a `Not`, an `And` or an `Or` of resolved conditions, and
+`fold(condition)` simplifies it. A `Mask` folds its root as it is built, so a
+boolean literal is either its root or does not appear in it.
 A `Region`'s `when` is a `Mask` too, and every `Mask` has five attributes:
 
 - `.root` is the resolved condition.
 
 - `.conjuncts` flattens the top-level chain of `AND`s, and stops at an `OR`
-  or a `NOT`.
+  or a `NOT`. `conjuncts(condition)` asks the same of any condition.
 - `.names_read` is the set of entries that the condition uses.
-- `.atoms` is the tuple of its leaves, without the connectives.
+- `.atoms` is the tuple of its leaves, without the connectives. Each one is an
+  [`Atom`](program.md#mathspec.program.Atom).
 - `.dims` is the tuple of dimensions that the condition is indexed over,
   sorted by name.
 
-A comparison of expressions arrives as an `ExpressionComparison`. Its two
-sides are program expressions, as a constraint's are, and its `dims` are every
-dimension that either side has. Its `names_read` are every parameter and
-dimension table that the sides use, including the dimension table of a grouping.
+Every comparison arrives as a `Comparison`, and its `dims` are every
+dimension that either side has. Its `left` decides what it tests:
 
-A name compared against a literal is a different node. `p_max > 5` is a
-`ParameterComparison` and `1 * p_max > 5` is an `ExpressionComparison`, though
-both are true at the same coordinates.
+- A `ParameterReference` against a `Constant`, as `p_max > 5`. A side that is
+  any other arithmetic, as `1 * p_max > 5`, is a comparison of expressions,
+  though both are true at the same coordinates. Its sides are program
+  expressions, as a constraint's are, and its `names_read` are every parameter
+  and dimension table that the sides use, including the dimension table of a
+  grouping.
+- A `Label` against a `Constant` or another `Label`. A `Label` with no
+  `column` is the coordinate of its `dimension`, as in `snapshot > 5`. A
+  `Label` with a `column` is the label that a column of a dimension table
+  gives, as in `line[bus0] == 'north'`, and a comparison of two such labels
+  compares two columns. The page on [conditions](language/expressions.md#conditions)
+  defines both, and both are false for every operator where the dimension
+  table has no row or the mapping has no label.
+- A `Position` against a whole number, as in `position(snapshot) == 0`.
+- A `Count` against a whole number. A `Count` contains the condition that it
+  counts and the dimensions that it counts away, as a sorted tuple.
 
-A comparison on a column of a dimension table is a `DimensionTableComparison`, and a comparison
-of two columns is a `DimensionTablePairComparison`. The page on [conditions](language/expressions.md#conditions) defines both,
-and both are false for every operator where the dimension table has no row or the
-mapping has no label. A bare dimension table, such as `outage[line]` or the name of a
-dimension with members, is a `DimensionTableDefined`.
+A `Defined` is true where its operand has a row: a parameter's data, a
+variable, or the label of a `Label`. A bare dimension table, such as
+`outage[line]`, is a `Defined` of a `Label`, and the name of a dimension with
+members is a `Defined` of the `Label` whose `tests_tuples` is true.
 
-Three conditions contain another condition rather than an entry. A
-`CountComparison` contains the condition that it counts and the dimensions that
-it counts away, as a sorted tuple. A `TranslatedCondition` contains the condition that it
-evaluates at a neighbouring coordinate. A `JoinedCondition` contains the
-condition that it evaluates through a dimension table, and the `JoinColumns` that it
-joins on and groups by.
-
-Each of the three contains its inner condition as a `Mask`, whereas a
-connective contains a bare condition. So `condition_children()` recurses through a
-connective and stops at these three conditions. `.names_read` and `.dims`
-include the conditions inside all three, and the dimension table of a
-`JoinedCondition` is in its `.names_read`.
+A `Translate` or a `Join` whose operand is a condition is itself a condition.
+The `Translate` evaluates its operand at a neighbouring coordinate, and the
+`Join` evaluates it through a dimension table, with the `JoinColumns` that it
+joins on and groups by. `.atoms` stops at both, and `.names_read` and `.dims`
+include the condition inside them. The dimension table of the `Join` is in its
+`.names_read`.
 
 ## What a program does not build
 
@@ -306,8 +316,8 @@ names that the spec uses but does not build. Every other group of the program li
 builds. The five `given` groups list what the tool looks up in the model below the spec (the host model).
 
 An expression uses a given expression as a `VariableReference` of that name.
-Its declared dimensions (its [frame](glossary.md#frame)) are under `program.given.expressions`. A condition uses a given condition as a `ParameterDefined` of that name. That
-`ParameterDefined` tests boolean data over the frame under
+Its declared dimensions (its [frame](glossary.md#frame)) are under `program.given.expressions`. A condition uses a given condition as a `ParameterReference` of that name, with `dtype` `'bool'`. That
+`ParameterReference` reads boolean data over the frame under
 `program.given.conditions`.
 
 An entry of `program.expressions` whose `adds_to` lists a given expression is

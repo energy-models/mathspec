@@ -2,10 +2,10 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""Macro calls, substituted into the syntax tree as the first step of resolving an expression.
+"""Macro calls, substituted into the syntax tree before an expression resolves.
 
-A named expression is resolution's: it resolves the entry once and puts that
-node where the name stood.
+A call is by value: its arguments are expanded first, then its template, with
+each formal replaced by the subtree bound to it.
 """
 
 from __future__ import annotations
@@ -30,22 +30,10 @@ if TYPE_CHECKING:
 
 
 def expand(node: ParsedNode, ns: Namespace, context: str) -> ParsedNode:
-    """Expand every macro call under *node*, which keeps the kind of node it is at its top.
-
-    Args:
-        node: The parsed tree.
-        ns: Where the macros are declared.
-        context: What an error names.
-    """
+    """Expand every macro call under *node*, which keeps the kind of node it is at its top; *context* is what an error names."""
     if not ns.spec.macros:
         return node
     return _expand(node, ns, context, ())
-
-
-def macro_signature(name: str, macro: MacroSpec) -> str:
-    """Human-readable call signature, for error messages."""
-    parts = [*macro.args, *(f'{k}=...' for k in macro.kwargs)]
-    return f'{name}({", ".join(parts)})'
 
 
 def parse_template(name: str, macro: MacroSpec, context: str) -> ParsedNode:
@@ -63,9 +51,8 @@ def parse_template(name: str, macro: MacroSpec, context: str) -> ParsedNode:
 def _expand(node: ParsedNode, ns: Namespace, context: str, stack: tuple[str, ...]) -> ParsedNode:
     """*node* with every macro call under it substituted; *stack* is the macros this walk is inside.
 
-    A name a template reads is checked against the entries being resolved
-    here, where the macros it came through are known, so a cycle closed
-    through a macro is reported with the macros in its chain.
+    A name a template reads is checked for a cycle here, where the macros it
+    came through are known, so the chain names them.
     """
     if isinstance(node, NameNode) and stack and (refusal := ns.cycle(node.name, context, stack)) is not None:
         raise SchemaError(refusal)
@@ -83,7 +70,7 @@ def _expand(node: ParsedNode, ns: Namespace, context: str, stack: tuple[str, ...
 def _expand_macro(call: FunctionCallNode, ns: Namespace, context: str, stack: tuple[str, ...]) -> ParsedNode:
     """Call-by-value: arguments are expanded before substitution, and the substituted body is expanded again."""
     macro = ns.spec.macros[call.name]
-    signature = macro_signature(call.name, macro)
+    signature = f'{call.name}({", ".join([*macro.args, *(f"{k}=..." for k in macro.kwargs)])})'
     if len(call.args) != len(macro.args):
         msg = (
             f"{context}: macro '{call.name}' expects {len(macro.args)} "
@@ -134,11 +121,7 @@ def _names(name: str, listed: NameListNode, bindings: dict[str, ParsedNode], cal
 
 
 def _substitute_columns(node: ColumnsNode, bindings: dict[str, ParsedNode], caller: str) -> ColumnsNode:
-    """``dimension[column, …]`` with each formal in it replaced by the bare name bound to it.
-
-    A selection holds names only, so a formal there takes a name and nothing
-    else: a number or an expression has no place between the brackets.
-    """
+    """``dimension[column, …]`` with each formal in it replaced by the bare name bound to it, the only thing a selection holds."""
     names: list[str] = []
     for name in (node.table, *node.columns):
         bound = bindings.get(name)

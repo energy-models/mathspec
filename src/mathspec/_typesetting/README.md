@@ -9,16 +9,15 @@ This package is a consumer of the program. It builds no model and attaches no
 data. It walks a program, the one a loaded `Spec` holds or one handed to it,
 and prints it.
 
-| Module        | Role                                                                                            |
-| ------------- | ----------------------------------------------------------------------------------------------- |
-| `__init__.py` | `typeset` / `to_latex` / `to_markdown` / `to_typst`, `typeset_line`, and the `FORMATS` registry |
-| `walk.py`     | the program's trees to `Line`s. Every decision about the **math**, written once                 |
-| `legend.py`   | the symbol and notation tables above the equations, read off what the program uses              |
-| `format.py`   | the boundary: what a format must spell, and the operator vocabulary                             |
-| `symbols.py`  | which symbol a name gets, and the `SymbolTable` sidecar that overrides it                       |
-| `latex.py`    | amsmath, the format that lands in a journal                                                     |
-| `typst.py`    | Typst, the format that compiles without a toolchain                                             |
-| `markdown.py` | GitHub-flavoured Markdown: LaTeX math, with a Markdown document layer                           |
+| Module        | Role                                                                                              |
+| ------------- | ------------------------------------------------------------------------------------------------- |
+| `__init__.py` | `typeset` / `to_latex` / `to_markdown` / `to_typst`, `typeset_line`, and the `FORMATS` registry   |
+| `walk.py`     | the program's trees to `Line`s. Every decision about the **math**, written once                   |
+| `legend.py`   | the symbol and notation tables above the equations, read off what the program uses                |
+| `format.py`   | the boundary: what a format must spell, and the operator vocabulary                               |
+| `symbols.py`  | which symbol a name gets, and the `SymbolTable` sidecar that overrides it                         |
+| `latex.py`    | amsmath, the format that lands in a journal, and GitHub-flavoured Markdown, whose math is LaTeX's |
+| `typst.py`    | Typst, the format that compiles without a toolchain                                               |
 
 ## Why the walk and the formats are separate files
 
@@ -90,7 +89,7 @@ words.
    walk is making a syntax decision that it should not make, or `format.py` is
    missing a method. Fix that, rather than adding a special case.
 
-`markdown.py` is the cheap case. Markdown has no math of its own, so it
+`MarkdownFormat` in `latex.py` is the cheap case. Markdown has no math of its own, so it
 subclasses `LatexFormat` and overrides only the document layer.
 
 `tests/typesetting/test_typeset.py` runs the shared expectations against

@@ -21,15 +21,22 @@ from mathspec._dimensions import sorted_dims
 from mathspec._typesetting import FORMATS, typeset
 from mathspec.errors import DimensionError, LanguageError, SchemaError
 from mathspec.program import (
+    Column,
+    Comparison,
+    Constant,
+    Defined,
     DimensionTable,
-    DimensionTableComparison,
-    DimensionTableDefined,
-    DimensionTablePairComparison,
     Join,
-    JoinedCondition,
+    Label,
     Sum,
 )
 from tests.fixtures import varied
+
+
+def _label(column: str, dims: tuple[str, ...], *, dimension: str | None = None) -> Label:
+    """Column *column* of the dimension table of `connection`, read at *dims*; `connection` itself tests the tuples."""
+    return Label(dimension or column, Column('connection', column), dims=dims)
+
 
 #: The example of #1011: `connection` lists (unit, port) pairs, `trade` lists
 #: two regions through an alias, and `active` is a sparse set with an ordered member.
@@ -136,7 +143,7 @@ def test_a_bound_reads_a_parameter_of_a_member():
 def test_a_condition_compares_a_member_label():
     spec = to_spec(varied(MODEL, **{'variables.flow.where': "connection[unit] == 'gas'"}))
     (atom,) = spec.program.variables['flow'].where.atoms
-    assert atom == DimensionTableComparison('connection', 'unit', '==', 'gas', ('connection',))
+    assert atom == Comparison(_label('unit', ('connection',)), '==', Constant('gas'))
 
 
 #: A second tuple dimension that shares `unit` with `connection`, and an entry over each.
@@ -156,7 +163,7 @@ def test_a_member_column_is_compared_with_a_column_of_a_mapping_keyed_alike():
     """
     constraint = {'dims': ['connection'], 'expression': 'sent <= 1', 'where': 'connection[unit] == connection[spare]'}
     spec = to_spec(varied(MODEL, **SHARED_MEMBER, **{'constraints.probe': constraint}))
-    pair = DimensionTablePairComparison('connection', 'unit', 'connection', 'spare', '==', ('connection',))
+    pair = Comparison(_label('unit', ('connection',)), '==', _label('spare', ('connection',), dimension='unit'))
     assert spec.program.constraints['probe'].where.atoms == (pair,)
 
 
@@ -551,7 +558,7 @@ def test_a_sparse_set_with_an_ordered_member_is_read_at_a_tuple():
     built = {'dims': ['connection', 'period'], 'where': 'at(active[period, unit], by=connection[unit])'}
     spec = to_spec(varied(MODEL, **{'variables.built': built}))
     (atom,) = spec.program.variables['built'].where.atoms
-    assert isinstance(atom, JoinedCondition)
+    assert isinstance(atom, Join)
     assert spec.program.variables['built'].where.dims == ('connection', 'period')
 
 
@@ -1518,27 +1525,25 @@ def test_a_dimension_with_members_has_a_view_keyed_by_its_members():
 @pytest.mark.parametrize(
     ('where', 'atom'),
     [
-        pytest.param(
-            'connection[port, unit]', DimensionTableDefined('connection', _OVER_PAIRS), id='the-pair-is-listed'
-        ),
+        pytest.param('connection[port, unit]', Defined(_label('connection', _OVER_PAIRS)), id='the-pair-is-listed'),
         pytest.param(
             'connection[unit, port]',
-            DimensionTableDefined('connection', _OVER_PAIRS),
+            Defined(_label('connection', _OVER_PAIRS)),
             id='the-members-in-another-order',
         ),
         pytest.param(
             'connection[backup]',
-            DimensionTableDefined('connection', _OVER_PAIRS, 'backup'),
+            Defined(_label('backup', _OVER_PAIRS, dimension='bus')),
             id='a-mapping-gives-a-label',
         ),
         pytest.param(
             "connection[bus] == 'north'",
-            DimensionTableComparison('connection', 'bus', '==', 'north', _OVER_PAIRS),
+            Comparison(_label('bus', _OVER_PAIRS), '==', Constant('north')),
             id='a-mapping-compared-with-a-label',
         ),
         pytest.param(
             'connection[bus] == connection[backup]',
-            DimensionTablePairComparison('connection', 'bus', 'connection', 'backup', '==', _OVER_PAIRS),
+            Comparison(_label('bus', _OVER_PAIRS), '==', _label('backup', _OVER_PAIRS, dimension='bus')),
             id='two-mappings-compared',
         ),
     ],
@@ -1599,9 +1604,7 @@ def test_a_test_of_the_tuples_in_an_entry_short_of_a_member_suggests_a_count_tha
 
 def test_a_where_over_the_dimension_reads_the_same_mapping_by_the_dimension():
     spec = to_spec(varied(FLAT, **{'variables.sent': {'dims': ['connection'], 'where': 'connection[backup]'}}))
-    assert spec.program.variables['sent'].where.atoms == (
-        DimensionTableDefined('connection', ('connection',), 'backup'),
-    )
+    assert spec.program.variables['sent'].where.atoms == (Defined(_label('backup', ('connection',), dimension='bus')),)
 
 
 @pytest.mark.parametrize(

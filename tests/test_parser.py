@@ -17,8 +17,7 @@ import pytest
 
 import mathspec.program as program_module
 from mathspec import to_spec
-from mathspec._grammar import is_lexical_name, parse
-from mathspec._operators import OPERATOR_NAMES
+from mathspec._grammar import OPERATOR_NAMES, is_lexical_name, parse
 from mathspec._syntax import (
     MAX_DEPTH,
     AndNode,
@@ -39,7 +38,7 @@ from mathspec._syntax import (
     nodes,
 )
 from mathspec.errors import SchemaError
-from mathspec.program import And, Not, Or, ParameterDefined, _conjuncts
+from mathspec.program import And, Not, Or, ParameterReference, conjuncts
 from mathspec.spec import is_name
 from tests.grammar.generate import NAMES, NUMBERS, ODD
 
@@ -48,7 +47,7 @@ def test_a_parse_holds_no_node_of_the_program():
     """A where string parses to the syntax tree's own connectives, and resolution builds the program's from them.
 
     The grammar built `mathspec.program`'s `And`, `Or`, `Not` and
-    `BooleanLiteral` around unresolved leaves, so a tree typed as a program's
+    `Constant` around unresolved leaves, so a tree typed as a program's
     condition was one no consumer of a condition could read.
     """
     tree = parse('a AND NOT b OR True')
@@ -431,8 +430,8 @@ def test_not_takes_one_comparison():
         parse('NOT NOT a')
 
 
-def _flag(name: str) -> ParameterDefined:
-    return ParameterDefined(name, ())
+def _flag(name: str) -> ParameterReference:
+    return ParameterReference(name, dims=(), dtype='bool')
 
 
 @pytest.mark.parametrize(
@@ -447,9 +446,9 @@ def _flag(name: str) -> ParameterDefined:
 def test_conjuncts_flattens_the_and_spine(condition, expected):
     """A chain the grammar left-folds into nested `And`s comes back flat (#312).
 
-    `_conjuncts` is the one home of the flatten rule; `Mask.conjuncts` is the
-    door a consumer asks it through."""
-    assert [n.name for n in _conjuncts(condition)] == expected
+    `conjuncts` is the one home of the flatten rule; `Mask.conjuncts` asks it
+    of a mask's root."""
+    assert [n.name for n in conjuncts(condition)] == expected
 
 
 @pytest.mark.parametrize(
@@ -463,7 +462,7 @@ def test_conjuncts_flattens_the_and_spine(condition, expected):
     ids=['or', 'not', 'or-of-and', 'not-of-and'],
 )
 def test_conjuncts_does_not_split_or_or_not(condition):
-    assert _conjuncts(condition) == (condition,), 'a non-AND top node is its own only conjunct'
+    assert conjuncts(condition) == (condition,), 'a non-AND top node is its own only conjunct'
 
 
 @pytest.mark.parametrize(

@@ -24,15 +24,12 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 from mathspec._dimensions import aliased, keyed, members_declared, overlaps, shared_refusal, spreads
-from mathspec._expression_resolver import NUMERIC_DTYPES
-from mathspec._grammar import NAME, NAME_RULE, columns_of, is_lexical_name, parse
+from mathspec._grammar import NAME, NAME_RULE, OPERATOR_NAMES, columns_of, is_lexical_name, parse
 from mathspec._messages import listed, unordered
-from mathspec._operators import OPERATOR_NAMES
 from mathspec._piecewise import Emitted as EmittedCurve
-from mathspec._piecewise import gate_of
+from mathspec._piecewise import EmittedSet, coefficients, gate_of
 from mathspec._resolution import dimension_tables_of, labels_of
-from mathspec._sos import Emitted as EmittedSet
-from mathspec._sos import coefficients
+from mathspec._resolver import NUMERIC_DTYPES
 from mathspec._syntax import FunctionCallNode, NameNode
 from mathspec._yaml import read_spec
 from mathspec.errors import SchemaError, did_you_mean
@@ -78,8 +75,7 @@ def to_spec(spec: str | Path | Mapping[str, object] | Spec) -> Spec:
 def emitted_name_errors(spec: Spec, program: Program) -> list[str]:
     """Every name a set or curve of *program* would write out that *spec* declares, or another one writes too.
 
-    Read off the program rather than the file, since what a curve writes is
-    decided by the curve as lowered — its links, its method, its mask.
+    Read off the program, since what a curve writes is decided by the curve as lowered.
     """
     emitters = [
         *((f"Sos '{name}'", EmittedSet.of(name, entry.sos_type).by_kind) for name, entry in program.sos.items()),
@@ -91,40 +87,39 @@ def emitted_name_errors(spec: Spec, program: Program) -> list[str]:
         for name, curve in program.piecewise.items()
         for row in EmittedCurve.of(name, curve).reused
     ]
-    for context, by_kind in emitters:
-        errors.extend(_collisions(spec, context, by_kind))
-    errors.extend(_shared(emitters))
-    return errors
-
-
-def _shared(emitters: Iterable[tuple[str, Iterable[tuple[str, Iterable[str]]]]]) -> Iterator[str]:
-    """The refusal for each name two expansions both write, since the second would overwrite the first."""
     first: dict[tuple[str, str], str] = {}
     for context, by_kind in emitters:
-        for kind, names in by_kind:
-            for one in names:
-                if (owner := first.setdefault((kind, one), context)) != context:
-                    yield (
-                        f"{context}: its expansion writes {kind} '{one}', which {owner} also writes. Rename one of "
-                        f'the entries, or the link whose row it is.'
-                    )
+        errors.extend(_check_clash(spec, context, by_kind))
+    errors.extend(
+        f"{context}: its expansion writes {kind} '{one}', which {owner} also writes. Rename one of "
+        f'the entries, or the link whose row it is.'
+        for context, by_kind in emitters
+        for kind, names in by_kind
+        for one in names
+        if (owner := first.setdefault((kind, one), context)) != context
+    )
+    return errors
 
 
 def reference_errors(spec: Spec) -> list[str]:
     """Every cross-entry rule *spec* breaks, collected rather than raised on the first."""
     return [
-        *_name_collisions(spec),
+        *_check_names(spec),
         *_frame_dimensions(spec),
         *_members(spec),
-        *_opaque_tuples(spec),
+        *_frame_overlaps(spec),
         *_mappings(spec),
         *_aliases(spec),
         *_missing_by(spec),
         *_bound_names(spec),
-        *_sos_shapes(spec),
+        *_sos_variables(spec),
         *_sos_bounds(spec),
-        *_piecewise_references(spec),
-        *_given_constraint_collisions(spec),
+        *_piecewise_keys(spec),
+        *(
+            f"Given constraint '{name}' is also declared under 'constraints:'. Delete one of the two."
+            for name in spec.given.constraints
+            if name in spec.constraints
+        ),
     ]
 
 
@@ -151,7 +146,7 @@ def _flat_namespace(spec: Spec) -> list[tuple[str, Iterable[str]]]:
     ]
 
 
-def _name_collisions(spec: Spec) -> Iterator[str]:
+def _check_names(spec: Spec) -> Iterator[str]:
     """A name is declared once, and never as an operator, of an expression or of a where string."""
     seen: dict[str, str] = {}
     for kind, group in _flat_namespace(spec):
@@ -164,17 +159,6 @@ def _name_collisions(spec: Spec) -> Iterator[str]:
                 )
             else:
                 seen[name] = kind
-
-
-def _given_constraint_collisions(spec: Spec) -> Iterator[str]:
-    """A row family is either built here or given, never both.
-
-    Constraint names sit outside the flat namespace [`_name_collisions`][]
-    walks, so this is the one place the two constraint sections meet.
-    """
-    for name in spec.given.constraints:
-        if name in spec.constraints:
-            yield f"Given constraint '{name}' is also declared under 'constraints:'. Delete one of the two."
 
 
 def _frames(spec: Spec) -> list[tuple[str, str, Iterable[str]]]:
@@ -204,12 +188,7 @@ def _frame_dimensions(spec: Spec) -> Iterator[str]:
 
 
 def _members(spec: Spec) -> Iterator[str]:
-    """A dimension lists plain, declared dimensions as its members, each once.
-
-    The dimension table has a column named after each member, so one
-    dimension twice is two columns of one name; a second name for it is an
-    alias.
-    """
+    """A dimension lists plain, declared dimensions as its members, each once, since each is a column of its table."""
     for name, entry in spec.dimensions.items():
         dims = entry.members
         yield from (undeclared_dimension('Dimension', name, d) for d in dict.fromkeys(dims) if d not in spec.dimensions)
@@ -228,15 +207,12 @@ def _members(spec: Spec) -> Iterator[str]:
         )
 
 
-def _opaque_tuples(spec: Spec) -> Iterator[str]:
+def _frame_overlaps(spec: Spec) -> Iterator[str]:
     """No frame is over dimensions whose cross product pairs tuples that disagree on a member ([`overlaps`][]).
 
-    A dimension with members is opaque, so a frame over two that share a
-    member pairs tuples whose shared member differs, and a frame over one and
-    its member pairs each tuple with every label of the member. The ``where:``
-    of the entry does not change this. A curve is over its ``along:`` too.
-    The join over the members spreads the operands of an entry with an
-    expression, and is a ``where:`` on any other entry, which has none.
+    A dimension with members is opaque, so a frame over two that share a member,
+    or over one and its member, pairs tuples that disagree. A curve is over its
+    ``along:`` too.
     """
     frames = [*_frames(spec), *(('piecewise', name, pw.dims) for name, pw in spec.piecewise.items())]
     for kind, name, dims in frames:
@@ -272,11 +248,8 @@ def _opaque_tuples(spec: Spec) -> Iterator[str]:
 def _mappings(spec: Spec) -> Iterator[str]:
     """A mapping is under a dimension that is no alias, refers to a declared dimension, and is a column name of its own.
 
-    A mapping is named after the dimension it refers to or after no dimension,
-    so a name in a call reads the same as a column and as a dimension. The
-    dimension table of the subject already has a column for each member and
-    each alias, so a mapping takes the name of none, and not the name of the
-    subject, which is the key.
+    A mapping is named after the dimension it refers to or after none, and takes
+    the name of no member and no alias, and not the subject's, which is the key.
     """
     for subject, mappings in spec.mappings.items():
         declared = spec.dimensions.get(subject)
@@ -352,8 +325,20 @@ def _missing_by(spec: Spec) -> Iterator[str]:
         target = tables[selected.table].view(p.dims).dim(selected.columns[0])
         if target not in spec.dimensions:
             continue
-        if (labels := labels_of(spec, target).one_of) is None:
-            yield f"Parameter '{name}': missing: by: {by.by} reads dimension {_no_labels(spec, target)}"
+        declared = labels_of(spec, target)
+        if (labels := declared.one_of) is None:
+            alias = spec.dimensions[target].alias
+            source = alias if alias in spec.dimensions else target
+            shown = f"'{target}'," if source == target else f"'{target}', an alias of '{source}',"
+            head = f"Parameter '{name}': missing: by: {by.by} reads dimension {shown}"
+            if declared.members:
+                why = 'whose label is a tuple of its members, and a tuple takes no one_of'
+            elif declared.dtype != 'str':
+                why = f'of dtype {declared.dtype}, and one_of takes only str labels'
+            else:
+                yield f"{head} which lists no labels, so fill: cannot be checked. Declare one_of on '{source}'."
+                continue
+            yield f'{head} {why}, so fill: cannot be checked. Name a column over a str dimension that declares one_of.'
             continue
         yield from (
             f"Parameter '{name}': missing: by: {by.by}, and fill: names '{label}', which is not a label of "
@@ -363,32 +348,11 @@ def _missing_by(spec: Spec) -> Iterator[str]:
         )
 
 
-def _no_labels(spec: Spec, target: str) -> str:
-    """Why *target* lists no labels, and the rewrite: ``one_of`` where the dimension that sets its labels takes one.
-
-    An alias takes its labels from the dimension it aliases. A dimension with
-    members, or of a dtype other than ``str``, takes no ``one_of``.
-    """
-    declared = labels_of(spec, target)
-    alias = spec.dimensions[target].alias
-    source = alias if alias in spec.dimensions else target
-    shown = f"'{target}'," if source == target else f"'{target}', an alias of '{source}',"
-    if declared.members:
-        why = 'whose label is a tuple of its members, and a tuple takes no one_of'
-    elif declared.dtype != 'str':
-        why = f'of dtype {declared.dtype}, and one_of takes only str labels'
-    else:
-        return f"{shown} which lists no labels, so fill: cannot be checked. Declare one_of on '{source}'."
-    return f'{shown} {why}, so fill: cannot be checked. Name a column over a str dimension that declares one_of.'
-
-
 def _by_column(name: str, dims: Sequence[str], by: str, tables: Mapping[str, DimensionTable]) -> ColumnsNode | str:
     """The column *by* names, or why it is not one non-key column of a dimension table whose key is over dimensions in *dims*.
 
-    The dimension table is read in the view a parameter over *dims* reads
-    ([`view`][mathspec.program.DimensionTable.view]). A bare dimension name is
-    refused as ``at(..., by=)`` refuses it, so a dimension may gain a mapping
-    without changing what the file means.
+    A bare dimension name is refused as ``at(..., by=)`` refuses it, so a
+    dimension may gain a mapping without changing what the file means.
     """
     context = f"Parameter '{name}': missing: by: {by}"
     selected = columns_of(by)
@@ -447,10 +411,13 @@ def _bound_names(spec: Spec) -> Iterator[str]:
                 )
                 continue
             try:
-                name = _bound_parameter(val)
+                node = parse(val)
             except SchemaError as error:
                 yield f"Variable '{vname}' bounds.{side}: {error}"
                 continue
+            if isinstance(node, FunctionCallNode) and node.name == 'at' and node.args:
+                node = node.args[0]
+            name = node.name if isinstance(node, NameNode) else None
             if name in parameters:
                 dtype = parameters[name].dtype
                 if dtype not in NUMERIC_DTYPES:
@@ -468,15 +435,7 @@ def _bound_names(spec: Spec) -> Iterator[str]:
             yield f"Variable '{vname}' bounds.{side}: {detail}."
 
 
-def _bound_parameter(text: str) -> str | None:
-    """The name a bound reads, bare or as the operand of ``at``; ``None`` for any other expression it parses to."""
-    node = parse(text)
-    if isinstance(node, FunctionCallNode) and node.name == 'at' and node.args:
-        node = node.args[0]
-    return node.name if isinstance(node, NameNode) else None
-
-
-def _sos_shapes(spec: Spec) -> Iterator[str]:
+def _sos_variables(spec: Spec) -> Iterator[str]:
     """A set runs along one dim of one declared variable, and a variable carries one set."""
     claimed: dict[str, str] = {}
     for sname, entry in spec.sos.items():
@@ -495,14 +454,8 @@ def _sos_shapes(spec: Spec) -> Iterator[str]:
                 f"'{entry.variable}' (dims {list(spec.variables[entry.variable].dims)}). Set 'along:' "
                 f'to one of these dims.'
             )
-        elif entry.type == 2 and not labels_of(spec, entry.along).ordered:
-            yield unordered(
-                context,
-                f'type: 2 along {entry.along}',
-                entry.along,
-                spec.dimensions[entry.along].alias,
-                spec.dimensions[entry.along].members,
-            )
+        elif entry.type == 2 and (refusal := unordered(context, f'type: 2 along {entry.along}', entry.along, spec)):
+            yield refusal
         elif entry.variable in claimed:
             yield (
                 f"{context}: variable '{entry.variable}' already carries the set declared by "
@@ -516,11 +469,8 @@ def _sos_shapes(spec: Spec) -> Iterator[str]:
 def _sos_bounds(spec: Spec) -> Iterator[str]:
     """A set states what the binaries it expands to state: each side of an element carries a coefficient.
 
-    The rewrite holds an unpicked element at zero from both sides, so a side
-    the spec leaves open leaves the element free of it. Either coefficient
-    may be a parameter, because a row multiplies by it rather than reading
-    it. Decided here rather than where the rewrite runs, so a set the
-    language cannot state twice is refused before any data exists.
+    An unpicked element is held at zero from both sides, so a side the spec
+    leaves open leaves the element free of it. Decided here, before any data.
     """
     for sname, entry in spec.sos.items():
         if (member := spec.variables.get(entry.variable)) is None:
@@ -541,28 +491,20 @@ def _sos_bounds(spec: Spec) -> Iterator[str]:
             )
 
 
-def _piecewise_references(spec: Spec) -> Iterator[str]:
+def _piecewise_keys(spec: Spec) -> Iterator[str]:
     """Every entry a curve names by key exists and has the shape the curve needs.
 
-    The breakpoint dim, the frame ``dims:`` states, each link's values
-    parameter, and the gate. What a link's expression, its walk and the
-    where carry is resolution's to say, and whether the pieces fit together
-    is decided as the entry is lowered
-    ([`declaration_of`][mathspec._piecewise.declaration_of]).
+    The breakpoint dim, the frame, each link's values parameter and the gate;
+    whether the pieces fit together is
+    [`declaration_of`][mathspec._piecewise.declaration_of]'s.
     """
     for name, pw in spec.piecewise.items():
         context = f"piecewise '{name}'"
         if pw.along not in spec.dimensions:
             yield undeclared_dimension('piecewise', name, pw.along)
             continue
-        if not labels_of(spec, pw.along).ordered:
-            yield unordered(
-                context,
-                f'along: {pw.along}',
-                pw.along,
-                spec.dimensions[pw.along].alias,
-                spec.dimensions[pw.along].members,
-            )
+        if refusal := unordered(context, f'along: {pw.along}', pw.along, spec):
+            yield refusal
         for d in pw.dims:
             if d not in spec.dimensions:
                 yield undeclared_dimension('piecewise', name, d)
@@ -575,26 +517,31 @@ def _piecewise_references(spec: Spec) -> Iterator[str]:
             yield f'{context}: dims repeats a dimension: {list(pw.dims)}. Write each dimension once.'
         for key, link in pw.links.items():
             yield from _piecewise_link_shape(spec, name, pw, key, link)
-        if pw.activity is None:
-            continue
-        if (activity := gate_of(pw.activity)) is None:
-            yield (
-                f'{context}: activity: {pw.activity!r} is neither a variable nor one read through a mapping. '
-                f'Write activity: <variable>, or activity: at(<variable>, by=<subject>[<mapping>]).'
-            )
-            continue
-        if activity not in spec.variables:
-            yield (
-                f"{context}: activity '{activity}' is not a declared variable. Declare it as a binary "
-                f'variable, or delete activity:.'
-            )
-        elif (domain := spec.variables[activity].domain) == 'continuous':
-            yield f"{context}: activity variable '{activity}' is continuous. Declare it domain: binary."
-        elif domain == 'integer' and pw.method != 'incremental':
-            yield (
-                f"{context}: activity variable '{activity}' is integer, and method: {pw.method} takes a binary "
-                f"gate only. Write method: incremental, or declare '{activity}' domain: binary."
-            )
+        yield from _piecewise_activity(spec, context, pw)
+
+
+def _piecewise_activity(spec: Spec, context: str, pw: PiecewiseSpec) -> Iterator[str]:
+    """The gate is a binary variable, or an integer one under ``method: incremental``."""
+    if pw.activity is None:
+        return
+    if (activity := gate_of(pw.activity)) is None:
+        yield (
+            f'{context}: activity: {pw.activity!r} is neither a variable nor one read through a mapping. '
+            f'Write activity: <variable>, or activity: at(<variable>, by=<subject>[<mapping>]).'
+        )
+        return
+    if activity not in spec.variables:
+        yield (
+            f"{context}: activity '{activity}' is not a declared variable. Declare it as a binary "
+            f'variable, or delete activity:.'
+        )
+    elif (domain := spec.variables[activity].domain) == 'continuous':
+        yield f"{context}: activity variable '{activity}' is continuous. Declare it domain: binary."
+    elif domain == 'integer' and pw.method != 'incremental':
+        yield (
+            f"{context}: activity variable '{activity}' is integer, and method: {pw.method} takes a binary "
+            f"gate only. Write method: incremental, or declare '{activity}' domain: binary."
+        )
 
 
 def _piecewise_link_shape(spec: Spec, name: str, pw: PiecewiseSpec, key: str, link: PiecewiseLinkSpec) -> Iterator[str]:
@@ -614,12 +561,8 @@ def _piecewise_link_shape(spec: Spec, name: str, pw: PiecewiseSpec, key: str, li
         )
 
 
-def _collisions(spec: Spec, context: str, by_kind: Iterable[tuple[str, Iterable[str]]]) -> Iterator[str]:
-    """The refusal for each name *context*'s expansion writes that the file already declares, by kind.
-
-    An emitted variable joins the flat namespace, so any entry there
-    takes its name; a constraint, a set and an assumption each have their own.
-    """
+def _check_clash(spec: Spec, context: str, by_kind: Iterable[tuple[str, Iterable[str]]]) -> Iterator[str]:
+    """The refusal for each name *context*'s expansion writes that the file already declares, by kind."""
     sections = {'named expression': 'expressions', 'sos': 'sos', 'given variable': 'given: variables'}
     declared: dict[str, dict[str, str]] = {
         'variable': {name: kind for kind, group in _flat_namespace(spec) for name in group},

@@ -22,7 +22,6 @@ import yaml
 
 import mathspec as ms
 from mathspec.__main__ import main
-from mathspec._canonical import _factors, _signed_terms, canonical_condition, canonical_text, laid_out, normalised
 from mathspec._grammar import parse
 from mathspec._syntax import (
     AndNode,
@@ -37,6 +36,7 @@ from mathspec._syntax import (
     UnaryOperatorNode,
     operand,
 )
+from mathspec._yaml import _factors, _signed_terms, canonical_condition, canonical_text, laid_out, normalised
 from tests.fixtures import DISPATCH_MODEL, EXAMPLES, SMALL_MODEL, SPECS, raw_of, sets_reversed, varied
 
 if TYPE_CHECKING:

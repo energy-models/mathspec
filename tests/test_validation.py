@@ -20,7 +20,7 @@ from mathspec._typesetting import FORMATS, to_markdown, typeset, typeset_line
 from mathspec._validation import to_spec
 from mathspec._yaml import parse_yaml, read_yaml
 from mathspec.errors import DimensionError, LanguageError, SchemaError
-from mathspec.program import DimensionPosition, Join, MissingBy, walk
+from mathspec.program import Comparison, Constant, Count, Join, MissingBy, Position, walk
 from mathspec.spec import DimensionSpec
 from tests.fixtures import DISPATCH_MODEL, EXAMPLES, OPERATOR_PROBES, SMALL_MODEL, spec_of, varied, where_of
 
@@ -810,10 +810,11 @@ class TestPositionResolves:
         resolved = where_of(mask, Namespace(POSITION_SPEC), 'the mask')
         assert resolved is not None
         node = resolved.root
-        assert isinstance(node, DimensionPosition)
-        assert node.name == 'snapshot'
-        assert node.position == position
-        assert (node.partition.name if node.partition is not None else None) == by
+        assert isinstance(node, Comparison)
+        assert isinstance(node.left, Position)
+        assert node.left.dimension == 'snapshot'
+        assert node.right == Constant(position)
+        assert (node.left.partition.name if node.left.partition is not None else None) == by
 
     @pytest.mark.parametrize(
         ('mask', 'fragments'),
@@ -1568,7 +1569,9 @@ class TestAConditionIsAnOperand:
         mask = where_of('count(q, over=[h, g]) >= 1', Namespace(_spec()), 'probe')
         assert mask is not None
         assert mask.dims == (), "'q' is read over g and h, and both are counted away"
-        assert mask.root.over == ('g', 'h'), 'the dims of the count are sorted, whatever the order written'
+        assert isinstance(mask.root, Comparison)
+        assert isinstance(mask.root.left, Count)
+        assert mask.root.left.over == ('g', 'h'), 'the dims of the count are sorted, whatever the order written'
 
     def test_a_count_reduces_the_dim_it_counts_along_away(self):
         """The count is one number per remaining coordinate, so a claim about each group needs no word for the group."""
@@ -3040,6 +3043,7 @@ def test_each_entry_is_resolved_once_however_many_readers(monkeypatch):
     rules at load and again when printed.
     """
     from mathspec import _lowering as lowering
+    from mathspec import _piecewise as piecewise
     from mathspec import _resolution as resolution
 
     seen: list[tuple[str, str]] = []
@@ -3051,10 +3055,11 @@ def test_each_entry_is_resolved_once_however_many_readers(monkeypatch):
 
         return record
 
-    doors = (resolution.resolve_expression, resolution.resolve_constraint_text, resolution.resolve_condition_text)
-    for module in (lowering, resolution):
+    doors = (resolution.resolve_expression_text, resolution.resolve_constraint_text, resolution.resolve_condition_text)
+    for module in (lowering, piecewise, resolution):
         for door in doors:
-            monkeypatch.setattr(module, door.__name__, recorded(door))
+            if hasattr(module, door.__name__):
+                monkeypatch.setattr(module, door.__name__, recorded(door))
 
     spec = to_spec(
         varied(
@@ -3093,12 +3098,12 @@ def test_each_entry_is_resolved_once_however_many_readers(monkeypatch):
         ('resolve_condition_text', "piecewise 'curve' where"),
         ('resolve_constraint_text', "Constraint 'balance'"),
         ('resolve_constraint_text', "Constraint 'spare'"),
-        ('resolve_expression', "Named expression 'headroom', case 'opening'"),
-        ('resolve_expression', "Named expression 'headroom', otherwise"),
-        ('resolve_expression', 'The objective'),
-        ('resolve_expression', "Variable 'p' bounds.upper"),
-        ('resolve_expression', "piecewise 'curve' link 'op_cost'"),
-        ('resolve_expression', "piecewise 'curve' link 'p'"),
+        ('resolve_expression_text', "Named expression 'headroom', case 'opening'"),
+        ('resolve_expression_text', "Named expression 'headroom', otherwise"),
+        ('resolve_expression_text', 'The objective'),
+        ('resolve_expression_text', "Variable 'p' bounds.upper"),
+        ('resolve_expression_text', "piecewise 'curve' link 'op_cost'"),
+        ('resolve_expression_text', "piecewise 'curve' link 'p'"),
     ], 'every expression and condition position once, under the context validation reads it in, and nothing after'
 
 
@@ -4882,4 +4887,4 @@ def test_a_lookup_through_an_absent_mapping_tests_where_the_mapping_has_a_label(
     )
     mask = to_spec(model).program.variables['p'].where
     assert mask is not None
-    assert [type(atom).__name__ for atom in mask.atoms] == ['JoinedCondition'], 'the one atom reads ch through g[h]'
+    assert [type(atom).__name__ for atom in mask.atoms] == ['Join'], 'the one atom reads ch through g[h]'

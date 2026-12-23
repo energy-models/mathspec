@@ -15,8 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-from mathspec._piecewise import Emitted
-from mathspec._sos import Emitted as EmittedSet
+from mathspec._piecewise import Emitted, EmittedSet
 from mathspec._typesetting.format import NOTATIONS
 from mathspec._yaml import read_yaml
 from mathspec.errors import SchemaError, did_you_mean
@@ -28,9 +27,6 @@ if TYPE_CHECKING:
 
 __all__ = ['SymbolTable', 'Symbols', 'resolve']
 
-_INDEX_ALIASES = {'snapshot': 't', 'snapshots': 't', 'time': 't', 'timestep': 't', 'timesteps': 't'}
-
-
 _GREEK = frozenset(
     {
         'alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta', 'eta', 'theta',
@@ -40,13 +36,11 @@ _GREEK = frozenset(
 )  # fmt: skip
 
 
-def _word(name: str, fmt: Format, *, upright: bool) -> str:
+def _name_symbol(name: str, fmt: Format, *, upright: bool) -> str:
     r"""One name as one symbol: *upright* where the data supplies it, italic where chosen.
 
-    A Greek name is set as the letter only where chosen. Upright lower-case
-    Greek needs ``upgreek``, which the two-package preamble and GitHub's
-    MathJax both lack, so an upright ``eta`` prints as ``\mathrm{eta}``; a table
-    entry is how an author who loads ``upgreek`` writes ``\upeta``.
+    A Greek name is set as the letter only where chosen: upright lower-case Greek
+    needs ``upgreek``, which neither the two-package preamble nor GitHub's MathJax loads.
     """
     if upright:
         return fmt.upright(name)
@@ -55,29 +49,23 @@ def _word(name: str, fmt: Format, *, upright: bool) -> str:
     return name if len(name) == 1 else fmt.italic(name)
 
 
-def _derive_name_symbol(name: str, declared: frozenset[str], fmt: Format, *, upright: bool = False) -> str:
+def _default_name_symbol(name: str, declared: frozenset[str], fmt: Format, *, upright: bool = False) -> str:
     r"""``p`` → ``p``; ``load`` → ``\mathit{load}``; ``p_max`` → ``p^{\mathrm{max}}``.
 
-    An underscore is a qualifier, landing in the superscript, only where its
-    head is a symbol in its own right — a single letter, a Greek letter, or a
-    declared parameter or variable. A dimension is not a head: ``zone_cap`` is
-    a capacity *indexed by* zone. Anywhere else the name prints as written.
+    An underscore is a qualifier only where its head is a symbol in its own
+    right: a single letter, a Greek letter, or a declared parameter or variable.
     """
     head, _, tail = name.partition('_')
     if tail and (len(head) == 1 or head in _GREEK or head in declared):
-        return fmt.superscript(_word(head, fmt, upright=upright), fmt.upright(tail.replace('_', ',')))
-    return _word(name, fmt, upright=upright)
+        return fmt.superscript(_name_symbol(head, fmt, upright=upright), fmt.upright(tail.replace('_', ',')))
+    return _name_symbol(name, fmt, upright=upright)
 
 
 def chosen_expressions(program: Program) -> frozenset[str]:
-    """The named expressions the solver decides, rather than is handed.
+    """The named expressions the solver decides, rather than is handed: those a variable's or a dual's value reaches.
 
-    A ``when`` does not move one: a variable there asks whether the variable
-    *exists*, which the model settles when it is built. Only a value reaching a
-    variable does — through another named expression too, since a use of one
-    stands where the name was written.
-    A ``dual`` moves one for the same reason a variable does: the solve settles
-    it, and no data hands it over.
+    A variable in a ``when`` asks whether it exists, which the model settles as
+    it is built, so it moves nothing.
     """
     return frozenset(
         name
@@ -117,6 +105,8 @@ class Symbols:
 def resolve(program: Program, fmt: Format, table: SymbolTable) -> Symbols:
     """The [`Symbols`][] *program* prints with in *fmt*, *table* overriding the derivation.
 
+    A name the model does not choose prints upright.
+
     Raises:
         SchemaError: If *table* is written in a notation *fmt* does not read.
     """
@@ -143,63 +133,64 @@ def resolve(program: Program, fmt: Format, table: SymbolTable) -> Symbols:
         *program.given.conditions,
     )
     declared = frozenset(names)
-
     name = {
-        n: table.names[n] if n in table.names else _derive_name_symbol(n, declared, fmt, upright=n not in chosen)
+        n: table.names[n] if n in table.names else _default_name_symbol(n, declared, fmt, upright=n not in chosen)
         for n in names
     }
-    spoken_for = {s for s in name.values() if len(s) == 1}
     constraint = {
-        n: table.names[n] if n in table.names else _derive_name_symbol(n, declared, fmt, upright=True)
+        n: table.names[n] if n in table.names else _default_name_symbol(n, declared, fmt, upright=True)
         for n in (*program.constraints, *program.given.constraints)
     }
+    index, sets = _dimension_symbols(program, fmt, table, {s for s in name.values() if len(s) == 1})
+    return Symbols(name, constraint, index, sets)
 
+
+def _index_letter(dim: str, table: SymbolTable, taken: set[str]) -> str:
+    """The table's index for *dim*, else the first free letter its name suggests, ``t`` for a time axis."""
+    if dim in table.indices:
+        letter = table.indices[dim]
+    else:
+        alias = {'snapshot': 't', 'snapshots': 't', 'time': 't', 'timestep': 't', 'timesteps': 't'}.get(dim)
+        letter = _first_free([*filter(str.isalpha, (alias or '') + dim.lower()), *string.ascii_lowercase, dim], taken)
+    taken.add(letter)
+    return letter
+
+
+def _set_symbol(dim: str, letter: str, table: SymbolTable, taken: set[str], fmt: Format) -> str:
+    """The table's set for *dim*, else the script capital of its index letter, the first one free."""
+    first = next(filter(str.isalpha, letter), '')
+    upper = _first_free([*map(str.upper, filter(str.isalpha, first + dim)), *string.ascii_uppercase], taken)
+    taken.add(upper)
+    return table.sets[dim] if dim in table.sets else fmt.script(upper)
+
+
+def _dimension_symbols(
+    program: Program, fmt: Format, table: SymbolTable, spoken_for: set[str]
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Each dimension's index letter and set, a letter an entry speaks for left free.
+
+    An alias is its target primed: once for the first alias of a dimension by
+    name, twice for the second, and so on.
+    """
     index: dict[str, str] = {}
     sets: dict[str, str] = {}
-    taken_index, taken_set = {*spoken_for, *table.indices.values()}, set()
+    taken_index = spoken_for | set(table.indices.values())
+    taken_set: set[str] = set()
     aliases = {d: entry.alias for d, entry in program.dimensions.items() if entry.alias is not None}
     chosen = [dim for dim in program.dimensions if dim in table.indices]
     for dim in (*chosen, *(dim for dim in program.dimensions if dim not in table.indices)):
         if dim in aliases:
             continue
-        overridden = dim in table.indices
-        letter = table.indices[dim] if overridden else _first_free(_index_candidates(dim), taken_index)
-        taken_index.add(letter)
-        index[dim] = letter if len(letter) <= 1 or overridden else fmt.upright(letter)
-        upper = _first_free(_set_candidates(dim, letter), taken_set)
-        taken_set.add(upper)
-        sets[dim] = table.sets[dim] if dim in table.sets else fmt.script(upper)
-    for dim, primes in _primed(aliases).items():
-        target = aliases[dim]
-        index[dim] = table.indices.get(dim, index[target] + primes)
-        sets[dim] = table.sets.get(dim, sets[target])
-    return Symbols(name, constraint, index, sets)
-
-
-def _primed(aliases: dict[str, str]) -> dict[str, str]:
-    """Each alias's primes: one for the first alias of a dimension by name, two for the second, and so on.
-
-    An alias is the same set under a second index, so it prints as the index
-    of the dimension it aliases, primed, and over the same set symbol.
-    """
+        letter = _index_letter(dim, table, taken_index)
+        index[dim] = letter if len(letter) <= 1 or dim in table.indices else fmt.upright(letter)
+        sets[dim] = _set_symbol(dim, letter, table, taken_set, fmt)
     counts: dict[str, int] = {}
-    primed: dict[str, str] = {}
     for dim in sorted(aliases):
-        counts[aliases[dim]] = counts.get(aliases[dim], 0) + 1
-        primed[dim] = "'" * counts[aliases[dim]]
-    return primed
-
-
-def _index_candidates(dim: str) -> list[str]:
-    alias = _INDEX_ALIASES.get(dim)
-    letters = [c for c in dim.lower() if c.isalpha()]
-    return [*([alias] if alias else []), *letters, *string.ascii_lowercase, dim]
-
-
-def _set_candidates(dim: str, index_letter: str) -> list[str]:
-    first = next((c for c in index_letter if c.isalpha()), '')
-    letters = [c.upper() for c in dim if c.isalpha()]
-    return [*([first.upper()] if first else []), *letters, *string.ascii_uppercase]
+        target = aliases[dim]
+        counts[target] = counts.get(target, 0) + 1
+        index[dim] = table.indices.get(dim, index[target] + "'" * counts[target])
+        sets[dim] = table.sets.get(dim, sets[target])
+    return index, sets
 
 
 def _first_free(candidates: list[str], taken: set[str]) -> str:
@@ -289,7 +280,32 @@ class SymbolTable:
         them, and the rows [`expand`][mathspec.spec.Spec.expand] writes out.
         """
         dims = set(program.dimensions)
-        everything = dims | _declared(program) | _emitted(program)
+        curves = (
+            Emitted.of(name, curve).written(
+                curve.method,
+                gated=curve.activity is not None,
+                ungated=curve.activity is not None and curve.activity.exists is not None,
+                masked=curve.where is not None,
+            )
+            for name, curve in program.piecewise.items()
+        )
+        sets = (EmittedSet.of(name, entry.sos_type).by_kind for name, entry in program.sos.items())
+        given = program.given
+        everything = {
+            *dims,
+            *program.parameters,
+            *given.parameters,
+            *program.variables,
+            *given.variables,
+            *program.expressions,
+            *given.expressions,
+            *program.conditions,
+            *given.conditions,
+            *program.constraints,
+            *given.constraints,
+            *(name for names in curves for name in names),
+            *(name for by_kind in sets for _, names in by_kind for name in names),
+        }
         errors = [
             *(_unknown_entry(d, 'dimensions', dims) for d in {*self.indices, *self.sets} - dims),
             *(_unknown_entry(n, 'names', everything - dims) for n in set(self.names) - everything),
@@ -299,42 +315,8 @@ class SymbolTable:
         return self
 
 
-def _declared(program: Program) -> set[str]:
-    """Every name *program* declares that a table entry may spell."""
-    return (
-        set(program.parameters)
-        | set(program.given.parameters)
-        | set(program.variables)
-        | set(program.given.variables)
-        | set(program.expressions)
-        | set(program.given.expressions)
-        | set(program.conditions)
-        | set(program.given.conditions)
-        | set(program.constraints)
-        | set(program.given.constraints)
-    )
-
-
-def _emitted(program: Program) -> set[str]:
-    """Every variable and constraint writing *program*'s curves and sets out would declare."""
-    curves = (
-        Emitted.of(name, curve).written(
-            curve.method,
-            gated=curve.activity is not None,
-            ungated=curve.activity is not None and curve.activity.exists is not None,
-            masked=curve.where is not None,
-        )
-        for name, curve in program.piecewise.items()
-    )
-    sets = (EmittedSet.of(name, entry.sos_type).by_kind for name, entry in program.sos.items())
-    return {
-        *(name for names in curves for name in names),
-        *(name for by_kind in sets for _, names in by_kind for name in names),
-    }
-
-
 def _section(raw: Mapping[str, object], name: str) -> Mapping[str, object]:
-    """The *name* section of a symbol table as the mapping it has to be, empty where it is absent or null.
+    """The *name* section of a symbol table as a mapping, empty where it is absent or null.
 
     Raises:
         SchemaError: The section is something else, such as a list.

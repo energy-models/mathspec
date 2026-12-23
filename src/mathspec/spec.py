@@ -36,9 +36,8 @@ from pydantic import (
 )
 
 from mathspec._frozen import Frozen
-from mathspec._grammar import NAME, NAME_RULE, is_lexical_name
+from mathspec._grammar import BUILTIN_NAMES, NAME, NAME_RULE, OPERATOR_NAMES, is_lexical_name
 from mathspec._messages import schema_error
-from mathspec._operators import BUILTIN_NAMES, OPERATOR_NAMES
 from mathspec.errors import did_you_mean
 from mathspec.program import (
     ConstraintSense,
@@ -133,12 +132,7 @@ def is_name(text: str) -> bool:
 
 
 class _StrictSpec(BaseModel):
-    """Base for every part of a spec: unknown keys are an error, not a shrug.
-
-    A misspelled optional key would otherwise be dropped and its entry
-    fall back to a default — ``boundz:`` leaves the variable unbounded,
-    ``wher:`` leaves it unmasked — loading a spec the file does not describe.
-    """
+    """Base for every part of a spec: unknown keys are an error, since a misspelt optional key would fall back to a default."""
 
     model_config = ConfigDict(extra='forbid', frozen=True)
 
@@ -146,21 +140,13 @@ class _StrictSpec(BaseModel):
 
     @model_serializer(mode='wrap')
     def _set_fields(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
-        """The fields the input set, a default it wrote out included, so a spec writes back what its file wrote.
-
-        The canonical form dumps with ``exclude_defaults``, which leaves a
-        default out whether the input set it or not.
-        """
+        """The fields the input set, a default it wrote out included, so a spec writes back what its file wrote."""
         return _as_set(self, cast('dict[str, object]', handler(self)))
 
     @model_validator(mode='before')
     @classmethod
-    def _reject_unknown_keys(cls, data: object) -> object:
-        """Name the near-miss, which is what a typo actually needs.
-
-        pydantic's own ``extra='forbid'`` is the backstop; this runs first
-        only for the wording.
-        """
+    def _check_unknown_keys(cls, data: object) -> object:
+        """Name the near miss; pydantic's own ``extra='forbid'`` is the backstop."""
         if not isinstance(data, dict):
             return data
         known = set(cls.model_fields)
@@ -191,29 +177,14 @@ _MISSING_SCHEMA: dict[str, object] = {
     ],
 }
 
-_VARIABLE_MISSING_SCHEMA: dict[str, object] = {'anyOf': [{'enum': ['absent']}, {'type': 'number'}]}
-
-_WORDS = ', '.join(get_args(LabelMissing))
-
 
 def _as_set(model: BaseModel, written: dict[str, object]) -> dict[str, object]:
-    """*written* cut to the fields *model*'s input set, less a null and an empty mapping, which say nothing.
-
-    An entry is a value inside a field rather than a field, so ``generator:
-    {}`` and ``generator: {description: null}`` both stay as ``{}``.
-    """
+    """*written* cut to the fields *model*'s input set, less a null and an empty mapping, which say nothing."""
     return {
         key: value
         for key, value in written.items()
         if key in model.model_fields_set and value is not None and value != {}
     }
-
-
-def _aliased(dimensions: Mapping[object, object], name: object) -> object:
-    """The dimension *name* is an alias of in the raw *dimensions*, or *name* where it is no alias."""
-    entry = dimensions.get(name)
-    alias = entry.get('alias') if isinstance(entry, Mapping) else None
-    return alias or name
 
 
 def _as_yaml(v: object) -> str:
@@ -226,21 +197,14 @@ def _missing_null(kind: str, rewrite: str) -> ValueError:
     return ValueError(f'missing: null on {kind} says nothing. {rewrite}')
 
 
-_FORMULATIONS: tuple[Formulation, ...] = ('piecewise', 'sos')
-
-
-def _also_written_as(
+def _shorthand_schema(
     core_schema: CoreSchema, handler: GetJsonSchemaHandler, shorthand: Mapping[str, object]
 ) -> dict[str, object]:
     """The entry's own schema, widened to a *shorthand* its before-validator takes.
 
-    A ``mode='before'`` rewrite is invisible to pydantic, which generates the
-    schema from the post-rewrite fields alone, so the shorthand has to be added
-    back by hand or an editor red-squiggles the form the file is written in.
-
-    ``handler`` returns the definition itself on most versions and a ``$ref``
-    to it on pydantic 2.10; the ref is followed, because an ``anyOf`` branch
-    pointing at its own entry is a loop with the mapping form unreachable.
+    pydantic generates the schema from the post-rewrite fields alone, so the
+    shorthand is added back. ``handler`` may return a ``$ref``, which is
+    followed, since a branch pointing at its own entry is a loop.
     """
     generated = handler(core_schema)
     if set(generated) == {'$ref'}:
@@ -282,7 +246,7 @@ class MappingSpec(_StrictSpec):
 
     @field_validator('missing', mode='before')
     @classmethod
-    def _refused_or_absent(cls, v: object) -> object:
+    def _missing(cls, v: object) -> object:
         """A label is data, so no value fills a gap in a mapping."""
         if v is None:
             raise _missing_null(
@@ -345,14 +309,14 @@ class DimensionSpec(_StrictSpec):
 
     @field_validator('over', mode='after')
     @classmethod
-    def _lists_a_member(cls, v: object) -> object:
+    def _over(cls, v: object) -> object:
         if v is not None and not v:
             raise ValueError('lists no member. List at least one dimension, or leave `over:` out.')
         return v
 
     @field_validator('missing', mode='before')
     @classmethod
-    def _absent_or_refused(cls, v: object) -> object:
+    def _missing(cls, v: object) -> object:
         """A tuple is a label, so no value fills a combination the data leaves out."""
         if v not in get_args(LabelMissing):
             msg = (
@@ -363,32 +327,29 @@ class DimensionSpec(_StrictSpec):
         return v
 
     @model_validator(mode='after')
-    def _members_or_labels(self) -> Self:
-        """A label of a dimension with members is a tuple, so the keys that describe one plain label do not apply."""
+    def _check(self) -> Self:
+        """A label of a dimension with members is a tuple, so the keys that describe one plain label do not apply.
+
+        An alias has the labels of its dimension, so a key that would set its own is refused.
+        """
         if self.over is None:
             if 'missing' in self.model_fields_set:
                 raise ValueError(
                     '`missing:` is on a dimension without `over:`, and it states whether every combination of the '
                     'members needs a tuple. Delete `missing:`, or list the members under `over:`.'
                 )
-            return self
-        if self.ordered:
+        elif self.ordered:
             raise ValueError(
                 f'`ordered: true` is on a dimension with `over:`, and mathspec orders no dimension with members. '
                 f'Declare the entry that steps over {list(self.members)}, with `where:` this dimension, and '
                 f'declare the member it steps along `ordered: true`.'
             )
         for key in ('dtype', 'one_of'):
-            if key in self.model_fields_set and getattr(self, key) is not None:
+            if self.over is not None and key in self.model_fields_set and getattr(self, key) is not None:
                 raise ValueError(
                     f'`{key}:` is on a dimension with `over:`, where the label is the tuple of its members. Delete '
                     f'`{key}:` here, and write the {key}: of a member on that member.'
                 )
-        return self
-
-    @model_validator(mode='after')
-    def _alias_takes_the_rest(self) -> DimensionSpec:
-        """An alias has the labels of its dimension, so a key that would set its own is refused."""
         if self.alias is not None and (own := sorted(self.model_fields_set & {'dtype', 'one_of', 'ordered', 'over'})):
             listed = ', '.join(f'{key}:' for key in own)
             msg = (
@@ -400,12 +361,8 @@ class DimensionSpec(_StrictSpec):
 
     @field_validator('one_of', mode='before')
     @classmethod
-    def _strings_listed_once(cls, v: object, info: ValidationInfo[object]) -> object:
-        """A number or a flag in YAML is not the label its text spells, so it is refused rather than read as one.
-
-        The dtype is checked first, so ``dtype: int`` with int labels is told to
-        drop one_of rather than to quote labels that would then be refused.
-        """
+    def _one_of(cls, v: object, info: ValidationInfo[object]) -> object:
+        """A number or a flag in YAML is not the label its text spells, so it is refused; the dtype is checked first."""
         if v is not None and info.data.get('dtype', 'str') != 'str':
             raise ValueError(
                 f'is on a dimension of dtype {info.data["dtype"]}, and one_of takes only str labels. '
@@ -436,10 +393,10 @@ def _a_reading(v: object) -> object:
         )
         raise ValueError(msg)
     if isinstance(v, str) and v not in get_args(LabelMissing):
-        msg = f'missing is the string {v!r}. It takes {_WORDS}, or a value: a number, true or false.'
+        msg = f'missing is the string {v!r}. It takes refused, absent, or a value: a number, true or false.'
         raise ValueError(msg)
     if isinstance(v, float) and math.isnan(v):
-        msg = 'missing is nan, and a parameter has no nan value. Write a number, or one of ' + _WORDS + '.'
+        msg = 'missing is nan, and a parameter has no nan value. Write a number, or one of refused, absent.'
         raise ValueError(msg)
     return v
 
@@ -447,26 +404,6 @@ def _a_reading(v: object) -> object:
 def _on_dtype(v: object, dtype: object) -> object:
     """*v* as a float where *dtype* is ``float`` and *v* an integer, so a spec holds one number for ``1`` and ``1.0``."""
     return float(v) if dtype == 'float' and isinstance(v, int) and not isinstance(v, bool) else v
-
-
-def _misfit(v: ParameterReading, dtype: ParameterDtype, key: str | None) -> str | None:
-    """Why *v* cannot fill a row of a *dtype* column, or ``None`` where it can: a label has no value to fill.
-
-    *key* is the ``fill:`` label or the ``otherwise:`` that sets *v* in a reading
-    per label, and ``None`` for a plain ``missing:``.
-    """
-    shown = f'missing: {_as_yaml(v)}' if key is None else f'missing: {_as_yaml(v)} under {key}'
-    if dtype == 'str' and not isinstance(v, str):
-        return f'{shown} on a str parameter, which takes refused or absent. A label has no value to fill.'
-    if isinstance(v, str):
-        return None
-    if dtype == 'bool' and not isinstance(v, bool):
-        return f'{shown} on a bool parameter, which takes true or false.'
-    if dtype != 'bool' and isinstance(v, bool):
-        return f'{shown} on a {dtype} parameter, which takes a number. Write 1 or 0.'
-    if dtype == 'int' and isinstance(v, float):
-        return f'{shown} on an int parameter, which takes an integer. Write one, or declare dtype: float.'
-    return None
 
 
 def _a_label_reading(v: object) -> object:
@@ -515,7 +452,7 @@ class MissingBySpec(_StrictSpec):
 
     @field_validator('fill', mode='before')
     @classmethod
-    def _names_a_label(cls, v: object) -> object:
+    def _fill(cls, v: object) -> object:
         """A ``fill:`` with no label reads every missing row as ``otherwise:``, which a plain ``missing:`` says."""
         if v == {}:
             raise ValueError('lists no label. Name at least one, or write the reading itself as missing:.')
@@ -552,12 +489,8 @@ class ParameterSpec(_StrictSpec):
 
     @field_validator('missing', mode='before')
     @classmethod
-    def _a_mapping_is_by(cls, v: object, info: ValidationInfo[object]) -> object:
-        """A mapping is a [`MissingBySpec`][], so a refusal names the form written and not each form ``missing:`` takes.
-
-        A number on a float parameter loads as a float, in a mapping too, so ``1`` and ``1.0`` are one spec and write one
-        text.
-        """
+    def _missing(cls, v: object, info: ValidationInfo[object]) -> object:
+        """A mapping is a [`MissingBySpec`][], so a refusal names the form written; a number on a float parameter loads as a float."""
         dtype = info.data.get('dtype')
         if not isinstance(v, dict):
             return _on_dtype(_a_reading(v), dtype)
@@ -569,10 +502,23 @@ class ParameterSpec(_StrictSpec):
         return MissingBySpec.model_validate(by)
 
     @model_validator(mode='after')
-    def _a_value_fits_the_dtype(self) -> ParameterSpec:
+    def _check(self) -> ParameterSpec:
         """A value fills rows of the column, so it has the column's dtype, and a label has none."""
-        keyed = self.missing.keyed if isinstance(self.missing, MissingBySpec) else [(None, self.missing)]
-        if msg := next(filter(None, (_misfit(v, self.dtype, key) for key, v in keyed)), None):
+        dtype = self.dtype
+        for key, v in self.missing.keyed if isinstance(self.missing, MissingBySpec) else [(None, self.missing)]:
+            shown = f'missing: {_as_yaml(v)}' if key is None else f'missing: {_as_yaml(v)} under {key}'
+            if dtype == 'str' and not isinstance(v, str):
+                msg = f'{shown} on a str parameter, which takes refused or absent. A label has no value to fill.'
+            elif isinstance(v, str):
+                continue
+            elif dtype == 'bool' and not isinstance(v, bool):
+                msg = f'{shown} on a bool parameter, which takes true or false.'
+            elif dtype != 'bool' and isinstance(v, bool):
+                msg = f'{shown} on a {dtype} parameter, which takes a number. Write 1 or 0.'
+            elif dtype == 'int' and isinstance(v, float):
+                msg = f'{shown} on an int parameter, which takes an integer. Write one, or declare dtype: float.'
+            else:
+                continue
             raise ValueError(msg)
         return self
 
@@ -597,7 +543,7 @@ class BoundsSpec(_StrictSpec):
 
     @field_validator('lower', 'upper', mode='before')
     @classmethod
-    def _a_number_or_a_name(cls, v: object, info: ValidationInfo[object]) -> object:
+    def _bound(cls, v: object, info: ValidationInfo[object]) -> object:
         if isinstance(v, bool):
             msg = f'bounds.{info.field_name} is a boolean. Write a number or a parameter name.'
             raise ValueError(msg)
@@ -610,7 +556,7 @@ class BoundsSpec(_StrictSpec):
         return v
 
     @model_validator(mode='after')
-    def _literals_do_not_cross(self) -> BoundsSpec:
+    def _check(self) -> BoundsSpec:
         """Two numbers that leave no value between them are refused; a named bound is data."""
         if isinstance(self.lower, float) and isinstance(self.upper, float) and self.lower > self.upper:
             msg = (
@@ -630,18 +576,19 @@ class VariableSpec(_StrictSpec):
     where: str | None = None
     bounds: BoundsSpec = BoundsSpec()
     domain: VariableDomain = 'continuous'
-    missing: Annotated[Literal['absent'] | float, WithJsonSchema(_VARIABLE_MISSING_SCHEMA)] = 'absent'
+    missing: Annotated[
+        Literal['absent'] | float, WithJsonSchema({'anyOf': [{'enum': ['absent']}, {'type': 'number'}]})
+    ] = 'absent'
     description: str | None = None
 
     @field_validator('missing', mode='before')
     @classmethod
-    def _absent_or_a_number(cls, v: object, info: ValidationInfo[object]) -> object:
+    def _missing(cls, v: object, info: ValidationInfo[object]) -> object:
         """A variable has no data, so ``refused`` does not apply to it, and only a finite number can stand for it.
 
-        The number stands for the variable where its mask leaves it out, so a mask must leave something out. The number
-        lies in the variable's domain. The bounds hold only inside the mask, so the number may lie outside them. It
-        loads as a float, as a bound does, so ``0`` and ``0.0`` are one spec. The checks run on the number as written,
-        so a refusal quotes it, and skip a ``where:`` or ``domain:`` that failed to load.
+        The number stands for the variable where its mask leaves it out, so a mask
+        must leave something out, and the number lies in the variable's domain. It
+        loads as a float, as a bound does.
         """
         if v is None:
             raise _missing_null('a variable', 'Write a number, or leave the key out for absent.')
@@ -669,10 +616,8 @@ class VariableSpec(_StrictSpec):
 class _GivenEntrySpec(_StrictSpec):
     """Base for a ``given:`` entry, which writes the fields its file wrote and no more.
 
-    A reading may say less than the entry it reads, so a field left out is no
-    claim, where the same field at its default is one. Writing the default out
-    would make ``to_spec(spec.to_dict())`` read the name as saying more than
-    the file did, and [`merge`][mathspec.merge] would compare that instead.
+    A field left out is no claim, where the same field at its default is one,
+    and [`merge`][mathspec.merge] compares what the file said.
     """
 
 
@@ -815,7 +760,7 @@ class MacroSpec(_StrictSpec):
     description: str | None = None
 
     @model_validator(mode='after')
-    def _check_formals(self) -> MacroSpec:
+    def _check(self) -> MacroSpec:
         formals = [*self.args, *self.kwargs]
         if twice := sorted({formal for formal in formals if formals.count(formal) > 1}):
             msg = f'formal {twice[0]!r} is named twice. Give each formal its own name.'
@@ -827,11 +772,7 @@ class MacroSpec(_StrictSpec):
 
 
 def _number_is_an_expression(value: object) -> object:
-    """``expression: 0`` is how a file writes a constant — YAML reads it as an int.
-
-    Booleans are left to fail: ``true`` is not arithmetic, and an error naming
-    the type reads better than one naming ``'True'``.
-    """
+    """``expression: 0`` is how a file writes a constant, which YAML reads as an int; a boolean is left to fail."""
     return str(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else value
 
 
@@ -905,11 +846,11 @@ class ExpressionSpec(_StrictSpec):
 
     @model_validator(mode='before')
     @classmethod
-    def _from_string(cls, data: object) -> object:
+    def _read(cls, data: object) -> object:
         return {'expression': data} if isinstance(data, str) else data
 
     @model_validator(mode='after')
-    def _one_form_or_the_other(self) -> Self:
+    def _check(self) -> Self:
         """One ``expression:``, or ``cases:`` with the ``otherwise:`` and ``dims:`` they need."""
         if self.cases and self.expression is not None:
             msg = 'the named expression has both `expression:` and `cases:`. Keep one of them.'
@@ -935,7 +876,7 @@ class ExpressionSpec(_StrictSpec):
     @override
     def __get_pydantic_json_schema__(cls, core_schema: CoreSchema, handler: GetJsonSchemaHandler) -> dict[str, object]:
         """The published schema admits the bare string the one-line form is written as."""
-        return _also_written_as(core_schema, handler, {'type': 'string'})
+        return _shorthand_schema(core_schema, handler, {'type': 'string'})
 
     @model_serializer
     def _as_written(self) -> str | dict[str, object]:
@@ -983,14 +924,14 @@ class ConditionSpec(_StrictSpec):
 
     @model_validator(mode='before')
     @classmethod
-    def _from_string(cls, data: object) -> object:
+    def _read(cls, data: object) -> object:
         return {'condition': data} if isinstance(data, str) else data
 
     @classmethod
     @override
     def __get_pydantic_json_schema__(cls, core_schema: CoreSchema, handler: GetJsonSchemaHandler) -> dict[str, object]:
         """The published schema admits the bare string the one-line form is written as."""
-        return _also_written_as(core_schema, handler, {'type': 'string'})
+        return _shorthand_schema(core_schema, handler, {'type': 'string'})
 
     @model_serializer
     def _as_written(self) -> str | dict[str, object]:
@@ -1032,14 +973,14 @@ class AssumptionSpec(_StrictSpec):
 
     @model_validator(mode='before')
     @classmethod
-    def _from_string(cls, data: object) -> object:
+    def _read(cls, data: object) -> object:
         return {'holds': data} if isinstance(data, str) else data
 
     @classmethod
     @override
     def __get_pydantic_json_schema__(cls, core_schema: CoreSchema, handler: GetJsonSchemaHandler) -> dict[str, object]:
         """The published schema admits the bare string the one-line form is written as."""
-        return _also_written_as(core_schema, handler, {'type': 'string'})
+        return _shorthand_schema(core_schema, handler, {'type': 'string'})
 
     @model_serializer
     def _as_written(self) -> str | dict[str, object]:
@@ -1082,7 +1023,7 @@ class PiecewiseLinkSpec(_StrictSpec):
 
     @model_validator(mode='before')
     @classmethod
-    def _from_list(cls, data: object) -> object:
+    def _read(cls, data: object) -> object:
         if isinstance(data, list):
             if not 2 <= len(data) <= 3:
                 msg = f'each link is [expression, values] or [expression, values, sign], got {data!r}.'
@@ -1095,7 +1036,7 @@ class PiecewiseLinkSpec(_StrictSpec):
     def __get_pydantic_json_schema__(cls, core_schema: CoreSchema, handler: GetJsonSchemaHandler) -> dict[str, object]:
         """The published schema admits the ``[expression, values, sign?]`` form every link is written as."""
         list_form = {'type': 'array', 'items': {'type': 'string'}, 'minItems': 2, 'maxItems': 3}
-        return _also_written_as(core_schema, handler, list_form)
+        return _shorthand_schema(core_schema, handler, list_form)
 
     @model_serializer
     def _as_written(self) -> list[str] | dict[str, str]:
@@ -1112,20 +1053,6 @@ _PIECEWISE_METHODS = {
     'incremental': 'a filled fraction per segment, each filled only once the one before it is full, ordered by a binary',
     'convex': 'nothing, so the weights range over the hull, which is a pure LP',
     'lp': 'no weights, but one row per segment line, plus the two rows holding the domain',
-}
-
-
-_TWO_LINKS = {
-    'lp': 'It states the curve as its segment lines, and a line is one quantity against another.',
-    'convex': (
-        'It relaxes the weights onto the hull, which is exact only in the direction of the sign on the '
-        'bounded link, and with more than two links there is no single direction to check.'
-    ),
-}
-
-_NO_WALK = {
-    'lp': 'A segment line has one x quantity, and a walked link is one quantity at many coordinates.',
-    'convex': 'It checks one values parameter against another, and a walk puts them over different dimensions.',
 }
 
 
@@ -1181,7 +1108,7 @@ class PiecewiseSpec(_StrictSpec):
 
     @model_validator(mode='before')
     @classmethod
-    def _check_dims(cls, data: object) -> object:
+    def _read(cls, data: object) -> object:
         if isinstance(data, dict) and data.get('dims') is None:
             msg = (
                 'a piecewise entry declares dims:, the dimensions with one curve per coordinate, as a variable '
@@ -1193,7 +1120,7 @@ class PiecewiseSpec(_StrictSpec):
 
     @field_validator('method', mode='wrap')
     @classmethod
-    def _check_method(cls, v: object, handler: ValidatorFunctionWrapHandler) -> PiecewiseMethod:
+    def _method(cls, v: object, handler: ValidatorFunctionWrapHandler) -> PiecewiseMethod:
         try:
             return cast('PiecewiseMethod', handler(v))
         except ValidationError:
@@ -1202,17 +1129,28 @@ class PiecewiseSpec(_StrictSpec):
             raise ValueError(msg) from None
 
     @model_validator(mode='after')
-    def _check_method_shape(self) -> PiecewiseSpec:
+    def _check(self) -> PiecewiseSpec:
         walked = [key for key, link in self.links.items() if link.walks]
         if walked and self.method in ('convex', 'lp'):
+            why = (
+                'A segment line has one x quantity, and a walked link is one quantity at many coordinates.'
+                if self.method == 'lp'
+                else 'It checks one values parameter against another, and a walk puts them over different dimensions.'
+            )
             msg = (
                 f"method: {self.method} does not take a link that walks a mapping (link '{walked[0]}'). "
-                f'{_NO_WALK[self.method]} Use method: adjacency, sos2 or incremental.'
+                f'{why} Use method: adjacency, sos2 or incremental.'
             )
             raise ValueError(msg)
         if self.method in ('convex', 'lp') and len(self.links) != 2:
+            why = (
+                'It states the curve as its segment lines, and a line is one quantity against another.'
+                if self.method == 'lp'
+                else 'It relaxes the weights onto the hull, which is exact only in the direction of the sign on the '
+                'bounded link, and with more than two links there is no single direction to check.'
+            )
             msg = (
-                f'method: {self.method} takes exactly two links. {_TWO_LINKS[self.method]} Write two links, or use '
+                f'method: {self.method} takes exactly two links. {why} Write two links, or use '
                 f'method: adjacency, sos2 or incremental.'
             )
             raise ValueError(msg)
@@ -1226,7 +1164,7 @@ class PiecewiseSpec(_StrictSpec):
 
     @field_validator('links')
     @classmethod
-    def _check_links(cls, v: Frozen[str, PiecewiseLinkSpec]) -> Frozen[str, PiecewiseLinkSpec]:
+    def _links(cls, v: Frozen[str, PiecewiseLinkSpec]) -> Frozen[str, PiecewiseLinkSpec]:
         if unnamed := [key for key in v if not re.fullmatch(NAME, key)]:
             msg = (
                 f'links: {unnamed} {"is" if len(unnamed) == 1 else "are"} not a name. The name of a link is part of '
@@ -1247,9 +1185,6 @@ class PiecewiseSpec(_StrictSpec):
             )
             raise ValueError(msg)
         return v
-
-
-_SOS_TYPES = frozenset(get_args(SosType))
 
 
 class SosSpec(_StrictSpec):
@@ -1278,8 +1213,8 @@ class SosSpec(_StrictSpec):
 
     @field_validator('type', mode='wrap')
     @classmethod
-    def _check_type(cls, v: object, handler: ValidatorFunctionWrapHandler) -> SosType:
-        orders = ' or '.join(str(t) for t in sorted(_SOS_TYPES))
+    def _type(cls, v: object, handler: ValidatorFunctionWrapHandler) -> SosType:
+        orders = ' or '.join(str(t) for t in sorted(get_args(SosType)))
         msg = f'sos type is {v!r}. Write type: {orders}.'
         if type(v) is not int:  # True == 1 == 1.0, and a set of order True is nothing
             raise ValueError(msg)
@@ -1391,7 +1326,7 @@ class Spec(_StrictSpec):
 
     @field_validator('mappings', mode='before')
     @classmethod
-    def _dim_is_written(cls, v: object) -> object:
+    def _mappings(cls, v: object) -> object:
         """A mapping always writes ``dim:``, so a bare dimension name gets the entry it stands for."""
         if not isinstance(v, dict):
             return v
@@ -1407,7 +1342,7 @@ class Spec(_StrictSpec):
 
     @field_validator('version')
     @classmethod
-    def _check_version(cls, v: int) -> int:
+    def _version(cls, v: int) -> int:
         """Refuse a surface this reader does not know — never interpret it."""
         if v in SUPPORTED_VERSIONS:
             return v
@@ -1422,13 +1357,8 @@ class Spec(_StrictSpec):
 
     @model_validator(mode='before')
     @classmethod
-    def _members_listed(cls, data: object) -> object:
-        """A member is named after its dimension, so one dimension twice is an alias and the dimension, not two roles.
-
-        The rewrite of a mapping under ``over:`` declares an alias of what each
-        value is, since an alias of an alias is refused, so the check reads
-        every dimension the file declares.
-        """
+    def _read(cls, data: object) -> object:
+        """A member is named after its dimension, so one dimension twice is an alias and the dimension, not two roles."""
         dimensions = data.get('dimensions') if isinstance(data, Mapping) else None
         if not isinstance(dimensions, Mapping):
             return data
@@ -1438,8 +1368,9 @@ class Spec(_StrictSpec):
             if not isinstance(over, Mapping):
                 continue
             mapping = cast('Mapping[object, object]', over)
+            alias_of = {d: e.get('alias') for d, e in declared.items() if isinstance(e, Mapping)}
             aliases = ', '.join(
-                f'{role}: {{alias: {_aliased(declared, dim)}}}' for role, dim in mapping.items() if role != dim
+                f'{role}: {{alias: {alias_of.get(dim) or dim}}}' for role, dim in mapping.items() if role != dim
             )
             names = f'over: [{", ".join(map(str, mapping))}]'
             rewrite = (
@@ -1453,14 +1384,12 @@ class Spec(_StrictSpec):
         return data
 
     @model_serializer(mode='wrap')
-    def _drop_absence(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
-        """Absence is not serialised: a null, an empty mapping, a section declaring nothing, each part dropping its own.
+    @override
+    def _set_fields(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+        """Absence is not serialised: a null, an empty mapping, a section declaring nothing.
 
-        An empty list stays, being a value rather than an absence (``dims:
-        []`` is a scalar). On the serializer so that ``model_dump``,
-        [`to_dict`][] and [`to_yaml`][] agree. ``version`` is written whether
-        the file wrote it or not, so a written file states the language it is
-        read in.
+        An empty list stays (``dims: []`` is a scalar), and ``version`` is always
+        written, so a written file states the language it is read in.
         """
         return {'version': self.version, **_as_set(self, cast('dict[str, object]', handler(self)))}
 
@@ -1485,7 +1414,7 @@ class Spec(_StrictSpec):
                 being a different string.
         """
         if canonical:
-            from mathspec._canonical import canonical_yaml
+            from mathspec._yaml import canonical_yaml
 
             return canonical_yaml(self)
         from mathspec._yaml import dump_yaml
@@ -1519,9 +1448,13 @@ class Spec(_StrictSpec):
         Raises:
             ValueError: *kinds* names something that is not a formulation.
         """
-        wanted = _formulations(kinds)
-        from mathspec._piecewise import expand_piecewise
-        from mathspec._sos import expand_sets
+        every = get_args(Formulation)
+        if unknown := [kind for kind in kinds if kind not in every]:
+            spelled = ' and '.join(repr(kind) for kind in every)
+            msg = f'{unknown[0]!r} is not a formulation. Expand {spelled}, or pass none of them for every one.'
+            raise ValueError(msg)
+        wanted = [kind for kind in every if not kinds or kind in kinds]
+        from mathspec._piecewise import expand_piecewise, expand_sets
 
         expanded = expand_piecewise(self) if 'piecewise' in wanted else self
         if 'sos' in wanted and expanded.sos:
@@ -1529,14 +1462,10 @@ class Spec(_StrictSpec):
         return expanded
 
     @model_validator(mode='after')
-    def _names_are_names(self) -> Spec:
+    def _check(self) -> Spec:
         """Every entry is keyed by something an expression could write as a name.
 
-        Read off the spec's own mappings rather than a list of sections, so a
-        section added later cannot be forgotten here — every mapping a Spec
-        carries is keyed by an entry name. ``given:`` nests its five
-        mappings one level down, so they are read off [`GivenSpec`][] the
-        same way.
+        Then every rule that reads across entries, and every expression and condition.
         """
         sections = [*self, *((f'given: {kind}', group) for kind, group in self.given)]
         errors = [
@@ -1548,29 +1477,5 @@ class Spec(_StrictSpec):
         ]
         if errors:
             raise ValueError('\n'.join(errors))
-
-        return self
-
-    @model_validator(mode='after')
-    def _lower(self) -> Spec:
-        """Every rule that reads across entries, then every expression and condition.
-
-        A fault in a curve's link is named against the link the file wrote. The
-        rows a curve states are held to the language when [`expand`][]
-        writes them out, since an expansion is a spec like any other.
-        """
         _ = self.program
         return self
-
-
-def _formulations(asked: tuple[str, ...]) -> tuple[Formulation, ...]:
-    """What *asked* names, in ``_FORMULATIONS`` order — all of them where it names none.
-
-    Raises:
-        ValueError: A name that is not a formulation.
-    """
-    if unknown := [kind for kind in asked if kind not in _FORMULATIONS]:
-        spelled = ' and '.join(repr(kind) for kind in _FORMULATIONS)
-        msg = f'{unknown[0]!r} is not a formulation. Expand {spelled}, or pass none of them for every one.'
-        raise ValueError(msg)
-    return tuple(kind for kind in _FORMULATIONS if not asked or kind in asked)
