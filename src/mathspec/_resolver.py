@@ -349,11 +349,11 @@ class Resolver:
             case 'variable':
                 return VariableReference(node.name, dims=self.ns.leaf_dims[node.name])
             case 'parameter':
-                dtype = self.ns.dtypes.get(node.name)
-                if dtype is not None and dtype not in NUMERIC_DTYPES:
+                dtype = cast('ParameterDtype', self.ns.dtypes[node.name])
+                if dtype not in NUMERIC_DTYPES:
                     self.errors.append(not_a_number(node.name, dtype, self.context))
                     return None
-                return ParameterReference(node.name, dims=self.ns.leaf_dims[node.name])
+                return ParameterReference(node.name, dims=self.ns.leaf_dims[node.name], dtype=dtype)
             case 'dimension':
                 self.errors.append(
                     f"{self.context}: '{node.name}' is a dimension, and a dimension is "

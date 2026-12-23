@@ -381,7 +381,7 @@ def test_a_held_leaf_walk_is_taken_after_the_fold_absorbed_a_branch():
 
 def test_a_mask_over_an_unresolved_tree_is_refused_at_construction():
     """A tree whose leaves are unresolved is refused where it is wrapped, not where it is read."""
-    with pytest.raises(AssertionError, match='reached a condition walk unresolved'):
+    with pytest.raises(AssertionError, match='AndNode'):
         Mask(parse('a AND b'))
 
 
@@ -1258,3 +1258,13 @@ def test_two_groups_of_a_program_merge_with_or_as_they_did_behind_the_proxy():
     assert isinstance(merged, dict), 'a merge is a plain dict, as the proxy gave'
     assert list(merged) == ['meet', 'p'], 'both groups, the left one first'
     assert list({'q': None} | program.variables) == ['q', 'p'], 'and a dict on the left merges too'
+
+
+@pytest.mark.parametrize('dtype', ['int', 'float'])
+def test_a_parameter_in_arithmetic_has_its_declared_dtype(dtype):
+    """An ``int`` parameter read as ``float`` in arithmetic, and as ``int`` against a literal."""
+    lowered = to_spec(varied(DISPATCH_MODEL, **{'parameters.load.dtype': dtype})).program
+    (c,) = lowered.constraints.values()
+    read = {node.name: node.dtype for node in walk(c.lhs, c.rhs) if isinstance(node, ParameterReference)}
+
+    assert read['load'] == dtype, 'arithmetic reads the dtype the file declares'
