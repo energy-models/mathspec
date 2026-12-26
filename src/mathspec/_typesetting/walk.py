@@ -586,8 +586,7 @@ class Walk:
             return symbol
         if (partition := node.partition) is not None:
             for column in partition.grouped:
-                if partition.dim(column) not in node.dims:
-                    ctx = ctx.looked_up(partition.dim(column), self._partition_read(partition, column, ctx))
+                ctx = ctx.looked_up(partition.dim(column), self._partition_read(partition, column, ctx))
         return ctx.indexed(symbol, list(dims))
 
     def _narrowed(self, dims: list[str], mask: Mask | None) -> tuple[list[DimensionTableDefined], list[Condition]]:

@@ -361,7 +361,9 @@ def _check_named_amount(
 ) -> None:
     """The rules of an ``offset=`` or ``window=`` naming a parameter that need the operand's dims; resolution holds it to its dtype.
 
-    An offset may not vary along the dimension it moves along. A width may, because each row has one window.
+    An offset may not vary along the dimension it moves along. A width may, because each row has one window,
+    unless a group column of ``within=`` is over a dimension of both the width and the operand: then the
+    row and its group are two positions to read the width at.
     """
     kwarg, amount = ('offset', node.offset) if isinstance(node, Translate) else ('window', node.width)
     if not isinstance(amount, str):
@@ -375,6 +377,12 @@ def _check_named_amount(
     groups = (
         frozenset(node.partition.dim(v) for v in node.partition.grouped) if node.partition is not None else frozenset()
     )
+    if node.along in declared.dims and (twice := sorted(frozenset(declared.dims) & inner & groups)):
+        raise DimensionError(
+            f"{context}: {verb}({kwarg}={amount}): '{amount}' varies along '{node.along}' and over {twice}, which "
+            f'the expression carries and within= groups into, so the row and its group each give one. Declare '
+            f"'{amount}' over dims without {twice}, or group by a mapping into another dimension."
+        )
     if stray := sorted(frozenset(declared.dims) - inner - groups):
         raise DimensionError(
             f"{context}: {verb}({kwarg}={amount}): '{amount}' varies over {stray}, which the expression does "

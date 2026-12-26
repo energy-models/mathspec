@@ -36,7 +36,7 @@ A file cannot add an operator, and only
 | `shift(array, along=dim, offset=p, edge=…)`                | The result is the value `p` positions earlier, with `p` an integer parameter read per entity                                                                                |
 | `shift(array, along=dim, offset=n, within=dimension[c])`    | The result is the value `n` positions earlier inside each group that column `c` of the dimension table of `dimension` makes. Neighbours, edges and a wrap all belong to that group                 |
 | `sum_back(array, along=dim, window=n)`                     | The result is the sum of the last `n` positions along `dim`, ending at the position being written                                                                           |
-| `sum_back(array, along=dim, window=p)`                     | The result is the sum of the last `p` positions, with `p` an integer parameter read per entity                                                                              |
+| `sum_back(array, along=dim, window=p)`                     | The result is the sum of the last `p` positions, with `p` an integer parameter read per row                                                                                 |
 | `sum_back(array, along=dim, window=p, edge='wrap')`        | Instead of stopping short at its start, the window reaches around the dimension                                                                               |
 | `sum_back(array, along=dim, window=n, within=dimension[c])` | The window stays inside each group that column `c` of the dimension table of `dimension` makes                                                                                       |
 
@@ -550,9 +550,9 @@ declared over `[unit, hour]`, the window that ends at hour `h` has the length
 \sum_{h' \in \mathcal{H} \,:\, 0 \le h - h' < \mathrm{min\_up}_{h,u}} \mathit{started}_{h',u} \le \mathit{on}_{h,u} \qquad \forall\, h \in \mathcal{H},\ u \in \mathcal{U}
 ```
 
-Use such a window where the positions are not equally long. If some positions
-last two hours and others one, a minimum up time of four hours is a different
-number of positions at each of them.
+With a [`within=`](#within), such a width may also vary over the dimension that
+the column groups into, unless the expression has that dimension. A row and its
+group could then have different labels, so mathspec refuses the file at load.
 
 Without `edge=`, a window that reaches past the start of the dimension is
 **short**, and no row is lost. `edge=` takes `'wrap'` or nothing, and `'wrap'` makes the window reach

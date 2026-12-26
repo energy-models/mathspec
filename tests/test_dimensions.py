@@ -394,6 +394,12 @@ def test_a_bare_name_reaches_the_variable_a_dual_the_same_named_constraint():
             id='a-named-width-is-integral',
         ),
         pytest.param(
+            'sum_back(p, along=snapshot, window=horizon, within=snapshot[rep])',
+            DimensionError,
+            r"'horizon' varies along 'snapshot' and over \['snapshot'\]",
+            id='a-width-along-the-axis-is-not-read-at-the-row-and-at-its-group',
+        ),
+        pytest.param(
             "shift(p, along=snapshot, offset=-spinup, edge='wrap')",
             SchemaError,
             r'negates a named offset',
