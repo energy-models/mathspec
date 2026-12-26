@@ -359,12 +359,15 @@ def _check_joined(call: str, use: JoinColumns | Partition, inner: frozenset[str]
 def _check_named_amount(
     node: Translate | WindowSum, verb: str, inner: frozenset[str], spec: Spec, context: str
 ) -> None:
-    """The two rules of an ``offset=`` or ``window=`` naming a parameter that need the operand's dims; resolution holds it to its dtype."""
+    """The rules of an ``offset=`` or ``window=`` naming a parameter that need the operand's dims; resolution holds it to its dtype.
+
+    An offset may not vary along the dimension it moves along. A width may, because each row has one window.
+    """
     kwarg, amount = ('offset', node.offset) if isinstance(node, Translate) else ('window', node.width)
     if not isinstance(amount, str):
         return
     declared = {**spec.parameters, **spec.given.parameters}[amount]
-    if node.along in declared.dims:
+    if isinstance(node, Translate) and node.along in declared.dims:
         raise DimensionError(
             f"{context}: {verb}({kwarg}={amount}) steps along '{node.along}', and '{amount}' is declared over "
             f"{sorted(declared.dims)}. Declare '{amount}' over dims without '{node.along}'."

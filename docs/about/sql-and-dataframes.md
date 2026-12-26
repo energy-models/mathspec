@@ -139,7 +139,7 @@ exact except in four cases:
   takes the value of the last. In `sum_back`, a window that reaches past the
   start continues from the end of the dimension.
 - A `window=` given as a parameter, such as `window=min_up`, has no frame form.
-  Each entity then has its own window length, and a SQL frame takes a
+  Each row then has its own window length, and a SQL frame takes a
   constant. Write it as a self-join on the positions from `d - min_up + 1` to
   `d`.
 - `within=D[c]` adds the group to the partition. After a join with `D`,

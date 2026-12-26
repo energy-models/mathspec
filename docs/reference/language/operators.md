@@ -541,15 +541,18 @@ objective: { sense: minimize, expression: sum(on) }
 A unit that started in any of the last `min_up` hours must be on, and each unit
 has its own window length.
 
-A window given as a parameter is `dtype: int`, and does not vary along the
-dimension being summed. With `min_up` declared over `[unit, hour]`, mathspec
-prints:
+A window given as a parameter is `dtype: int`. It may vary along the dimension
+being summed, and the position being written then sets the length. With `min_up`
+declared over `[unit, hour]`, the window that ends at hour `h` has the length
+`min_up` at `h`:
 
-```text
-Constraint 'stays_up_its_own_time': sum_back(window=min_up) steps along 'hour', and 'min_up' is declared over ['hour', 'unit']. Declare 'min_up' over dims without 'hour'.
+```math
+\sum_{h' \in \mathcal{H} \,:\, 0 \le h - h' < \mathrm{min\_up}_{h,u}} \mathit{started}_{h',u} \le \mathit{on}_{h,u} \qquad \forall\, h \in \mathcal{H},\ u \in \mathcal{U}
 ```
 
-`min_up` then varies along `hour`, the dimension that the window runs along.
+Use such a window where the positions are not equally long. If some positions
+last two hours and others one, a minimum up time of four hours is a different
+number of positions at each of them.
 
 Without `edge=`, a window that reaches past the start of the dimension is
 **short**, and no row is lost. `edge=` takes `'wrap'` or nothing, and `'wrap'` makes the window reach

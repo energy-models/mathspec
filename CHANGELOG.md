@@ -12,6 +12,8 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 
 ## Upcoming version
 
+- feat(language): a window length varies along its axis ([#1169](https://github.com/energy-models/mathspec/pull/1169))
+
 ## 0.5.0a2 (2026-12-18)
 
 **This alpha will not load every file written for 0.5.0a1 or 0.4.x.**

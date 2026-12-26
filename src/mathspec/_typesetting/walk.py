@@ -519,7 +519,7 @@ class Walk:
         lag = f'{ctx.subscript(node.along)} {self._translation(step)} {source}'
         domain = (
             f'{source} {self._op("in")} {self.symbols.set[node.along]} {self._op("such_that")} '
-            f'0 {self._op("le")} {lag} {self._op("lt")} {self._width(node.width)}'
+            f'0 {self._op("le")} {lag} {self._op("lt")} {self._width(node, ctx)}'
         )
         body = self._reduction_body(node.operand, inner)
         return self.format.summation(domain, body), _PRECEDENCE['+']
@@ -569,17 +569,26 @@ class Walk:
         at = {r: self.symbols.index[partition.dim(r)] for r in (partition.along, *partition.joined)}
         return self._tuple([self._table_read(partition.name, partition.table, at, r) for r in partition.grouped])
 
-    def _width(self, width: int | str) -> str:
+    def _width(self, node: WindowSum, ctx: _Context) -> str:
         """``sum_back``'s ``window=``: a number, or a parameter's own symbol.
 
         Unsubscripted where it is named, as a translation's named offset is:
         the symbol identifies the parameter and the legend carries its dims,
         where repeating them inside a summation's domain crowds out the
-        condition that domain exists to state.
+        condition that domain exists to state. A width that varies along the
+        summed dimension keeps its subscript, which says that the row's
+        position sets it and not the summed one's.
         """
-        if isinstance(width, str):
-            return self.symbols.name[width]
-        return self._number(float(width))
+        if not isinstance(node.width, str):
+            return self._number(float(node.width))
+        symbol, dims = self.symbols.name[node.width], self._parameters[node.width].dims
+        if node.along not in dims:
+            return symbol
+        if (partition := node.partition) is not None:
+            for column in partition.grouped:
+                if partition.dim(column) not in node.dims:
+                    ctx = ctx.looked_up(partition.dim(column), self._partition_read(partition, column, ctx))
+        return ctx.indexed(symbol, list(dims))
 
     def _narrowed(self, dims: list[str], mask: Mask | None) -> tuple[list[DimensionTableDefined], list[Condition]]:
         """The dimensions with members that *mask* narrows *dims* to, and the conjuncts of *mask* left as conditions.
