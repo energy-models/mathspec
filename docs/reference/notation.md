@@ -65,6 +65,8 @@ parameters:
   link_eff: { dims: [generator, bus], where: "wiring[bus, generator]", missing: 1 }
   susceptance: { dims: [from_bus, bus], missing: 0 } # over one set twice, through its alias
   min_up: { dims: [generator], dtype: int }
+  reach: { dims: [snapshot, generator], dtype: int }
+  season_reach: { dims: [snapshot, season], dtype: int }
   eta: { dims: [generator] } # a Greek name that is *given*, so the rule wins and it prints as the word
   lead: { dims: [generator], dtype: int }
   budget: { dims: [] } # scalar: the legend says so rather than printing an empty product
@@ -112,6 +114,8 @@ parameters:
 | $`\mathrm{min\_up}`$ | `min_up` over $`\mathcal{G}`$ |
 | $`\mathrm{p}^{\mathrm{max}}`$ | `p_max` over $`\mathcal{G}`$, $`1000`$ where the data has no row |
 | $`\mathrm{p}^{\mathrm{min}}`$ | `p_min` over $`\mathcal{G}`$ |
+| $`\mathrm{reach}`$ | `reach` over $`\mathcal{G} \times \mathcal{T}`$ |
+| $`\mathrm{season\_reach}`$ | `season_reach` over $`\mathcal{S} \times \mathcal{T}`$ |
 | $`\mathrm{susceptance}`$ | `susceptance` over $`\mathcal{U} \times \mathcal{U}`$, $`0`$ where the data has no row |
 | $`\mathrm{tech\_cap}`$ | `tech_cap` over $`\mathcal{U} \times \mathcal{E}`$, `absent` where the data has no row |
 | $`\mathrm{zone\_cap}`$ | `zone_cap` over $`\mathcal{Z}`$, `absent` where the data has no row |
@@ -1172,6 +1176,21 @@ constraints:
 \sum_{t' \in \mathcal{T} \,:\, 0 \le t \ominus t' < \mathrm{min\_up}} \mathit{on}_{g,t'} \le \mathit{units}_{g} \qquad \forall\, g \in \mathcal{G},\ t \in \mathcal{T}
 ```
 
+#### Window with a width that varies along its dimension
+
+a width that varies along the summed axis, so it keeps its subscript
+
+```yaml
+constraints:
+  uneven_history:
+    dims: [snapshot, generator]
+    expression: sum_back(on, along=snapshot, window=reach) <= units
+```
+
+```math
+\sum_{t' \in \mathcal{T} \,:\, 0 \le t - t' < \mathrm{reach}_{g,t}} \mathit{on}_{g,t'} \le \mathit{units}_{g} \qquad \forall\, g \in \mathcal{G},\ t \in \mathcal{T}
+```
+
 #### Window within a group
 
 a window partitioned by a mapping: the group rides on the operator
@@ -1185,6 +1204,21 @@ constraints:
 
 ```math
 \sum_{t' \in \mathcal{T} \,:\, 0 \le t -^{\mathrm{season}(t)} t' < 3} \mathit{on}_{g,t'} \le \mathit{units}_{g} \qquad \forall\, g \in \mathcal{G},\ t \in \mathcal{T}
+```
+
+#### Window with a width that varies along its dimension and by group
+
+the same, over the group too, which the row reads through the mapping
+
+```yaml
+constraints:
+  uneven_season:
+    dims: [snapshot, generator]
+    expression: sum_back(on, along=snapshot, window=season_reach, within=snapshot[season]) <= units
+```
+
+```math
+\sum_{t' \in \mathcal{T} \,:\, 0 \le t -^{\mathrm{season}(t)} t' < \mathrm{season\_reach}_{\mathrm{season}(t),t}} \mathit{on}_{g,t'} \le \mathit{units}_{g} \qquad \forall\, g \in \mathcal{G},\ t \in \mathcal{T}
 ```
 
 ### Piecewise curves
