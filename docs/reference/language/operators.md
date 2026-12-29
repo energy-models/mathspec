@@ -465,7 +465,7 @@ For each technology, the shift takes `order` `lead` months back, and
 $`m \boxminus_{0} k`$ is $`m-k`$ with `0` past the edge.
 
 mathspec refuses the
-file at load for any of four faults of the parameter. With `lead` declared
+file at load for any of five faults of the parameter. With `lead` declared
 `dtype: float`, mathspec prints:
 
 ```text
@@ -496,6 +496,20 @@ Constraint 'arrives_after_its_lead': shift(offset=lead): 'lead' varies over ['pe
 ```
 
 `period` is neither a dimension of `order` nor a group of a `within=`.
+
+mathspec also refuses an offset over a dimension that is both. With `order`
+over `[technology, month, period]`, where `period` is when the contract was
+signed, and `lead` over `[period]`, mathspec prints:
+
+```text
+Constraint 'arrives_after_its_lead': shift(offset=lead): 'lead' varies over ['period'], which the expression carries and within= groups into, so the row and its group can give different offsets. Use an alias of ['period'] in the expression or in the mapping, and declare 'lead' over the one you mean.
+```
+
+A row then has two periods: when the contract was signed, and the period that
+the month is in. An [alias](dimensions.md#alias) gives each its own name. With
+`contract_period: { alias: period }` and `order` over
+`[technology, month, contract_period]`, `lead` over `[contract_period]` is the
+offset of the contract, and `lead` over `[period]` is the offset of the month.
 
 An offset may not negate the parameter, and with `offset=-lead` mathspec
 prints:
@@ -550,9 +564,9 @@ declared over `[unit, hour]`, the window that ends at hour `h` has the length
 \sum_{h' \in \mathcal{H} \,:\, 0 \le h - h' < \mathrm{min\_up}_{h,u}} \mathit{started}_{h',u} \le \mathit{on}_{h,u} \qquad \forall\, h \in \mathcal{H},\ u \in \mathcal{U}
 ```
 
-With a [`within=`](#within), such a width may also vary over the dimension that
-the column groups into, unless the expression has that dimension. A row and its
-group could then have different labels, so mathspec refuses the file at load.
+With a [`within=`](#within), a width may also vary over the dimension that the
+column groups into. If the expression has that dimension too, mathspec refuses
+the width, as it does [an offset](#offset-from-a-parameter).
 
 Without `edge=`, a window that reaches past the start of the dimension is
 **short**, and no row is lost. `edge=` takes `'wrap'` or nothing, and `'wrap'` makes the window reach
