@@ -477,8 +477,8 @@ with open('curve.json', 'w', encoding='utf-8') as file:
 to_spec('curve.json') == spec  # True
 ```
 
-Loading `examples/pypsa.yaml` and expanding it takes about 170 ms, and loading
-the compiled spec of its expansion about 14 ms
+Loading `examples/pypsa.yaml` and expanding it takes about 190 ms, and loading
+the compiled spec of its expansion about 13 ms
 ([#1158](https://github.com/energy-models/mathspec/pull/1158)).
 
 `to_spec` takes the saved program as written only where the installed
