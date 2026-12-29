@@ -37,6 +37,7 @@ from pydantic import (
 
 from mathspec._frozen import Frozen
 from mathspec._grammar import NAME, NAME_RULE, is_lexical_name
+from mathspec._json import dump_compiled
 from mathspec._messages import schema_error
 from mathspec._operators import BUILTIN_NAMES, OPERATOR_NAMES
 from mathspec.errors import did_you_mean
@@ -163,7 +164,7 @@ class _StrictSpec(BaseModel):
         """
         if not isinstance(data, dict):
             return data
-        known = set(cls.model_fields)
+        known = cls.model_fields
         unknown = [k for k in data if isinstance(k, str) and k not in known]
         if unknown:
             raise ValueError(
@@ -1492,6 +1493,14 @@ class Spec(_StrictSpec):
 
         return dump_yaml(self.to_dict())
 
+    def to_json(self) -> str:
+        """The compiled spec as JSON: the spec with its program, which [`to_spec`][mathspec.to_spec] loads without a compile.
+
+        Saved to a file whose name ends in ``.json``, it loads back with ``to_spec`` as an equal spec.
+        [Reading a spec](reading.md#to_json) describes when ``to_spec`` takes the saved program as written.
+        """
+        return dump_compiled(self.to_dict(), self.program)
+
     def expand(self, *kinds: Formulation) -> Spec:
         """This spec with its formulations written out as plain variables and constraints.
 
@@ -1552,13 +1561,17 @@ class Spec(_StrictSpec):
         return self
 
     @model_validator(mode='after')
-    def _lower(self) -> Spec:
+    def _lower(self, info: ValidationInfo[object]) -> Spec:
         """Every rule that reads across entries, then every expression and condition.
 
         A fault in a curve's link is named against the link the file wrote. The
         rows a curve states are held to the language when [`expand`][]
         writes them out, since an expansion is a spec like any other.
+
+        A program given as the context is taken as this spec's own, unchecked: ``to_spec`` read it from the compiled spec.
         """
+        if isinstance(info.context, Program):
+            self.__dict__['program'] = info.context
         _ = self.program
         return self
 
