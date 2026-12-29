@@ -37,7 +37,7 @@ from typing import TYPE_CHECKING, Literal, cast, get_args
 
 import pyparsing as pp
 
-from mathspec._grammar import NAME, REAL
+from mathspec._grammar import NAME, NUMBER
 from mathspec._syntax import (
     AndNode,
     BinaryOperatorNode,
@@ -96,7 +96,7 @@ def _build_grammar(esc_char: str | None = None) -> tuple[pp.ParserElement, pp.Pa
     """The arithmetic grammar, the expression grammar that puts one comparison over it, and a column selection."""
     arith = pp.Forward()
 
-    number = pp.Regex(rf'{REAL}|[0-9]+').set_parse_action(_finite_number)
+    number = pp.Regex(NUMBER).set_parse_action(_finite_number)
 
     name = pp.Regex(NAME)
 

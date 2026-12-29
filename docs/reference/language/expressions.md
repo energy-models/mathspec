@@ -83,7 +83,7 @@ argument    ::= NAME "=" expression
               | expression
 names       ::= NAME ("," NAME)*
 NAME       ::= [a-zA-Z_] [a-zA-Z0-9_]*
-NUMBER     ::= ([0-9]+ "." [0-9]* ([eE] [-+]? [0-9]+)? | [0-9]+ [eE] [-+]? [0-9]+ | [0-9]+)
+NUMBER     ::= ("0" | [1-9] [0-9]*) ("." [0-9]+)? ("e" [-+]? [0-9]+)?
 QUOTED     ::= "'" ("\" [^#xA] | [^'#xA#xD#x5C])* "'" | '"' ("\" [^#xA] | [^"#xA#xD#x5C])* '"'
 COMPARATOR ::= "<=" | ">=" | "==" | "!=" | "<" | ">"
 /* In a where string, AND, OR, NOT, True and False match in any case, and NAME is none of them. In an expression, they are names. A NUMBER is not written against a NAME. */
@@ -96,7 +96,9 @@ name `capacity`, the `COMPARATOR` `>` and the number `0`.
 
 Six rules complete the grammar:
 
-- A float may have an exponent, as in `1e5` or `2.5e-3`.
+- A number has digits on both sides of its point and a lower-case `e` before
+  its exponent, as in `5`, `0.5`, `1e5` and `2.5e-3`. mathspec refuses other
+  spellings, such as `.5`, `5.`, `1E5`, `010`, `1_000` and `0x1F`.
 - A number is not written against a name, so `0AND` and `2x` are refused.
   Write `0 AND` and `2 * x`.
 - The same keyword twice in one call is refused, and for

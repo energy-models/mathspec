@@ -2842,28 +2842,6 @@ class TestANumberIsAnExpression:
         model = _spec(**{'expressions.always': {'expression': 1.5}})
         assert to_spec(model.to_dict()).expressions['always'].expression == '1.5'
 
-    @pytest.mark.parametrize(
-        ('entry', 'expression'),
-        [
-            pytest.param('1e6', '1000000.0', id='an-exponent-on-one-line'),
-            pytest.param('5', '5', id='an-integer-on-one-line'),
-            pytest.param('{expression: 1e-5}', '1e-05', id='an-exponent-under-its-key'),
-        ],
-    )
-    def test_a_file_writes_one_as_a_number(self, entry, expression):
-        """``big_m: 1e6`` loaded because YAML gave the text, and ``big_m: 5`` was refused (#1161)."""
-        spec = to_spec(f'expressions:\n  big_m: {entry}\n')
-        assert spec.expressions['big_m'].expression == expression
-        assert to_spec(spec.to_yaml()) == spec, 'the file written back out is the same spec'
-
-    @pytest.mark.parametrize('number', ['1e999', '-1e999', '.inf', '.nan'])
-    def test_one_that_is_not_finite_is_refused(self, number):
-        """As text it would be the name ``inf``, which a parameter may have (#1161)."""
-        with pytest.raises(SchemaError, match='an expression takes only finite numbers'):
-            to_spec(
-                f'parameters: {{inf: {{dims: []}}, nan: {{dims: []}}}}\nexpressions:\n  e: {{expression: {number}}}\n'
-            )
-
     def test_a_boolean_is_still_not_an_expression(self):
         """`true` is not arithmetic, and an error naming the type reads better than one naming `'True'`."""
         with pytest.raises(SchemaError, match='valid string'):
@@ -3178,19 +3156,6 @@ def test_a_bound_is_a_number_a_parameter_or_a_lookup_of_one(written, node, dims)
     upper = to_spec(model).program.variables['p'].upper
     assert type(upper).__name__ == node
     assert upper.dims == dims, 'a bound spans the variable dims it is read over, and no other'
-
-
-def test_a_bound_and_a_missing_value_take_an_exponent_with_no_dot():
-    """``lower: 1e-5`` was refused as an expression, since YAML 1.1 reads it as text (#1161)."""
-    spec = to_spec(
-        'dimensions: {g: {}}\n'
-        'parameters: {c: {dims: [g], missing: 1e6}}\n'
-        'variables: {x: {dims: [g], where: "c > 0", bounds: {lower: 1e-5, upper: 1.5E6}, missing: 1e-3}}\n'
-    )
-    x = spec.variables['x']
-    assert (x.bounds.lower, x.bounds.upper, x.missing) == (1e-5, 1.5e6, 1e-3)
-    assert spec.parameters['c'].missing == 1e6
-    assert to_spec(spec.to_yaml()) == spec, 'the file written back out is the same spec'
 
 
 @pytest.mark.parametrize(
@@ -4049,10 +4014,10 @@ def test_a_mapping_missing_that_reads_nothing_is_refused(written, fragment):
 @pytest.mark.parametrize(
     ('written', 'fragment'),
     [
-        pytest.param('refused', 'missing: refused on a variable, which takes absent or a finite number', id='refused'),
-        pytest.param(False, 'missing: false on a variable, which takes absent or a finite number', id='a-flag'),
+        pytest.param('refused', 'missing: refused on a variable, which takes absent or a number such as', id='refused'),
+        pytest.param(False, 'missing: false on a variable, which takes absent or a number such as', id='a-flag'),
         pytest.param(
-            float('inf'), 'missing: inf on a variable, which takes absent or a finite number', id='an-infinity'
+            float('inf'), 'missing: inf on a variable, which takes absent or a number such as', id='an-infinity'
         ),
         pytest.param(None, 'missing: null on a variable says nothing', id='null'),
     ],

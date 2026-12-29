@@ -50,7 +50,13 @@ if TYPE_CHECKING:
 
 NAME = r'[a-zA-Z_][a-zA-Z0-9_]*'
 
-REAL = r'[0-9]+\.[0-9]*([eE][+-]?[0-9]+)?|[0-9]+[eE][+-]?[0-9]+'
+INTEGER = r'(?:0|[1-9][0-9]*)'
+
+NUMBER = rf'{INTEGER}(?:\.[0-9]+)?(?:e[+-]?[0-9]+)?'
+"""A number, in an expression and as a YAML value: JSON's number without its sign and its upper-case exponent."""
+
+A_NUMBER = 'a number such as 5, 0.5 or 1e-5'
+"""How a refusal says which spellings are a number."""
 
 RESERVED = ('AND', 'OR', 'NOT', 'True', 'False')
 """The words of the language. A name spelled as one of them, in any case, is the word, wherever it stands."""
@@ -96,7 +102,7 @@ _GRAMMAR = rf"""
 names: NAME (_COMMA NAME)*
 
 NAME: /{NAME}/
-NUMBER: /(?:{REAL}|[0-9]+)(?![A-Za-z_0-9.])/
+NUMBER: /{NUMBER}(?![A-Za-z_0-9.])/
 STRING: /'(?:\\.|[^'\n\r\\])*'|"(?:\\.|[^"\n\r\\])*"/
 COMPARATOR: /<=|>=|==|!=|<|>/
 ADD: /[+-]/
@@ -339,8 +345,8 @@ def _hint(error: UnexpectedInput, text: str, at: int) -> str | None:
     A comparator there is tested first, since ``==`` and ``!=`` begin with a
     character that is the habit of another language alone. It is a chained
     comparison where the parser stood after a whole one, which is where it
-    would have taken no name. A number against a name is no token, so the
-    parser stops at the number. A reserved word written as a name stops the
+    would have taken no name. Digits that spell no number are no token, so the
+    parser stops at the first. A reserved word written as a name stops the
     parser at the word, or, for ``NOT``, ``True`` and ``False``, at what
     follows it.
     """
@@ -355,13 +361,15 @@ def _hint(error: UnexpectedInput, text: str, at: int) -> str | None:
     for habit, rewrite in _HABITS:
         if rest.startswith(habit):
             return rewrite
-    return _against_a_name(rest) or _reserved_word(text, at, rest) or _chained(text, at, rest)
+    return _no_number(rest) or _reserved_word(text, at, rest) or _chained(text, at, rest)
 
 
-def _against_a_name(rest: str) -> str | None:
-    """The rewrite for a number with a name directly after it, which is no token."""
-    if (number := re.match(rf'(?:{REAL}|[0-9]+)(?=[A-Za-z_])', rest)) is not None:
-        return f"'{number[0]}' is written against the name after it. Write a space or an operator between them."
+def _no_number(rest: str) -> str | None:
+    """The rewrite for digits that spell no number, such as ``010`` and ``1_000``, or that a name follows directly."""
+    if (word := re.match(r'\.?[0-9](?:[eE][+-](?=[0-9])|[A-Za-z_0-9.])*', rest)) is not None and re.fullmatch(
+        NUMBER, word[0]
+    ) is None:
+        return f"'{word[0]}' is no number. Write {A_NUMBER}, and a space or an operator between a number and a name."
     return None
 
 

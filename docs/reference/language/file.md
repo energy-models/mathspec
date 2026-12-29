@@ -104,9 +104,10 @@ not follow:
   refused.
 - Only `true` and `false` are booleans, so `no: { dtype: str }` declares a
   dimension called `no`, and does not declare one called `false`.
-- A number may have an exponent, with or without a dot or a sign, so `1e-5`,
-  `1E5` and `1.5e6` are numbers. A label of that form needs quotes, as in
-  `one_of: ["1e5", "2e5"]`.
+- A number is spelled as it is in an
+  [expression](expressions.md#the-grammar), with a `-` before it if it is
+  negative. Any other spelling is text, so `010`, `1_000` and `12:30` are
+  labels, and mathspec refuses them as a bound.
 - A key that appears twice in one mapping is refused, and mathspec names
   both lines, such as
   `spec.yaml:3: duplicate key 'generator', first declared on line 2. Rename or delete one.`

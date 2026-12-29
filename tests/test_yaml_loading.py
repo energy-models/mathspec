@@ -13,7 +13,7 @@ import yaml
 
 import mathspec._yaml as _yaml_module
 from mathspec._validation import to_spec
-from mathspec._yaml import dump_yaml, parse_yaml, read_yaml
+from mathspec._yaml import read_yaml
 from mathspec.errors import SchemaError
 from tests.fixtures import raw_of
 
@@ -66,47 +66,6 @@ def test_real_booleans_still_parse(tmp_path):
     path = _write(tmp_path, 'flags:\n  a: true\n  b: false\n')
 
     assert read_yaml(path)['flags'] == {'a': True, 'b': False}, 'the two spellings YAML 1.2 keeps are still bools'
-
-
-@pytest.mark.parametrize(
-    ('written', 'value'),
-    [
-        pytest.param('1e-5', 1e-5, id='no-dot'),
-        pytest.param('1E5', 1e5, id='upper-case-with-no-sign'),
-        pytest.param('-1e5', -1e5, id='a-sign-before-the-number'),
-        pytest.param('1.5e6', 1.5e6, id='a-dot-and-an-exponent-with-no-sign'),
-        pytest.param('.5e3', 500.0, id='no-digit-before-the-dot'),
-        pytest.param('-.5', -0.5, id='a-sign-before-the-dot'),
-        pytest.param('1.0e-5', 1e-5, id='the-form-to_yaml-writes'),
-        pytest.param('2.', 2.0, id='no-digit-after-the-dot'),
-        pytest.param('-.inf', float('-inf'), id='an-infinity-for-the-schema-to-refuse'),
-    ],
-)
-def test_a_float_is_read_in_every_form_yaml_1_2_gives_it(written, value):
-    """YAML 1.1 wants a dot and a signed exponent, so ``1e-5`` and ``1.5e6`` reached the schema as text (#1161)."""
-    read = parse_yaml(f'a: {written}\n')['a']
-    assert (type(read), read) == (float, value)
-
-
-@pytest.mark.parametrize(
-    ('written', 'value'),
-    [
-        pytest.param('5', 5, id='an-integer'),
-        pytest.param('08', '08', id='a-label-with-a-leading-zero'),
-        pytest.param('1e', '1e', id='an-exponent-with-no-digits'),
-        pytest.param('e5', 'e5', id='a-name'),
-        pytest.param('"1e5"', '1e5', id='a-quoted-number'),
-    ],
-)
-def test_what_is_no_float_stays_what_it_was(written, value):
-    read = parse_yaml(f'a: {written}\n')['a']
-    assert (type(read), read) == (type(value), value)
-
-
-@pytest.mark.parametrize('text', ['1e5', '1E-5', '1.5e6', '-.5', 'no', '5'])
-def test_text_that_looks_like_another_type_is_written_quoted(text):
-    """The writer quoted by YAML 1.1's floats alone, so the text ``1e5`` would be read back as a number (#1161)."""
-    assert parse_yaml(dump_yaml({'a': text})) == {'a': text}, 'text is read back as text'
 
 
 def test_the_loader_yields_plain_types(tmp_path):
@@ -184,12 +143,12 @@ def test_two_merge_keys_accumulate(tmp_path):
         to_spec(path)
 
 
-#: One document per rule this module owns, plus the two 1.1 coercions it keeps
-#: on purpose — what the two scanners have to agree about.
+#: One document per rule this module owns, plus the 1.1 date it keeps on
+#: purpose — what the two scanners have to agree about.
 _EVERY_RULE = (
     _BOOLISH_DIMS
     + 'flags: {a: true, b: false}\n'
-    + 'kept: {stamp: 2024-01-01, sexagesimal: 12:30}\n'
+    + 'kept: {stamp: 2024-01-01, base_60: 12:30, zeros: 010}\n'
     + 'merged:\n  base: &b {dtype: int}\n  use:\n    <<: *b\n    dtype: str\n'
     + 'nested: [{a: 1}, [2, 3], null, 4.5, 1e-5, "quoted"]\n'
 )

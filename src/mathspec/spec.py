@@ -36,7 +36,7 @@ from pydantic import (
 )
 
 from mathspec._frozen import Frozen
-from mathspec._grammar import NAME, NAME_RULE, is_lexical_name
+from mathspec._grammar import A_NUMBER, NAME, NAME_RULE, is_lexical_name
 from mathspec._messages import schema_error
 from mathspec._operators import BUILTIN_NAMES, OPERATOR_NAMES
 from mathspec.errors import did_you_mean
@@ -436,7 +436,7 @@ def _a_reading(v: object) -> object:
         )
         raise ValueError(msg)
     if isinstance(v, str) and v not in get_args(LabelMissing):
-        msg = f'missing is the string {v!r}. It takes {_WORDS}, or a value: a number, true or false.'
+        msg = f'missing is the string {v!r}. It takes {_WORDS}, or a value: {A_NUMBER}, true or false.'
         raise ValueError(msg)
     if isinstance(v, float) and math.isnan(v):
         msg = 'missing is nan, and a parameter has no nan value. Write a number, or one of ' + _WORDS + '.'
@@ -649,7 +649,7 @@ class VariableSpec(_StrictSpec):
             return v
         if not isinstance(v, int | float) or isinstance(v, bool) or not math.isfinite(v):
             msg = (
-                f'missing: {_as_yaml(v)} on a variable, which takes absent or a finite number. A variable has no '
+                f'missing: {_as_yaml(v)} on a variable, which takes absent or {A_NUMBER}. A variable has no '
                 f'data, so refused and a flag apply only to a parameter.'
             )
         elif 'where' in info.data and info.data['where'] is None:
