@@ -117,7 +117,7 @@ row.
 ## `expressions`
 
 A named expression is a quantity with a name, such as the total generation of
-a fleet. A constraint or the objective may use it by that name. The entry is a bare string, or a mapping with the keys
+a fleet. A constraint or the objective may use it by that name. The entry is a bare string or number, or a mapping with the keys
 in the table below:
 
 ```yaml

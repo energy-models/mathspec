@@ -29,7 +29,7 @@ def test_the_checked_in_json_schema_has_not_drifted():
     ('definition', 'shorthand', 'spelling'),
     [
         pytest.param('PiecewiseLinkSpec', 'array', '`[expression, values, sign?]`', id='link-shorthand'),
-        pytest.param('ExpressionSpec', 'string', 'bare-string', id='bare-string-expression'),
+        pytest.param('ExpressionSpec', ['string', 'number'], 'bare string or number', id='bare-expression'),
     ],
 )
 def test_the_json_schema_admits_the_shorthand_the_loader_admits(definition, shorthand, spelling):

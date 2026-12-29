@@ -830,8 +830,12 @@ def _number_is_an_expression(value: object) -> object:
     """``expression: 0`` is how a file writes a constant — YAML reads it as an int.
 
     Booleans are left to fail: ``true`` is not arithmetic, and an error naming
-    the type reads better than one naming ``'True'``.
+    the type reads better than one naming ``'True'``. An infinity and a NaN are
+    refused here, because ``str`` turns each into a name a parameter may have.
     """
+    if isinstance(value, float) and not math.isfinite(value):
+        msg = f'the value is {value}, and an expression takes only finite numbers. Write a finite number.'
+        raise ValueError(msg)
     return str(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else value
 
 
@@ -859,8 +863,8 @@ class ExpressionCaseSpec(_StrictSpec):
 class ExpressionSpec(_StrictSpec):
     """A named quantity: one arithmetic expression, referenced by the math or read back after a solve.
 
-    Written in YAML as a bare string, or as a mapping once it carries a
-    ``description:`` — and serialised back to whichever form it was written in,
+    Written in YAML as a bare string or number, or as a mapping once it carries
+    a ``description:`` — and serialised back to whichever form it was written in,
     so a round trip through [`Spec.to_yaml`][] reproduces the file::
 
         expressions:
@@ -905,8 +909,8 @@ class ExpressionSpec(_StrictSpec):
 
     @model_validator(mode='before')
     @classmethod
-    def _from_string(cls, data: object) -> object:
-        return {'expression': data} if isinstance(data, str) else data
+    def _from_scalar(cls, data: object) -> object:
+        return {'expression': data} if isinstance(data, (str, int, float)) else data
 
     @model_validator(mode='after')
     def _one_form_or_the_other(self) -> Self:
@@ -934,8 +938,8 @@ class ExpressionSpec(_StrictSpec):
     @classmethod
     @override
     def __get_pydantic_json_schema__(cls, core_schema: CoreSchema, handler: GetJsonSchemaHandler) -> dict[str, object]:
-        """The published schema admits the bare string the one-line form is written as."""
-        return _also_written_as(core_schema, handler, {'type': 'string'})
+        """The published schema admits the bare string or number the one-line form is written as."""
+        return _also_written_as(core_schema, handler, {'type': ['string', 'number']})
 
     @model_serializer
     def _as_written(self) -> str | dict[str, object]:
