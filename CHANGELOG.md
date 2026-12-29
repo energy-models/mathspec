@@ -12,6 +12,8 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 
 ## Upcoming version
 
+- fix(language)!: a number is spelled one way everywhere ([#1170](https://github.com/energy-models/mathspec/pull/1170))
+
 ## 0.5.0a2 (2026-12-18)
 
 **This alpha will not load every file written for 0.5.0a1 or 0.4.x.**
