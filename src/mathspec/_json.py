@@ -145,7 +145,7 @@ def read_compiled(path: Path) -> CompiledSpec:
     """
     rewrite = 'Write a spec as YAML, in a file named .yaml.'
     try:
-        data: object = json.loads(path.read_text(encoding='utf-8'))
+        data: object = json.loads(path.read_bytes())
     except json.JSONDecodeError as e:
         msg = f'{path}:{e.lineno}: {e.msg}, so the file is not a compiled spec that Spec.to_json() saves. {rewrite}'
         raise SchemaError(msg) from None
@@ -198,9 +198,23 @@ class _Nodes:
     def __init__(self) -> None:
         self.nodes: list[Node] = []
         self._index: dict[tuple[Hashable, ...], int] = {}
+        self._added: dict[int, int] = {}
 
     def add(self, value: Value) -> int:
         """The index of the node of *value*, written with every node it needs first."""
+        index = self._added.get(id(value))
+        if index is None:
+            index = self._added[id(value)] = self._add(value)
+        return index
+
+    def _add(self, value: Value) -> int:
+        """The index of the node of *value*, for a value [`add`][] has not met yet.
+
+        ``add`` keys each value it has met by its ``id``, so a subtree that the
+        program shares is walked once rather than once for each parent, which made
+        a save five times as slow (#1158). An ``id`` stays unique while the walk
+        runs because the program holds every value it reaches.
+        """
         if value is None:
             return self._node(('null',), ['null'])
         if isinstance(value, float):
@@ -255,7 +269,7 @@ def _build(nodes: list[Node]) -> Value:
             case [str() as tag, list() as fields] if tag in CLASSES:
                 cls = CLASSES[tag]
                 value = cls.__new__(cls)
-                value.__dict__.update(zip(FIELDS[tag], (built[i] for i in fields), strict=True))
+                value.__dict__.update(zip(FIELDS[tag], [built[i] for i in fields], strict=True))
                 built.append(value)
             case ['null']:
                 built.append(None)

@@ -112,6 +112,8 @@ _EQUAL: "="
 %ignore /[ \t\r\n]+/
 """
 
+_NAME = re.compile(NAME)
+
 _RESERVED_UPPER = frozenset(word.upper() for word in RESERVED)
 
 _WHITESPACE_ESCAPES = {'t': '\t', 'n': '\n', 'f': '\f', 'r': '\r'}
@@ -265,7 +267,7 @@ def _parser() -> Lark:
 
 def is_lexical_name(text: str) -> bool:
     """Whether the parser reads *text* as one name, answered without the parser, so a load can check every key."""
-    return re.fullmatch(NAME, text) is not None and text.upper() not in _RESERVED_UPPER
+    return _NAME.fullmatch(text) is not None and text.upper() not in _RESERVED_UPPER
 
 
 @lru_cache(maxsize=8192)
