@@ -4014,10 +4014,10 @@ def test_a_mapping_missing_that_reads_nothing_is_refused(written, fragment):
 @pytest.mark.parametrize(
     ('written', 'fragment'),
     [
-        pytest.param('refused', 'missing: refused on a variable, which takes absent or a finite number', id='refused'),
-        pytest.param(False, 'missing: false on a variable, which takes absent or a finite number', id='a-flag'),
+        pytest.param('refused', 'missing: refused on a variable, which takes absent or a number such as', id='refused'),
+        pytest.param(False, 'missing: false on a variable, which takes absent or a number such as', id='a-flag'),
         pytest.param(
-            float('inf'), 'missing: inf on a variable, which takes absent or a finite number', id='an-infinity'
+            float('inf'), 'missing: inf on a variable, which takes absent or a number such as', id='an-infinity'
         ),
         pytest.param(None, 'missing: null on a variable says nothing', id='null'),
     ],

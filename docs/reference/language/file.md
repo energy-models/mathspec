@@ -97,13 +97,17 @@ mathspec starts the message with the path to the entry, `variables.p`.
 
 ## How the YAML is read
 
-mathspec reads the file by four rules, some of which other YAML readers do
+mathspec reads the file by five rules, some of which other YAML readers do
 not follow:
 
 - The document is a mapping, so a list or a single value at the top level is
   refused.
 - Only `true` and `false` are booleans, so `no: { dtype: str }` declares a
   dimension called `no`, and does not declare one called `false`.
+- A number is spelled as it is in an
+  [expression](expressions.md#the-grammar), with a `-` before it if it is
+  negative. Any other spelling is text, so `010`, `1_000` and `12:30` are
+  labels, and mathspec refuses them as a bound.
 - A key that appears twice in one mapping is refused, and mathspec names
   both lines, such as
   `spec.yaml:3: duplicate key 'generator', first declared on line 2. Rename or delete one.`

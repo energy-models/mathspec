@@ -4,13 +4,16 @@
 
 """How this project reads and writes a YAML file.
 
-`yaml.safe_load` implements YAML 1.1, and two of its rules are wrong for a
-language whose scalars are user data; both are fixed here:
+`yaml.safe_load` implements YAML 1.1, and three of its rules are wrong for a
+language whose scalars are user data; all are fixed here:
 
 - **1.2 booleans.** ``on``/``off``/``yes``/``no``/``y``/``n`` are ordinary
   names in this language — a country code as a dimension, a mode as a table.
   YAML 1.1 resolves them to ``True``/``False``; only ``true``/``false`` are
   booleans here, which is the YAML 1.2 core schema.
+- **The language's numbers.** 1.1 resolves ``010`` to 8 and ``12:30`` to 750,
+  and leaves ``1e-5`` as text. A number is spelled here as in an expression,
+  with a ``-`` before it where it is negative, and any other scalar is text.
 - **Duplicate keys.** 1.1 lets the last one win silently, discarding an
   entry the file plainly contains.
 
@@ -28,9 +31,18 @@ from typing import TYPE_CHECKING, override
 
 import yaml
 
+from mathspec._grammar import INTEGER, NUMBER
 from mathspec.errors import SchemaError
 
+_BOOL = 'tag:yaml.org,2002:bool'
 _BOOL_1_2 = re.compile(r'^(?:true|True|TRUE|false|False|FALSE)$')
+
+_INT = 'tag:yaml.org,2002:int'
+_INT_SPELLED = re.compile(rf'^-?{INTEGER}$')
+
+_FLOAT = 'tag:yaml.org,2002:float'
+_FLOAT_SPELLED = re.compile(rf'^(?:-?{NUMBER}|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))$')
+_FLOAT_STARTS = list('-+0123456789.')
 
 
 if TYPE_CHECKING:
@@ -42,15 +54,18 @@ else:
 
 
 class _StrictLoader(_BaseLoader):
-    """SafeLoader with 1.2 booleans. Duplicate keys are checked on the nodes."""
+    """SafeLoader with 1.2 booleans and the language's numbers. Duplicate keys are checked on the nodes."""
 
 
 # Rebuilt rather than edited: the table is inherited, and mutating it reconfigures PyYAML process-wide.
 _StrictLoader.yaml_implicit_resolvers = {
-    ch: [(tag, rx) for tag, rx in pairs if tag != 'tag:yaml.org,2002:bool']
+    ch: [(tag, rx) for tag, rx in pairs if tag not in (_BOOL, _INT, _FLOAT)]
     for ch, pairs in _BaseLoader.yaml_implicit_resolvers.items()
 }
-_StrictLoader.add_implicit_resolver('tag:yaml.org,2002:bool', _BOOL_1_2, list('tTfF'))
+_StrictLoader.add_implicit_resolver(_BOOL, _BOOL_1_2, list('tTfF'))
+# An integer matches the float's pattern too, and the first rule added is the first one tried.
+_StrictLoader.add_implicit_resolver(_INT, _INT_SPELLED, list('-0123456789'))
+_StrictLoader.add_implicit_resolver(_FLOAT, _FLOAT_SPELLED, _FLOAT_STARTS)
 
 
 _MERGE = 'tag:yaml.org,2002:merge'
@@ -143,7 +158,11 @@ _LINE_LIMIT = 100
 
 
 class _Dumper(yaml.SafeDumper):
-    """A dumper writing short lists and mappings on one line, and prose one sentence to a line."""
+    """A dumper writing short lists and mappings on one line, and prose one sentence to a line.
+
+    It quotes text that is another type under YAML 1.1 or under the rules of
+    ``_StrictLoader``, so either reader gets the text back.
+    """
 
     @override
     def expect_node(
@@ -239,6 +258,7 @@ def _mapping(dumper: yaml.SafeDumper, entries: dict[object, object]) -> yaml.Map
     return dumper.represent_mapping('tag:yaml.org,2002:map', entries, flow_style=width)  # pyrefly: ignore[bad-argument-type] -- the width rides to expect_node, and PyYAML reads it only as true or false
 
 
+_Dumper.add_implicit_resolver(_FLOAT, _FLOAT_SPELLED, _FLOAT_STARTS)
 _Dumper.add_representer(str, _string)
 _Dumper.add_representer(list, _sequence)
 _Dumper.add_representer(dict, _mapping)

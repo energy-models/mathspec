@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Annotated, Literal, cast, get_args, get_origin
 from pydantic import BaseModel
 
 from mathspec._composition import GIVEN_KINDS, OWNED_SECTIONS, SHARED_SECTIONS, _singular
-from mathspec._grammar import NAME, REAL
+from mathspec._grammar import NAME, NUMBER
 from mathspec._validation import to_spec
 from mathspec.errors import LanguageError, did_you_mean
 from mathspec.spec import MacroSpec, Spec
@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
 #: One token of expression or where text: a quoted label, a number, or a name.
 #: A number is matched before a name, so the exponent of ``1e6`` is not read as one.
-_TOKEN = re.compile(rf"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|(?:{REAL})|[0-9]+|(?P<name>{NAME})""")
+_TOKEN = re.compile(rf"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|{NUMBER}|(?P<name>{NAME})""")
 
 #: What follows a keyword's name in a call: ``over=``, and not the ``==`` of a comparison.
 _KEYWORD = re.compile(r'\s*=(?!=)')

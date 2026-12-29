@@ -143,14 +143,14 @@ def test_two_merge_keys_accumulate(tmp_path):
         to_spec(path)
 
 
-#: One document per rule this module owns, plus the two 1.1 coercions it keeps
-#: on purpose — what the two scanners have to agree about.
+#: One document per rule this module owns, plus the 1.1 date it keeps on
+#: purpose — what the two scanners have to agree about.
 _EVERY_RULE = (
     _BOOLISH_DIMS
     + 'flags: {a: true, b: false}\n'
-    + 'kept: {stamp: 2024-01-01, sexagesimal: 12:30}\n'
+    + 'kept: {stamp: 2024-01-01, base_60: 12:30, zeros: 010}\n'
     + 'merged:\n  base: &b {dtype: int}\n  use:\n    <<: *b\n    dtype: str\n'
-    + 'nested: [{a: 1}, [2, 3], null, 4.5, "quoted"]\n'
+    + 'nested: [{a: 1}, [2, 3], null, 4.5, 1e-5, "quoted"]\n'
 )
 
 

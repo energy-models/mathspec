@@ -13,10 +13,7 @@ keyword written before the condition a call reads, or a term of a kind its
 place does not take, such as a label in a sum or ``<`` in a constraint,
 which resolution refuses (``tests/test_validation.py`` holds it to that).
 
-Three more differences are deliberate, and [`excused`][] names each:
-
-- a number written against a name is refused, as ``1.AND`` and ``٣AND``,
-  which pyparsing read where it refused ``0AND``;
+Two more differences are deliberate, and [`excused`][] names each:
 
 - a string pyparsing ran out of stack on is read, and held to the depth cap
   (#1041);
@@ -32,18 +29,16 @@ suite does.
 from __future__ import annotations
 
 import dataclasses
-import itertools
 import os
-import re
 from collections import Counter
 from collections.abc import Iterator, Mapping
 from random import Random
 
 import pytest
 
-from mathspec._grammar import NAME, RESERVED, _parser, parse
+from mathspec._grammar import RESERVED, _parser, parse
 from mathspec.errors import SchemaError
-from tests.grammar.generate import TOKEN, example_strings, nested_shapes, strings
+from tests.grammar.generate import example_strings, nested_shapes, strings
 from tests.grammar.oracle import Grammar, Refused, oracle
 
 ROUNDS = int(os.environ.get('MATHSPEC_GRAMMAR_FUZZ', '1'))
@@ -55,10 +50,6 @@ PER_CHUNK = 400
 GRAMMARS: tuple[Grammar, ...] = ('expression', 'condition')
 
 NAME_FIELDS = frozenset({'name', 'table', 'columns', 'names'})
-
-NUMBER = re.compile(r'[0-9]+\.?[0-9]*(?:[eE][+-]?[0-9]+)?')
-
-WORD = re.compile(NAME)
 
 
 def package(text: str) -> object:
@@ -114,12 +105,6 @@ def rearranged(grammar: Grammar, text: str) -> bool:
     return isinstance(oracle(grammar, ' '.join(text[token.start_pos : token.end_pos] for token in tokens)), Refused)
 
 
-def against_a_name(text: str) -> bool:
-    """Whether *text* writes a number directly before a name, by the generator's own tokens."""
-    tokens = TOKEN.findall(text)
-    return any(NUMBER.fullmatch(left) and WORD.fullmatch(right) for left, right in itertools.pairwise(tokens))
-
-
 def excused(grammar: Grammar, text: str, old: object, new: object) -> bool:
     """Whether the two part in one of the ways the module docstring names."""
     if isinstance(old, Refused) and old.why == 'out of stack':
@@ -128,8 +113,6 @@ def excused(grammar: Grammar, text: str, old: object, new: object) -> bool:
         return rearranged(grammar, text)
     if isinstance(old, Refused) or new == Refused('too deep'):
         return False
-    if new == Refused('syntax') and against_a_name(text):
-        return True
     return any(name.upper() in {word.upper() for word in RESERVED} for name in names_in(old))
 
 

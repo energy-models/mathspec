@@ -351,7 +351,7 @@ def test_a_keyword_may_stand_before_a_positional_argument():
 )
 def test_a_number_is_not_written_against_a_name(text):
     """`p > 0AND q` read as `p > 0 AND q`, and before the grammars became one `1.AND` did where `0AND` did not."""
-    with pytest.raises(SchemaError, match='Write a space or an operator between them'):
+    with pytest.raises(SchemaError, match='and a space or an operator between a number and a name'):
         parse(text)
 
 
@@ -363,9 +363,8 @@ def test_a_symbol_needs_no_space_around_it():
     ('text', 'value'),
     [
         pytest.param('1e5', 1e5, id='a-bare-exponent'),
-        pytest.param('2.5E-3', 2.5e-3, id='an-upper-case-negative-exponent'),
+        pytest.param('2.5e-3', 2.5e-3, id='a-negative-exponent'),
         pytest.param('1e+3', 1e3, id='a-signed-exponent'),
-        pytest.param('7.e2', 700.0, id='a-trailing-point-mantissa'),
     ],
 )
 def test_scientific_notation_is_a_number(text, value):
