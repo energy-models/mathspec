@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
 import json
 import re
@@ -13,7 +14,6 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-import mathspec
 from mathspec import _json, override, to_spec
 from mathspec.errors import SchemaError
 from tests.fixtures import EXAMPLES, SPECS
@@ -65,9 +65,9 @@ class _Stamp(datetime.datetime):
 )
 def test_a_scalar_of_a_subclass_is_saved_as_its_base_type(value):
     """A node tagged with the subclass's own name was one the reader refused (#1158)."""
-    nodes = _json._Nodes()
-    nodes.add(value)
-    back = _json._build(json.loads(json.dumps(nodes.nodes)))
+    program = to_spec(EXAMPLES / 'dispatch.yaml').program
+    nodes = _json._nodes_of(dataclasses.replace(program, description=value))
+    back = _json._program_of(json.loads(json.dumps(nodes))).description
     assert back == value
     assert type(back) is next(base for base in (bool, str, datetime.datetime) if isinstance(value, base))
 
@@ -137,6 +137,10 @@ def _yaml_file(text: str, tmp_path: Path) -> Path:
     return path
 
 
+def test_yaml_text_that_ends_in_json_is_read_as_yaml():
+    assert to_spec(SMALL + '# saved as spec.json') == to_spec(SMALL)
+
+
 def test_a_json_patch_is_read_as_yaml(tmp_path):
     """A patch named .json was refused as a compiled spec that is not one (#1158)."""
     patch = tmp_path / 'patch.json'
@@ -147,28 +151,28 @@ def test_a_json_patch_is_read_as_yaml(tmp_path):
 def _emptied(spec: Spec) -> dict[str, object]:
     """The compiled spec of *spec* with no nodes, so only a compile can give it its program."""
     compiled = json.loads(spec.to_json())
-    compiled['program']['nodes'] = []
+    compiled['program'] = []
     return compiled
 
 
 @pytest.mark.parametrize(
-    'stamp',
+    'source',
     [
-        pytest.param({'release': mathspec.__version__, 'source': 'other files'}, id='the-same-release-other-files'),
-        pytest.param(mathspec.__version__, id='a-release-without-a-digest'),
+        pytest.param('other files', id='the-same-release-other-files'),
+        pytest.param(None, id='no-digest'),
     ],
 )
-def test_a_compiled_spec_other_files_saved_is_compiled_again(stamp, tmp_path):
+def test_a_compiled_spec_other_files_saved_is_compiled_again(source, tmp_path):
     """An editable install keeps the release it was installed at while its files change, so the release proves nothing."""
     spec = to_spec(EXAMPLES / 'dispatch.yaml')
     compiled = _emptied(spec)
-    compiled['mathspec'] = stamp
+    compiled['source'] = source
     assert to_spec(_written(compiled, tmp_path)).program == spec.program
 
 
 def test_a_mathspec_without_its_source_compiles_every_compiled_spec(monkeypatch, tmp_path):
     """Two builds that ship no Python source would share a digest, so neither has one."""
-    monkeypatch.setattr(_json, 'source', lambda: None)
+    monkeypatch.setattr(_json, 'installed_digest', lambda: None)
     spec = to_spec(EXAMPLES / 'dispatch.yaml')
     assert to_spec(_written(_emptied(spec), tmp_path)).program == spec.program
 
@@ -188,8 +192,10 @@ def _package(root: Path, files: dict[str, str]) -> Path:
     [
         pytest.param({'a.py': 'x = 1'}, {'a.py': 'x = 2'}, id='an-edit'),
         pytest.param({'a.py': 'x = 1'}, {'b.py': 'x = 1'}, id='a-rename'),
-        pytest.param({'a.py': 'x', 'b.py': 'y'}, {'a.py': 'xb.py\0y'}, id='one-file-whose-bytes-spell-two'),
-        pytest.param({'a.py': 'x = 1'}, {'a.py': 'x = 1', 'README.md': 'notes'}, id='a-file-that-is-not-python'),
+        pytest.param({'a.py.py': 'x'}, {'a.py': '.pyx'}, id='the-end-of-a-name-in-the-text'),
+        pytest.param(
+            {'a.py': 'x', 'bb.py': 'y'}, {'a.py': 'xb', 'b.py': 'y'}, id='the-start-of-the-next-name-in-the-text'
+        ),
     ],
 )
 def test_a_change_to_the_files_of_mathspec_changes_its_digest(before, after, tmp_path):
@@ -218,9 +224,21 @@ def test_the_mathspec_that_saved_a_compiled_spec_takes_its_program_as_written(tm
     assert to_spec(_written(compiled, tmp_path)).program == other.program
 
 
-def test_a_saved_program_mathspec_does_not_write_is_refused(tmp_path):
+@pytest.mark.parametrize(
+    'edit',
+    [
+        pytest.param(lambda nodes: [['Sum', [7]]], id='an-index-past-the-end'),
+        pytest.param(lambda nodes: [*nodes, ['Sum', 7], nodes[-1]], id='a-node-of-another-shape'),
+        pytest.param(lambda nodes: [*nodes, ['Total', [0]], nodes[-1]], id='an-unknown-tag'),
+        pytest.param(lambda nodes: [*nodes, ['Program', [0]], nodes[-1]], id='a-class-short-of-a-field'),
+        pytest.param(lambda nodes: [*nodes, ['Mapping', [0]], nodes[-1]], id='a-key-without-a-value'),
+        pytest.param(lambda nodes: [*nodes, 'generator'], id='a-last-node-that-is-no-program'),
+        pytest.param(lambda nodes: [], id='no-nodes'),
+    ],
+)
+def test_a_saved_program_mathspec_does_not_write_is_refused(edit, tmp_path):
     compiled = json.loads(to_spec(EXAMPLES / 'dispatch.yaml').to_json())
-    compiled['program']['nodes'] = [['Sum', 7]]
+    compiled['program'] = edit(compiled['program'])
     with pytest.raises(SchemaError, match=re.escape('not one that mathspec writes. Load the spec it was saved from')):
         to_spec(_written(compiled, tmp_path))
 

@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING
 from mathspec._dimensions import aliased, keyed, members_declared, overlaps, shared_refusal, spreads
 from mathspec._expression_resolver import NUMERIC_DTYPES
 from mathspec._grammar import NAME, NAME_RULE, columns_of, is_lexical_name, parse
-from mathspec._json import COMPILED, read_compiled, saved_program
+from mathspec._json import read_compiled
 from mathspec._messages import listed, unordered
 from mathspec._operators import OPERATOR_NAMES
 from mathspec._piecewise import Emitted as EmittedCurve
@@ -36,7 +36,7 @@ from mathspec._resolution import dimension_tables_of, labels_of
 from mathspec._sos import Emitted as EmittedSet
 from mathspec._sos import coefficients
 from mathspec._syntax import FunctionCallNode, NameNode
-from mathspec._yaml import is_text, read_spec
+from mathspec._yaml import read_spec
 from mathspec.errors import SchemaError, did_you_mean
 from mathspec.spec import MissingBySpec, Spec
 
@@ -81,10 +81,9 @@ def to_spec(spec: str | Path | Mapping[str, object] | Spec) -> Spec:
         return spec
     if isinstance(spec, Mapping):
         return Spec.model_validate(spec)
-    if not is_text(spec) and Path(spec).suffix == '.json':
-        compiled = read_compiled(Path(spec))
-        program = saved_program(compiled)
-        return Spec.model_validate(compiled['spec'], context=None if program is None else {COMPILED: program})
+    if '\n' not in str(spec) and Path(spec).suffix == '.json':
+        data, program = read_compiled(Path(spec))
+        return Spec.model_validate(data, context=program)
     return Spec.model_validate(read_spec(spec))
 
 

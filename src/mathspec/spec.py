@@ -37,7 +37,7 @@ from pydantic import (
 
 from mathspec._frozen import Frozen
 from mathspec._grammar import NAME, NAME_RULE, is_lexical_name
-from mathspec._json import COMPILED
+from mathspec._json import dump_compiled
 from mathspec._messages import schema_error
 from mathspec._operators import BUILTIN_NAMES, OPERATOR_NAMES
 from mathspec.errors import did_you_mean
@@ -1499,9 +1499,7 @@ class Spec(_StrictSpec):
         Saved to a file whose name ends in ``.json``, it loads back with ``to_spec`` as an equal spec.
         [Reading a spec](reading.md#to_json) describes when ``to_spec`` takes the saved program as written.
         """
-        from mathspec._json import dumps
-
-        return dumps(self.to_dict(), self.program)
+        return dump_compiled(self.to_dict(), self.program)
 
     def expand(self, *kinds: Formulation) -> Spec:
         """This spec with its formulations written out as plain variables and constraints.
@@ -1570,13 +1568,10 @@ class Spec(_StrictSpec):
         rows a curve states are held to the language when [`expand`][]
         writes them out, since an expansion is a spec like any other.
 
-        A program in the context under ``COMPILED`` is taken as this spec's own, unchecked: the mathspec that saved it with
-        the spec compiled it from the spec.
+        A program given as the context is taken as this spec's own, unchecked: ``to_spec`` read it from the compiled spec.
         """
-        context = info.context
-        if isinstance(context, Mapping) and isinstance(program := context.get(COMPILED), Program):
-            self.__dict__['program'] = program
-            return self
+        if isinstance(info.context, Program):
+            self.__dict__['program'] = info.context
         _ = self.program
         return self
 
