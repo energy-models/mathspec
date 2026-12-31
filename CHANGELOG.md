@@ -12,7 +12,7 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 
 ## Upcoming version
 
-- docs: a window keeps every label of an alias
+- docs: a window keeps every label of an alias ([#1173](https://github.com/energy-models/mathspec/pull/1173))
 
 ## 0.5.0a2 (2026-12-18)
 
