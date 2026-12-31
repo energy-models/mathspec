@@ -404,6 +404,14 @@ expansion cannot. Along `generator`, the constraint `target` ties every
 generator together, and the report contains the change that would remove the
 tie.
 
+A report is about a cut along its own dimension and no other. An
+[alias](language/dimensions.md#alias) of the dimension is not cut, so every
+window has all the labels of the alias. With `from_region: { alias: region }`
+and an entry over `[region, from_region]`, a sum over `from_region` does not tie
+`region` together, and a sum over `region` does. A row that uses `region` at
+another label, as `at(exp, by=from_region[region])` does, is under `undecided`.
+A variable over `from_region` alone is under `linking_columns`.
+
 Every declared dimension has a report, and a coupling that a `piecewise:`
 expansion introduces is listed under the entry that the expansion emits. A
 report has these attributes:
