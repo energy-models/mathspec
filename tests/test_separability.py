@@ -404,3 +404,38 @@ def test_a_total_over_a_dimension_with_members_ties_every_member(dimension):
     spec = {**MEMBERS, 'constraints': {'all': {'dims': [], 'expression': 'sum(x, over=unit) <= 10'}}}
     verdict = to_spec(spec).program.separability[dimension]
     assert "constraint 'all'" in verdict.coupled, 'the total sums every member away with the dimension'
+
+
+#: `v` is an alias of `u`, so `f` has a column for each pair of labels of `u`.
+ALIASED: dict[str, Any] = {
+    'dimensions': {**BASE['dimensions'], 'v': {'alias': 'u'}},
+    'variables': {'f': {'dims': ['u', 'v'], 'bounds': {'lower': 0}}},
+    'objective': {'sense': 'minimize', 'expression': 'sum(f)'},
+}
+
+
+@pytest.mark.parametrize(
+    ('patch', 'coupled', 'undecided'),
+    [
+        pytest.param(_rows('sum(f, over=v) <= cost', dims=['u']), [], (), id='a-sum-over-the-alias'),
+        pytest.param(_rows('sum(f, over=u) <= budget', dims=['v']), ["constraint 'k'"], (), id='a-sum-over-the-cut'),
+        pytest.param(
+            _rows('f <= at(cost, by=v[u])', dims=['u', 'v']),
+            [],
+            (Reach("constraint 'k'", 'v[u]', 'coordinate'),),
+            id='a-read-of-the-cut-at-the-label-of-the-alias',
+        ),
+    ],
+)
+def test_a_cut_along_a_dimension_leaves_its_alias_whole(patch, coupled, undecided):
+    """A window of `u` has every label of `v`, so only what reads `u` at another label reaches past the window."""
+    verdict = _verdict('u', **{**ALIASED, **patch})
+    assert list(verdict.coupled) == coupled, 'a sum ties the dimension it is over, and not the one it aliases'
+    assert verdict.undecided == undecided, 'a window has all of `v`, and of `u` only its own labels'
+
+
+def test_a_variable_over_the_alias_alone_is_on_the_border():
+    """Every window of `u` has all of `v`, so a column over `v` alone is in each of them."""
+    spec = {**ALIASED, 'variables': {**ALIASED['variables'], 'y': {'dims': ['v'], 'bounds': {'lower': 0}}}}
+    verdict = _verdict('u', **{**spec, **_rows('f <= y', dims=['u', 'v'])})
+    assert verdict.linking_columns == ('y',), 'f is over the dimension that is cut, and y only over its alias'
