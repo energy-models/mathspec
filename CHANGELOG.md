@@ -13,6 +13,7 @@ it releases that version ([RELEASING.md](https://github.com/energy-models/mathsp
 ## Upcoming version
 
 - feat(language): a window length varies along its axis ([#1169](https://github.com/energy-models/mathspec/pull/1169))
+- fix(language)!: a window or offset has one reading ([#1171](https://github.com/energy-models/mathspec/pull/1171))
 
 ## 0.5.0a2 (2026-12-18)
 

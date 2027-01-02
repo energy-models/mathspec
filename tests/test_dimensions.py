@@ -60,12 +60,14 @@ if TYPE_CHECKING:
 #: state. `snap_bus` is over `snapshot` so it can partition the axis the
 #: translations step along; `spinup` and `horizon` are the named amount that
 #: does not span that axis and the one that does, which only a window takes; `bus_lead` is
-#: over a dim `p` does not carry, so it is readable only through a `by=`.
+#: over a dim `p` does not carry, so it is readable only through a `by=`. `near_bus`
+#: is an alias of `bus`, so a partition into it leaves `bus` to the operand.
 BASE = {
     'dimensions': {
         'snapshot': {'dtype': 'int', 'ordered': True},
         'generator': {'dtype': 'str', 'ordered': True},
         'bus': {'dtype': 'str'},
+        'near_bus': {'alias': 'bus'},
         'zone': {'dtype': 'str'},
         'gen_zone': {'over': ['generator', 'snapshot'], 'missing': 'refused'},
     },
@@ -77,7 +79,7 @@ BASE = {
             'b0': {'dim': 'bus'},
             'b1': {'dim': 'bus'},
         },
-        'snapshot': {'bus': {'dim': 'bus'}, 'rep': {'dim': 'snapshot'}},
+        'snapshot': {'bus': {'dim': 'bus'}, 'near': {'dim': 'near_bus'}, 'rep': {'dim': 'snapshot'}},
         'gen_zone': {'zone': {'dim': 'zone'}},
     },
     'parameters': {
@@ -153,6 +155,16 @@ def namespace() -> Namespace:
             'sum_back(p, along=snapshot, window=bus_lead, within=snapshot[bus])',
             {'snapshot', 'generator'},
             id='a-by-makes-a-width-over-another-dim-readable-one-window-per-group',
+        ),
+        pytest.param(
+            "shift(load, along=snapshot, offset=bus_lead, edge='wrap', within=snapshot[near])",
+            {'snapshot', 'bus'},
+            id='a-partition-into-an-alias-leaves-the-offset-to-the-row',
+        ),
+        pytest.param(
+            'sum_back(load, along=snapshot, window=bus_lead, within=snapshot[near])',
+            {'snapshot', 'bus'},
+            id='a-partition-into-an-alias-leaves-the-width-to-the-row',
         ),
         pytest.param('p + 1', {'snapshot', 'generator'}, id='a-scalar-broadcasts'),
         pytest.param(
@@ -396,8 +408,20 @@ def test_a_bare_name_reaches_the_variable_a_dual_the_same_named_constraint():
         pytest.param(
             'sum_back(p, along=snapshot, window=horizon, within=snapshot[rep])',
             DimensionError,
-            r"'horizon' varies along 'snapshot' and over \['snapshot'\]",
+            r"'horizon' varies over \['snapshot'\], which the expression carries and within= groups into",
             id='a-width-along-the-axis-is-not-read-at-the-row-and-at-its-group',
+        ),
+        pytest.param(
+            'sum_back(load, along=snapshot, window=bus_lead, within=snapshot[bus])',
+            DimensionError,
+            r"can give different windows\. Use an alias of \['bus'\]",
+            id='a-width-is-not-read-at-the-row-and-at-its-group',
+        ),
+        pytest.param(
+            "shift(load, along=snapshot, offset=bus_lead, edge='wrap', within=snapshot[bus])",
+            DimensionError,
+            r"can give different offsets\. Use an alias of \['bus'\]",
+            id='an-offset-is-not-read-at-the-row-and-at-its-group',
         ),
         pytest.param(
             "shift(p, along=snapshot, offset=-spinup, edge='wrap')",
