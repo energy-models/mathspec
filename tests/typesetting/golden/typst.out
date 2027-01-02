@@ -34,6 +34,8 @@ every character a notation escapes, set as text: link\_to, 100% & \#1 costs \$5 
 / $upright("min_up")$: `min_up` over $cal(G)$
 / $upright("p")^(upright("max"))$: `p_max` over $cal(G)$, $1000$ where the data has no row
 / $upright("p")^(upright("min"))$: `p_min` over $cal(G)$
+/ $upright("reach")$: `reach` over $cal(G) times cal(T)$
+/ $upright("season_reach")$: `season_reach` over $cal(S) times cal(T)$
 / $upright("susceptance")$: `susceptance` over $cal(U) times cal(U)$, $0$ where the data has no row
 / $upright("tech_cap")$: `tech_cap` over $cal(U) times cal(E)$, `absent` where the data has no row
 / $upright("zone_cap")$: `zone_cap` over $cal(Z)$, `absent` where the data has no row
@@ -166,6 +168,8 @@ $ upright("ahead") & p_(g,t) & <= p_(g,t plus.o 1) & forall g in cal(G), t in ca
   upright("total") & sum_(g in cal(G), t in cal(T)) p_(g,t) & <= upright("budget") \
   upright("uncomposed") & p_(g,(t - 1) minus.square_(0) upright("lead")) & <= upright("p")^(upright("max"))_(g) & forall g in cal(G), t in cal(T) \
   upright("under_rating") & p_(g,t) & <= upright("rating")_(g,t) & forall g in cal(G), t in cal(T) \
+  upright("uneven_history") & sum_(t' in cal(T) colon 0 <= t - t' < upright("reach")_(g,t)) italic("on")_(g,t') & <= italic("units")_(g) & forall g in cal(G), t in cal(T) \
+  upright("uneven_season") & sum_(t' in cal(T) colon 0 <= t -^(upright("season")(t)) t' < upright("season_reach")_(upright("season")(t),t)) italic("on")_(g,t') & <= italic("units")_(g) & forall g in cal(G), t in cal(T) \
   upright("window") & sum_(t' in cal(T) colon 0 <= t - t' < 3) italic("on")_(g,t') & <= italic("units")_(g) & forall g in cal(G), t in cal(T) \
   upright("wired") & sum_(g in cal(G) colon (u, g) in cal(W)) p_(g,t) & <= upright("load")_(u,t) & forall u in cal(U), t in cal(T) \
   upright("within_bus") & italic("units")_(g) & <= italic("units")_(g minus.square_(0)^(upright("bus")(g)) 1) & forall g in cal(G) colon upright("pos")_((upright("bus")(g), upright("technology")(g)))(g) = 0 \

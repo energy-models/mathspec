@@ -142,7 +142,9 @@ FAMILIES: dict[str, dict[str, str]] = {
     'Trailing windows': {
         'window': 'Window of fixed width',
         'history': 'Window with a parameter width',
+        'uneven_history': 'Window with a width that varies along its dimension',
         'seasonal_window': 'Window within a group',
+        'uneven_season': 'Window with a width that varies along its dimension and by group',
     },
     'Piecewise curves': {},
     'Special ordered sets': {

@@ -51,6 +51,8 @@ parameters:
   link_eff: { dims: [generator, bus], where: "wiring[bus, generator]", missing: 1 }
   susceptance: { dims: [from_bus, bus], missing: 0 } # over one set twice, through its alias
   min_up: { dims: [generator], dtype: int }
+  reach: { dims: [snapshot, generator], dtype: int }
+  season_reach: { dims: [snapshot, season], dtype: int }
   eta: { dims: [generator] } # a Greek name that is *given*, so the rule wins and it prints as the word
   lead: { dims: [generator], dtype: int }
   budget: { dims: [] } # scalar: the legend says so rather than printing an empty product
@@ -271,9 +273,15 @@ constraints:
   history: # the same window, its width in the data and its edge wrapped
     dims: [snapshot, generator]
     expression: sum_back(on, along=snapshot, window=min_up, edge='wrap') <= units
+  uneven_history: # a width that varies along the summed axis, so it keeps its subscript
+    dims: [snapshot, generator]
+    expression: sum_back(on, along=snapshot, window=reach) <= units
   seasonal_window: # a window partitioned by a mapping: the group rides on the operator
     dims: [snapshot, generator]
     expression: sum_back(on, along=snapshot, window=3, within=snapshot[season]) <= units
+  uneven_season: # the same, over the group too, which the row reads through the mapping
+    dims: [snapshot, generator]
+    expression: sum_back(on, along=snapshot, window=season_reach, within=snapshot[season]) <= units
   lookup: # at(), which re-indexes through a mapping instead of an offset
     dims: [snapshot, bus]
     expression: spill <= at(zone_cap, by=bus[zone])

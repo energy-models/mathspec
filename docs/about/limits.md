@@ -146,6 +146,10 @@ in the spec.
 The spec already declares the parameter `min_up_time`. So
 [`sum_back(window=min_up_time)`](../reference/language/operators.md#sum_back)
 takes the width of each window from that parameter, and you write no `where:` to fix the width.
+Where the positions are not equally long, the width differs along the dimension.
+It is then the number of positions, counted back from the one being written,
+that start less than a minimum up time before it. You compute that number in
+data preparation, and declare the parameter over the dimension as well.
 
 A check on a column, such as `p_min <= p_max`, is a condition on the data
 ([an assumption](../reference/language/assumptions.md)). Every tool that reads

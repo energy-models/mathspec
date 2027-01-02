@@ -670,8 +670,7 @@ against `p_nom_min` and `p_nom_max`, so PyPSA refuses an extendable
 maintainable build with an infinite `p_nom_max`.
 
 The window of an event depends on the weightings, so its width varies along
-`snapshot`. `sum_back` takes a width that does not vary along the dimension it
-sums, so the file states the windows as data. A dimension with members
+`snapshot`. The file states the windows as data. A dimension with members
 ([`over:`](../../../docs/reference/language/dimensions.md)), `*_maintenance_cover`,
 pairs each start with the snapshots it covers. The condition
 `*_maintenance_start_blocked` marks a start whose window runs past the

@@ -420,8 +420,9 @@ class WindowSum:
     them rather than reducing anything away.
 
     ``width`` is a whole number, or the name of an integer parameter when the
-    window differs per entity — a minimum up time, a rolling budget, a delivery
-    horizon. A named width may not depend on the dimension being summed over.
+    window differs from row to row — a minimum up time, a rolling budget, a delivery
+    horizon. A named width may vary along the dimension being summed over, and
+    the window that ends at *t* then has the width at *t*.
 
     ``wrap`` says whether the window reaches around the start of the axis
     instead of stopping short at it, and is stated on every node.

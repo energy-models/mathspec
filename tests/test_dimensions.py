@@ -59,7 +59,7 @@ if TYPE_CHECKING:
 #: expression carrying a dim its frame does not, which needs three dims to
 #: state. `snap_bus` is over `snapshot` so it can partition the axis the
 #: translations step along; `spinup` and `horizon` are the named amount that
-#: obeys the position rules and the one that spans that axis; `bus_lead` is
+#: does not span that axis and the one that does, which only a window takes; `bus_lead` is
 #: over a dim `p` does not carry, so it is readable only through a `by=`.
 BASE = {
     'dimensions': {
@@ -139,6 +139,11 @@ def namespace() -> Namespace:
         ("shift(p, along=snapshot, offset=1, edge='wrap')", {'snapshot', 'generator'}),
         ("shift(p, along=snapshot, offset=spinup, edge='wrap')", {'snapshot', 'generator'}),
         ('sum_back(p, along=snapshot, window=spinup)', {'snapshot', 'generator'}),
+        pytest.param(
+            'sum_back(p, along=snapshot, window=horizon)',
+            {'snapshot', 'generator'},
+            id='a-named-width-varies-along-the-summed-axis',
+        ),
         pytest.param(
             "shift(p, along=snapshot, offset=bus_lead, edge='wrap', within=snapshot[bus])",
             {'snapshot', 'generator'},
@@ -389,10 +394,10 @@ def test_a_bare_name_reaches_the_variable_a_dual_the_same_named_constraint():
             id='a-named-width-is-integral',
         ),
         pytest.param(
-            'sum_back(p, along=snapshot, window=horizon)',
+            'sum_back(p, along=snapshot, window=horizon, within=snapshot[rep])',
             DimensionError,
-            r"sum_back\(window=horizon\) steps along 'snapshot'",
-            id='a-named-width-does-not-span-the-summed-axis',
+            r"'horizon' varies along 'snapshot' and over \['snapshot'\]",
+            id='a-width-along-the-axis-is-not-read-at-the-row-and-at-its-group',
         ),
         pytest.param(
             "shift(p, along=snapshot, offset=-spinup, edge='wrap')",
